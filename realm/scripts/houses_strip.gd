@@ -120,7 +120,10 @@ func _show() -> void:
 	var whole := 0.0
 	for c in _row.get_children():
 		whole += (c as Control).get_combined_minimum_size().x + 2.0
-	var room := ui.get_viewport().get_visible_rect().size.x - _panel.offset_left * 2.0 - T.GAP_SECTION * 2.0
+	# Left of the news column (chronicle_panel.gd: top-right at the same height, chronicle.width wide, 10 in from the
+	# edge), never under it (Mac 2026-12-03: "see the overlap", the strip ran under the news cards in portrait).
+	var news := UI.ui_num("chronicle.width", 360.0) + 10.0 + T.GAP_SECTION
+	var room := ui.get_viewport().get_visible_rect().size.x - _panel.offset_left - news - T.GAP_SECTION * 2.0
 	_row.custom_minimum_size.x = clampf(whole, 0.0, maxf(room, 0.0))
 	_panel.size = Vector2.ZERO
 

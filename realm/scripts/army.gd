@@ -65,6 +65,17 @@ var _face := 0.0  # the line's facing (yaw; the soldier faces +Z)
 var _path := PackedVector3Array()  # the column's road in, ending where it turns off for the muster
 var _cum := PackedFloat32Array()  # distance along _path at each point
 var _goal := "line"  # the shape the game wants: line (form at the muster) or column (stay on the road)
+var _stood := []  # [at, yaw] the host was last told to stand on (_stand_on_tile); [] on the march
+
+
+## A town just rose (towns.gd _raise, through the host_views group). A host standing at ease inside its ground (placed
+## before the town stood, as every load places the hosts before the towns in view rise) stands again outside its walls
+## (Mac 2026-12-03: "they are just standing in the middle of the fucking castle", the King's host in Kingsmere's square
+## on a new reign). tools/host_outside_probe.gd.
+func town_stood(_root: Node3D) -> void:
+	if _stood.is_empty() or _outside_walls(_field, _field) == _field:
+		return
+	_stand_on_tile(_stood[0], float(_stood[1]))
 var _dist := 12.0
 var _hold := false  # the camera held on the army (the whole take)
 var _focus := Vector3.ZERO
@@ -353,6 +364,7 @@ func _outside_walls(at: Vector3, from: Vector3, beyond := 0.0) -> Vector3:
 ## A host in the field stands in column with its head on its lead company's tile, facing `yaw`, closed up behind it
 ## (03-army: a column of regiments, each under its banner), halted and at ease.
 func _stand_on_tile(at: Vector3, yaw: float) -> void:
+	_stood = [at, yaw]  # where it was told to stand: stood again if a town rises round it (town_stood)
 	var tail := _baggage_tail() + 1.0
 	_unclaim()  # the whole column stands anew: its old ground is no one's
 	# At a town: the whole column outside its walls, its head a column's length further out, facing away from the town
@@ -432,6 +444,7 @@ func _bound_yaw(h: Dictionary, at: Vector3) -> float:
 ## the head there within the season (as a company's figure keeps it: never seasons behind its company), and halts
 ## closed up behind it, in column.order.
 func march_to(to: Vector3) -> void:
+	_stood = []  # on the march: no longer standing where it was told
 	_strike_camp()
 	if not mustered:
 		_pending = to

@@ -440,6 +440,7 @@ func _raise(best: int, job: Dictionary) -> void:
 	add_child(node)
 	towns[best] = {"node": node, "signature": job["sig"], "data": job["c"], "path": String(node.get_meta("kept_file", ""))}
 	_watch(best, node)
+	get_tree().call_group(&"host_views", &"town_stood", node)  # a host standing on its ground goes outside its walls
 	PerfTools.add("towns.add", Time.get_ticks_usec() - pt0)
 	await _pace()  # its life, its season and its colours each their own step on the pot (a kept town's whole finish was one frame)
 	pt0 = Time.get_ticks_usec()
