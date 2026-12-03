@@ -508,6 +508,7 @@ Switches (`--name`) go after `--` on the game's command line.
 ## The army in the field (docs/review/batch9-review.md army-line-d12)
 - Clear ground for every regiment (off houses, farms, hedged fields and roads), how far one looks for it, the clear margin round it: `realm/data/army.json`: `muster.margin`, `muster.probe`, `muster.search`.
 - The soldiers' lighter levels and how soon they come in: `lod.on` (`--army-lod=off`), `lod.bias`, `lod.least`, `lod.mergeAngle`; which regiments cast shadows: `shadows.near`.
+- The soft shadow under every soldier, past the sun's reach too (Mac 2026-12-03: men looked pasted into the grass): `blot.size` (across, in his heights), `blot.strength`, `blot.soft`, `blot.lift`.
 - The cavalry: how tall horse and rider stand and how loosely they rank: `meshes.armies/cavalry.tall`, `units.horse.spacing`; the seat, the horse's size and weight, the leg spread: `realm/tools/rig/cavalry.json` (`rider.*`, rebaked with vat_bake.py).
 - Where the standard bearer (the front rank's middle man) holds his regiment's colours: `banner.bearer`.
 - The bodies the host wears: `units.<kind>.asset` (the Meshy men-at-arms, the town guard as spearmen, the ranger as archers, the cavalry horse); the painted finish that carries the house colour onto the men: `look`.

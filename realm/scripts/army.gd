@@ -40,6 +40,7 @@ const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.
 const Footing := preload("res://scripts/ground.gd")  # the realm's one answer to where a body may stand
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget staged work draws on
 const Heraldry := preload("res://scripts/heraldry.gd")
+const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated small things: the men's shadows
 const VAT := preload("res://addons/godot_vat/vat_multi_mesh_instance_3d.gd")
 const Banners := preload("res://scripts/army_banners.gd")  # its banners and standard (READY.md line 4)
 const Terrain := preload("res://scripts/terrain.gd")
@@ -1041,6 +1042,7 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 	vat.vat_animation_tracks = kit["tracks"]
 	vat.lod_bias = Data.num("army", "lod.bias", 1.0)
 	node.add_child(vat)
+	var blots := _blots(count, kit, node)
 	var turn := Data.num("army", "jitter.turn", 0.18)
 	var size := Data.num("army", "jitter.size", 0.06)
 	var yaws := PackedFloat32Array()
@@ -1050,7 +1052,7 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 		sizes.append(_rng.randf_range(1.0 - size, 1.0 + size))
 	var spacing: Dictionary = row.get("spacing", {})
 	var r := {"id": int(spec["id"]), "unit": String(spec["unit"]), "role": String(row.get("role", "melee")), "glyph": String(row.get("glyph", "sword")),
-		"men": int(spec["men"]), "figures": count, "strength": float(spec.get("strength", 1.0)), "colour": colour, "node": node, "vat": vat, "kit": kit,
+		"men": int(spec["men"]), "figures": count, "strength": float(spec.get("strength", 1.0)), "colour": colour, "node": node, "vat": vat, "blots": blots, "kit": kit,
 		"tracks": row.get("tracks", {}) if kit["asset"] == row["asset"] else kit["roles"],
 		"sf": float(spacing.get("file", Data.num("army", "spacing.file", 0.1))), "sr": float(spacing.get("rank", Data.num("army", "spacing.rank", 0.12))),
 		"speed": Data.num("army", "march.speed", 0.16) * float(row.get("speed", 1.0)),
@@ -1089,6 +1091,7 @@ func _dress(r: Dictionary) -> void:
 		marks[s] = p
 		if not r.has("men_at"):  # not yet walking his own way: stood on his mark at once
 			vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, yaws[s]).scaled(Vector3.ONE * tall * sizes[s]), p))
+			_blot(r, s, p, xf)
 	r["marks"] = marks
 	r["men_still"] = false  # a new mark (a turn at ease, a reshape): its men go to it
 	r["tall_k"] = tall
@@ -1213,6 +1216,37 @@ func _standard_up() -> void:
 
 ## The ground rectangle under a regiment (a decal on the land alone, terrain.gd's GROUND_LAYER, so it never
 ## paints the men) and the block it shows as from afar.
+## A soft shadow under each of a regiment's men (army_blot.gdshader; Warcraft III's unit shadow), drawn by the one
+## drawer of repeated things (bulk.gd): the sun's shadows reach only shadows.near, and past it the men looked pasted
+## into the grass (Mac 2026-12-03). data/army.json blot. Returns a handle a man, the regiment's node their owner.
+static var _blot_quads := {}  # the shared quad for each body height: one batch per kind
+static var BLOT_LIFT := Vector3(0.0, preload("res://scripts/data.gd").num("army", "blot.lift", 0.012), 0.0)
+func _blots(count: int, kit: Dictionary, node: Node3D) -> PackedInt32Array:
+	var tall := float(kit.get("tall", Data.num("army", "man", 0.22)))
+	if not _blot_quads.has(tall):
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://scripts/army_blot.gdshader")
+		mat.set_shader_parameter("strength", Data.num("army", "blot.strength", 0.45))
+		mat.set_shader_parameter("soft", Data.num("army", "blot.soft", 0.55))
+		var quad := QuadMesh.new()
+		quad.orientation = PlaneMesh.FACE_Y
+		var across := Data.num("army", "blot.size", 0.8) * tall
+		quad.size = Vector2(across, across)
+		quad.material = mat
+		_blot_quads[tall] = quad
+	var out := PackedInt32Array()
+	for s in count:
+		out.append(Bulk.add(_blot_quads[tall], Transform3D(Basis(), node.global_position if node.is_inside_tree() else node.position), node))
+	return out
+
+
+## Man `s`'s shadow at his feet `p` (the regiment's space, `xf` its node), a hair over the land so it never sinks under it.
+func _blot(r: Dictionary, s: int, p: Vector3, xf: Transform3D) -> void:
+	var b: PackedInt32Array = r.get("blots", PackedInt32Array())
+	if s < b.size():
+		Bulk.move(b[s], Transform3D(Basis(), xf * p + BLOT_LIFT))
+
+
 func _ground_marks(r: Dictionary) -> void:
 	var d := Decal.new()
 	d.texture_albedo = _rect_texture()
@@ -2132,10 +2166,15 @@ func _follow(r: Dictionary, dt: float) -> void:
 				still = false
 		else:
 			at[s] = want
+		# On the land where he is, not at his mark's height: a man up to follow.snap off his mark on a slope floated or
+		# sank by the rise between them (Mac 2026-12-03: "it doesn't respect the up-down of the terrain";
+		# tools/follow_ground_probe.gd).
+		at[s].y = Footing.height(xf * Vector3(at[s].x, 0.0, at[s].z)) - xf.origin.y
 		face[s] = lerp_angle(face[s], goal_yaw, minf(1.0, dt * turn))
 		if absf(angle_difference(face[s], goal_yaw)) > 0.02:
 			still = false
 		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), at[s]))
+		_blot(r, s, at[s], xf)
 		world[s] = xf * at[s]
 	r["men_world"] = world
 	r["men_at"] = at
