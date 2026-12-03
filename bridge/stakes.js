@@ -104,6 +104,13 @@ export class Stakes {
       const seat = world.cities.find((c) => c.owner === crown?.id && c.capital) ?? world.cities.find((c) => c.title === "Kingsmere");
       if (seat) this.s.seat = { id: seat.id, x: seat.x, y: seat.y };
     }
+    // The seat is the town on its tile. A reign begun from the baseline's state may load a realm whose Kingsmere has
+    // another id (Mac 2026-11-20: every new reign opened "fallen to fire"), so an unknown id follows the town still
+    // standing there; only an empty tile means Kingsmere is gone (tools/seat_probe.mjs).
+    if (this.s.seat && !world.cities.some((c) => c.id === this.s.seat.id)) {
+      const there = world.cities.find((c) => c.x === this.s.seat.x && c.y === this.s.seat.y);
+      if (there) this.s.seat.id = there.id;
+    }
 
     // --- Losing the crown ---------------------------------------------------
     // Deposed: Kingsmere is in other hands, or the crown no longer exists at all.
