@@ -415,8 +415,8 @@ func _raise(best: int, job: Dictionary) -> void:
 	if towns.has(best) and is_instance_valid(towns[best]["node"]):
 		await _edit(best, job)
 		return
-	var path := TownStore.path_of(best, terrain.terrain, _reign())
-	var from := TownStore.source(best, terrain.terrain, _reign())
+	var path := TownStore.path_of(TownStore.at_of(job["c"]), terrain.terrain, _reign())
+	var from := TownStore.source(TownStore.at_of(job["c"]), terrain.terrain, _reign())
 	var node: Node3D = null
 	if from != "" and TownStore.ask(from):
 		Engine.set_meta("stage", "towns.read")
@@ -508,7 +508,7 @@ func _edit(best: int, job: Dictionary) -> void:
 	var pt0 := Time.get_ticks_usec()
 	PerfTools.add("build@last", pt0 - _step_at)
 	Engine.set_meta("stage", "towns.grow")
-	var path := TownStore.path_of(best, terrain.terrain, _reign())
+	var path := TownStore.path_of(TownStore.at_of(job["c"]), terrain.terrain, _reign())
 	if is_instance_valid(standing):
 		if grew:
 			_add_on(standing, add)
@@ -2653,7 +2653,7 @@ func _build_town(c: Dictionary, house: Dictionary) -> Node3D:
 	var buildings: Array = c["buildings"]
 	root.set_meta("buildings", buildings)  # what the square shows of them (a market's extra stalls)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(c["id"]) * 7919
+	rng.seed = hash(TownStore.at_of(c)) * 7919  # by its tile: the same town in every game
 	var color := preload("res://scripts/heraldry.gd").colour(house, Color.GRAY, "#888888")
 	_house = house
 	_rank = town_rank(bool(c.get("capital", false)), bool(house.get("crown", false)), size, c.get("family") is String)

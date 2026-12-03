@@ -239,13 +239,13 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	var color := Color.from_string(String(house.get("color", "#888888")), Color.GRAY)
 	_house_col = Color.from_string(String(house.get("color", "#8a2a1e")), Color(0.55, 0.16, 0.12))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(c["id"])
+	rng.seed = hash(TownStore.at_of(c))  # by its tile, as the bake saw it: a new game numbers its cities afresh
 	# The realm's snapshot (people_store.gd; docs/REALM_SNAPSHOT.md, The people): the Life the bake staged for these very
 	# facts is read back whole, its people made again from their records and their minds given back their thought,
 	# instead of cast anew. The bake itself always stages (and keeps what it staged under this key).
 	var reg: Dictionary = towns_node.get("towns") if towns_node else {}
 	var town_file := TownStore.kept_name(root, String((reg.get(_town_id, {}) as Dictionary).get("path", "")))
-	var kept_key := PeopleStore.key(_town_id, _cast_facts(root, c, kind, building) + [int(c.get("size", 1)), String(house.get("color", "")), String(root.get_meta("rank", "town")), town_file, _town_on])
+	var kept_key := PeopleStore.key(TownStore.at_of(c), _cast_facts(root, c, kind, building) + [int(c.get("size", 1)), String(house.get("color", "")), String(root.get_meta("rank", "town")), town_file, _town_on])
 	life.set_meta("kept_key", kept_key)
 	var kept := "" if Kept.baking or town_file == "" else PeopleStore.source(kept_key)
 	if kept != "":

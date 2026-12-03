@@ -4,7 +4,9 @@ extends RefCounted
 ## read back (ResourceLoader's threaded load, made a node on a worker) and edited where it stands (towns.gd _edit: the
 ## houses it grew added, its banners struck for a new holder), and the edited town written again over its file.
 ##
-## One file a town, keyed by the town alone: its Freeciv id on this land (the map's tiles), and in play the chronicle
+## One file a town, keyed by the town alone: its tile on this land (the map's tiles; never Freeciv's city id, which a new
+## game numbers afresh, so no baked town ever matched a new reign's and every reign raised all 33 live: 2026-12-03,
+## baked ids 180-..., a new reign's 354-501), and in play the chronicle
 ## it stands in (the reign's id: a new chronicle starts from the game's own towns, never another reign's). The game's
 ## baked copy (tools/bake.gd: the starting realm, no reign) is every chronicle's baseline; the player's own copy, once a
 ## town is edited in his reign, is read before it. Its facts (size, buildings, holder) are not in the key: a town that
@@ -20,27 +22,32 @@ const Batch := preload("res://scripts/batch.gd")  # a batch keeps where its copi
 static var _land := {}  # the map's tiles -> their hash, for the map last asked
 
 
-## The file town `id` on this land is kept in for chronicle `reign` (""; the bake's: no reign): the player's own,
+## The file the town on tile `at` of this land is kept in for chronicle `reign` (""; the bake's: no reign): the player's own,
 ## written whenever the town is built or edited in his reign; the game's own while baking.
-static func path_of(id: int, tiles: Array, reign: String) -> String:
-	var p := Kept.path("towns", _name(id, tiles, reign), "scn")
+static func path_of(at: Vector2i, tiles: Array, reign: String) -> String:
+	var p := Kept.path("towns", _name(at, tiles, reign), "scn")
 	return p if Kept.baking or not p.begins_with(Kept.BAKED) else Kept.USER + p.trim_prefix(Kept.BAKED)
 
 
 ## The file the town is read from: the player's own if he has one in this reign, else the game's baked copy (the
 ## chronicle's own if the bake made one, else the starting realm's: every chronicle's baseline), else "" (never built:
 ## it is laid out once, then kept).
-static func source(id: int, tiles: Array, reign: String) -> String:
-	for p in [path_of(id, tiles, reign), Kept.path("towns", _name(id, tiles, reign), "scn"), Kept.path("towns", _name(id, tiles, ""), "scn")]:
+static func source(at: Vector2i, tiles: Array, reign: String) -> String:
+	for p in [path_of(at, tiles, reign), Kept.path("towns", _name(at, tiles, reign), "scn"), Kept.path("towns", _name(at, tiles, ""), "scn")]:
 		if FileAccess.file_exists(p):
 			return p
 	return ""
 
 
-static func _name(id: int, tiles: Array, reign: String) -> String:
+## A town's key on its land: its tile (the city record's x, y), the same in every game on this land.
+static func at_of(c: Dictionary) -> Vector2i:
+	return Vector2i(int(c.get("x", -1)), int(c.get("y", -1)))
+
+
+static func _name(at: Vector2i, tiles: Array, reign: String) -> String:
 	if not _land.has("tiles") or _land["tiles"] != tiles:
 		_land = {"tiles": tiles, "hash": str(tiles.hash())}
-	return "%d_%s" % [id, _land["hash"]] + ("" if reign == "" else "_" + reign.validate_filename())
+	return "%d_%d_%s" % [at.x, at.y, _land["hash"]] + ("" if reign == "" else "_" + reign.validate_filename())
 
 
 ## A town just raised, packed and written (the writing on a worker thread). Its metas and groups are made savable on

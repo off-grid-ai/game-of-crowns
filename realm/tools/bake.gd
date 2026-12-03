@@ -1,7 +1,7 @@
 extends SceneTree
 ## Bakes what every new game would otherwise make on the player's Mac at first launch, into the game itself (Mac,
 ## 2026-11-15: "cant you just bundle it"): every model's merged mesh and its low level (realistic.gd), the starting
-## realm's towns (towns.gd, with the ground, crops and dressing they make; a town is keyed by its id alone, so each is
+## realm's towns (towns.gd, with the ground, crops and dressing they make; a town is keyed by its tile alone, so each is
 ## baked once), the land outside them as realm chunks (realm_chunks.gd: the woods and the wild cover, kept as the
 ## starting realm left them), its farmsteads (countryside.gd, by patch) and its roads (roads.gd: each route and the
 ## lanes through the woods), into res://baked/ through kept.gd, the one loader the game reads them by (an exported

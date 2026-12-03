@@ -33,8 +33,8 @@ const THOUGHT := ["last_activity", "last_clip", "last_breaker", "topic", "moody"
 
 
 ## The name a town's Life is kept under for these facts (town_life.gd kept_key: its sig, size, holder, rank, town file).
-static func key(id: int, facts: Array) -> String:
-	return "%d_%s" % [id, str(facts).md5_text().substr(0, 16)]
+static func key(at: Vector2i, facts: Array) -> String:
+	return "%d_%d_%s" % [at.x, at.y, str(facts).md5_text().substr(0, 16)]
 
 
 ## The file a Life is written to (the bake's: res://baked/lives/).
