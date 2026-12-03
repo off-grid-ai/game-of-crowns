@@ -72,7 +72,7 @@
   "lod": { "on": true, "bias": 1.0, "least": 300, "mergeAngle": 25.0 },
   "shadows": { "near": 18.0 },
   "settle": 0.06,
-  "banner": { "height": 2.0, "width": 1.2, "fixedFrom": 14.0, "pips": 5 },
+  "banner": { "height": 2.0, "width": 0.9, "fixedFrom": 40.0, "pips": 0 },
   "standard": { "scale": 1.3 },
   "select": { "margin": 0.15, "alpha": 0.9, "idle": 0.0, "bar": { "_": "A selected regiment's health bar over its banner (Warcraft III; army_bar.gdshader), its house's colour filled to its strength: width, height and above (its middle's height over the banner's foot), in men's heights.", "width": 3.0, "height": 0.32, "above": 2.95 } },
   "colours": "crown",

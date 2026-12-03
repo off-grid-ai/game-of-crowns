@@ -101,6 +101,26 @@ func _ready() -> void:
 	cam.near = 0.02
 	cam.far = 2000
 	add_child(cam)
+	get_viewport().size_changed.connect(_fit_aspect)
+	_fit_aspect()
+
+
+## Portrait or landscape, the screen's narrow side keeps the lens's field (Mac 2026-12-03, on portrait monitors: "the
+## game should work in both portrait as well as landscape"). Godot's default holds the height, which squeezed a tall
+## screen's view to a slit 26° wide; held on the width, a tall screen sees the same breadth a wide one sees in height.
+func _fit_aspect() -> void:
+	var size := get_viewport().get_visible_rect().size
+	cam.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
+
+
+## The tangent of half the lens's field up and down, and across, whichever side the field is held on.
+func tan_up() -> float:
+	var t := tan(deg_to_rad(cam.fov * 0.5))
+	return t / maxf(get_viewport().get_visible_rect().size.aspect(), 0.01) if cam.keep_aspect == Camera3D.KEEP_WIDTH else t
+
+
+func tan_across() -> float:
+	return tan_up() * get_viewport().get_visible_rect().size.aspect()
 
 
 func focus(pos: Vector3, dist := -1.0) -> void:
@@ -173,7 +193,7 @@ func town_view(root: Node3D, turn := 0.0, scale := 1.0) -> Array:
 		if Vector2(to.x, to.z).length() > 0.01:
 			var away := atan2(-to.x, -to.z)  # the lens on the far side of the square from the castle
 			var want := knob("town_view.castle_x", 0.45)
-			var tv := tan(deg_to_rad(cam.fov * 0.5)) * knob("clarity.frame.aspect", 1.74)
+			var tv := tan_across()
 			var best := INF
 			var most := knob("town_view.castle_turn_most", 1.2)
 			for k in 25:
@@ -286,7 +306,7 @@ static var PITCH_NEAR: float = preload("res://scripts/data.gd").num("camera", "r
 static var PITCH_FAR: float = preload("res://scripts/data.gd").num("camera", "rig.pitch.far", 55.0)
 static var TOP_BELOW: float = preload("res://scripts/data.gd").num("camera", "rig.pitch.top_below", 6.0)
 func least_pitch() -> float:
-	return (cam.fov if cam else 45.0) * 0.5 + TOP_BELOW
+	return (rad_to_deg(atan(tan_up())) if cam and cam.is_inside_tree() else 22.5) + TOP_BELOW
 
 
 ## The lens's place from the point looked at, held oblique: past OBLIQUE degrees down it steps back along its line
@@ -469,7 +489,7 @@ func _drag_to(screen: Vector2, rel: Vector2, vel: Vector2) -> void:
 
 ## Ground units per screen pixel at the point looked at.
 func _ground_per_pixel() -> float:
-	return 2.0 * distance * tan(deg_to_rad(cam.fov / 2.0)) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	return 2.0 * distance * tan_up() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 
 
 ## The ground under a screen point, or INF when the ray misses the land.
@@ -829,8 +849,8 @@ func footprint(dist: float, yaw_: float, above: float, lift := 0.0) -> PackedVec
 	var f := -eye.normalized()
 	var r := f.cross(Vector3.UP).normalized()
 	var u := r.cross(f)
-	var tv := tan(deg_to_rad(cam.fov * 0.5))
-	var th := tv * get_viewport().get_visible_rect().size.aspect()
+	var tv := tan_up()
+	var th := tan_across()
 	var reach := dist * knob("bounds.reach", 4.0)
 	var base := Vector2(eye.x, eye.z)
 	var out := PackedVector2Array()

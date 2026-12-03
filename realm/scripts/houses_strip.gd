@@ -15,7 +15,7 @@ const Heraldry = preload("res://scripts/heraldry.gd")
 
 var ui: UI
 var _panel: PanelContainer
-var _row: HBoxContainer
+var _row: HFlowContainer  # wraps onto a second line where the screen is too narrow for one (a portrait screen)
 var _said := 0  # what the chips were last built from
 
 
@@ -34,9 +34,11 @@ func _build() -> void:
 	_panel.offset_left = 10
 	_panel.offset_top = Data.num("ui", "plane.top", 12.0)
 	_panel.visible = false
-	_row = HBoxContainer.new()
-	_row.add_theme_constant_override("separation", 2)
+	_row = HFlowContainer.new()
+	_row.add_theme_constant_override("h_separation", 2)
+	_row.add_theme_constant_override("v_separation", 2)
 	_panel.add_child(_row)
+	ui.get_viewport().size_changed.connect(_show)
 	if ui._houses_panel:
 		ui._houses_panel.visibility_changed.connect(_show)
 
@@ -113,6 +115,13 @@ func _show() -> void:
 	if _panel == null:
 		return
 	_panel.visible = _row.get_child_count() > 1 and not ui.cinema_on and not (ui._houses_panel and ui._houses_panel.visible)
+	# One line where it fits, else as wide as the screen and wrapping (Mac 2026-12-03, portrait monitors: the strip ran
+	# off the right edge). The flow's width is set; the glass fits round it.
+	var whole := 0.0
+	for c in _row.get_children():
+		whole += (c as Control).get_combined_minimum_size().x + 2.0
+	var room := ui.get_viewport().get_visible_rect().size.x - _panel.offset_left * 2.0 - T.GAP_SECTION * 2.0
+	_row.custom_minimum_size.x = clampf(whole, 0.0, maxf(room, 0.0))
 	_panel.size = Vector2.ZERO
 
 
