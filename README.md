@@ -8,12 +8,12 @@
 
 You've just been crowned, and nobody's on your side. Seven great houses hold the realm. One is already at war with you, and the rest are waiting to see if you're worth kneeling to.
 
-**[Download free for Mac](https://github.com/off-grid-ai/game-of-crowns/releases/latest)**
+**[Download free for Mac, Windows and Linux](https://github.com/off-grid-ai/game-of-crowns/releases/latest)**
 
 [![Latest release](https://img.shields.io/github/v/release/off-grid-ai/game-of-crowns?label=play&color=b8862b)](https://github.com/off-grid-ai/game-of-crowns/releases/latest)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-555)](LICENSE)
 [![Made with Godot 4](https://img.shields.io/badge/made%20with-Godot%204-478cbf)](https://godotengine.org)
-[![Mac now, every platform soon](https://img.shields.io/badge/Mac-now-333)](#coming-soon)
+[![Mac, Windows and Linux](https://img.shields.io/badge/Mac%20%C2%B7%20Windows%20%C2%B7%20Linux-333)](https://github.com/off-grid-ai/game-of-crowns/releases/latest)
 
 </div>
 
@@ -55,7 +55,7 @@ Free and open source. Signed and notarised by Apple.
 
 ## Coming soon
 
-- [ ] Play on Windows, Linux, your phone and in your browser
+- [ ] Play on your phone and in your browser
 - [ ] Multiplayer, with your friends as rival houses
 - [ ] Ride into battle at the head of your host
 - [ ] Found a dynasty that outlives you
