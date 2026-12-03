@@ -750,6 +750,10 @@ func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: Stri
 				n.free()  # the empty wrapping
 	else:
 		skeleton.reparent(armature, false)
+	# The cast's files carry a node named Armature of their own, so ours came in auto-named (@Node3D@N): paths to the
+	# skeleton broke in every copy of a town's people and the failed copies corrupted memory (2026-12-03 crash;
+	# tools/cast_copy_probe.gd). The wrapping is gone now: ours takes the name.
+	armature.name = "Armature"
 	_stand_up(body, skeleton)
 	_kneel_up(person, body, skeleton)
 	# The moves find the skeleton by its unique name, which needs its owner back.
