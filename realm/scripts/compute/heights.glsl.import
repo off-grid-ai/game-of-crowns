@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://726djy7k52j3"
+path="res://.godot/imported/heights.glsl-115d73f14551ec12145e98fa0ebf91cc.res"
+
+[deps]
+
+source_file="res://scripts/compute/heights.glsl"
+dest_files=["res://.godot/imported/heights.glsl-115d73f14551ec12145e98fa0ebf91cc.res"]
+
+[params]
+
