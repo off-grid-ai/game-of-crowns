@@ -35,6 +35,7 @@ var _slice := []  # --towns=from:to: this run raises only those of the starting 
 var _lives := []  # --lives=from:to: this run stages and keeps only those towns' Lives (_lives_apart)
 const LIVES_WAIT_S := 300.0  # the most one slice's Lives may take to stage
 const SLICE_WAIT_S := 900.0  # the most any one slice's Godot may run (_apart)
+const TOWNS_WAIT_S := 300.0  # the most one realm's towns may take to stand (a read-back of kept towns: 1 s, 2026-12-04)
 
 
 func _init() -> void:
@@ -244,6 +245,11 @@ func _realm(world: Dictionary, map: Dictionary, baseline := false, towns_only :=
 	towns.sync(store.houses_by_id())
 	var t0 := Time.get_ticks_msec()
 	while towns.building():
+		if Time.get_ticks_msec() - t0 > TOWNS_WAIT_S * 1000.0:
+			# Said and stopped, never sat on (2026-12-04: a read-back sat 6 min at 4% of a core with nothing said).
+			printerr("BAKE FAILED: the towns still building after %.0f s (%d of them stand)" % [TOWNS_WAIT_S, towns.towns.size()])
+			quit(1)
+			return 0
 		await process_frame
 	print("BAKE ground: %s" % towns.keep_ground())  # each standing town's levelled and worn ground beside its town file (town_ground.gd), before the roads and farms paint theirs
 	var n: int = towns.towns.size()
