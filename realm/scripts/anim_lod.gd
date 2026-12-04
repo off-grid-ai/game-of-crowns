@@ -162,6 +162,7 @@ func _enter_tree() -> void:
 		_crowd.name = "FarCrowd"
 		add_child(_crowd)
 	VatCrowd.warm()  # every body's bake read now, at boot: no townsman past the ring is ever posed whole while it loads
+	preload("res://scripts/people.gd").warm_measures()  # every body's stand, kneel, stride and height measured on Jobs now, never by its first maker
 
 
 ## Leaving: every mind goes back to its own clock, so nobody freezes.

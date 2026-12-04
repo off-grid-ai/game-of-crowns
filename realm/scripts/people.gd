@@ -164,7 +164,7 @@ const Data := preload("res://scripts/data.gd")
 # Ways a soldier stands ready (all on the shared skeleton), one per man.
 const GUARDS := ["Sword_Idle", "Sword_Idle", "SS_Idle_2", "SS_Block_Idle"]
 
-var _heights := {}  # Mixamo body -> scale that stands it as tall as an outfit
+static var _heights := {}  # Mixamo body -> scale that stands it as tall as an outfit (measured once for the realm)
 var _ok := {}  # Mixamo body -> whether it loads with the shared skeleton
 var _recent: Array[String] = []  # the looks of the last NEIGHBOURS people made: body, or outfit and cloth
 
@@ -325,19 +325,24 @@ static func _sole_drop(sk: Skeleton3D, a: Animation, down_only := false) -> floa
 ## stride and stance measured on its skeleton (feet.bodyClips), and the whole
 ## body raised by what its feet still fall short (Medieval Man's shorter shins
 ## stood 5-8 cm deep), once per body.
-var _body_lift := {}
+static var _body_lift := {}
 func _stand_up(body: String, skeleton: Skeleton3D) -> void:
 	if not FEET_ON:
 		return
 	if not _body_lift.has(body):
-		var sum := 0.0
-		var n := 0
-		for c in Data.value("people", "feet.bodyClips", ["Idle", "Walk"]):
-			if library().has_animation(String(c)):
-				sum += _sole_drop(skeleton, library().get_animation(String(c)))
-				n += 1
-		_body_lift[body] = maxf(sum / maxi(n, 1), 0.0)
+		_body_lift[body] = _lift_of(skeleton)
 	skeleton.position += skeleton.transform.basis * Vector3(0, float(_body_lift[body]), 0)
+
+
+## How far a body's feet fall short in its standing moves (feet.bodyClips): _stand_up's measure, on any thread.
+static func _lift_of(skeleton: Skeleton3D) -> float:
+	var sum := 0.0
+	var n := 0
+	for c in Data.value("people", "feet.bodyClips", ["Idle", "Walk"]):
+		if library().has_animation(String(c)):
+			sum += _sole_drop(skeleton, library().get_animation(String(c)))
+			n += 1
+	return maxf(sum / maxi(n, 1), 0.0)
 
 
 ## A body's own stride (Unity Mecanim's humanoid scale, measured rather than assumed): for each way of going
@@ -348,12 +353,17 @@ func _stand_up(body: String, skeleton: Skeleton3D) -> void:
 static var _strides := {}
 func strides_of(body: String, skeleton: Skeleton3D) -> Dictionary:
 	if not _strides.has(body):
-		var d := {}
-		for c in Motion.WALKS + Motion.RUNS:
-			if library().has_animation(String(c)):
-				d[c] = _stride(skeleton, library().get_animation(String(c)))
-		_strides[body] = d
+		_strides[body] = _strides_on(skeleton)
 	return _strides[body]
+
+
+## Each way of going's stride on a skeleton (strides_of's measure), on any thread.
+static func _strides_on(skeleton: Skeleton3D) -> Dictionary:
+	var d := {}
+	for c in Motion.WALKS + Motion.RUNS:
+		if library().has_animation(String(c)):
+			d[c] = _stride(skeleton, library().get_animation(String(c)))
+	return d
 
 
 ## The median speed of a planted foot (within 2 cm of its lowest, on a 0.95 m
@@ -414,41 +424,46 @@ static func _stride(sk: Skeleton3D, a: Animation) -> float:
 ## up by it while that move plays and back down after. feet.lowExtra adds to a
 ## body by hand (metres). Root height by the body's own contact points, as
 ## Unity's humanoid "root transform position (Y): feet" does per avatar.
-var _low_lift := {}
+static var _low_lift := {}
 func _kneel_up(person: Node3D, body: String, skeleton: Skeleton3D) -> void:
 	if not FEET_ON or not bool(Data.value("people", "feet.low", true)):
 		return
 	if not _low_lift.has(body):
-		var lifts := {}
-		var hips := skeleton.find_bone("Hips")
-		var per_m: float = skeleton.get_bone_global_rest(hips).origin.y / 0.95 if hips >= 0 else 1.0  # skeleton units in a metre (a 0.95 m hip)
-		# feet.lowExtra: metres more for a body in every low move, or by move ({clip: metres}: the cast's young ranger
-		# sat 10 cm into a bench and kneels true).
-		var given: Variant = (Data.value("people", "feet.lowExtra", {}) as Dictionary).get(body, 0.0)
-		var extra := float(given) * per_m if not given is Dictionary else 0.0
-		var by_clip: Dictionary = given if given is Dictionary else {}
-		var clips: Array = Motion.LOW + (Data.value("people", "feet.lowAlso", []) as Array)
-		for c in clips:
-			if not library().has_animation(String(c)):
-				continue
-			var up := _sole_drop(skeleton, library().get_animation(String(c)), true) - float(_body_lift.get(body, 0.0)) + extra + float(by_clip.get(String(c), 0.0)) * per_m
-			if up > 0.01 * per_m:
-				lifts[String(c)] = up
-		# Standing moves whose feet these legs plant deeper than the reference's
-		# (feet.bodyMoves: a crouch's heel-up foot sank 10-12 cm on fuse_civilian_1 and
-		# Medieval Man): measured on this skeleton's standing frames, raised by the rest.
-		for c in Data.value("people", "feet.bodyMoves", []):
-			if not library().has_animation(String(c)) or lifts.has(String(c)):
-				continue
-			var up := _sole_drop(skeleton, library().get_animation(String(c))) - float(_body_lift.get(body, 0.0))
-			if up > 0.01 * per_m:
-				lifts[String(c)] = up
-		_low_lift[body] = lifts
+		_low_lift[body] = _lows_of(body, skeleton, float(_body_lift.get(body, 0.0)))
 	var mine := {}
 	for c in _low_lift[body]:
 		mine[c] = skeleton.transform.basis * Vector3(0, float(_low_lift[body][c]), 0)
 	if not mine.is_empty():
 		person.set_meta("low_lift", mine)
+
+
+## A body's low moves' lifts (_kneel_up's measure, its standing lift already known), on any thread.
+static func _lows_of(body: String, skeleton: Skeleton3D, lift: float) -> Dictionary:
+	var lifts := {}
+	var hips := skeleton.find_bone("Hips")
+	var per_m: float = skeleton.get_bone_global_rest(hips).origin.y / 0.95 if hips >= 0 else 1.0  # skeleton units in a metre (a 0.95 m hip)
+	# feet.lowExtra: metres more for a body in every low move, or by move ({clip: metres}: the cast's young ranger
+	# sat 10 cm into a bench and kneels true).
+	var given: Variant = (Data.value("people", "feet.lowExtra", {}) as Dictionary).get(body, 0.0)
+	var extra := float(given) * per_m if not given is Dictionary else 0.0
+	var by_clip: Dictionary = given if given is Dictionary else {}
+	var clips: Array = Motion.LOW + (Data.value("people", "feet.lowAlso", []) as Array)
+	for c in clips:
+		if not library().has_animation(String(c)):
+			continue
+		var up := _sole_drop(skeleton, library().get_animation(String(c)), true) - lift + extra + float(by_clip.get(String(c), 0.0)) * per_m
+		if up > 0.01 * per_m:
+			lifts[String(c)] = up
+	# Standing moves whose feet these legs plant deeper than the reference's
+	# (feet.bodyMoves: a crouch's heel-up foot sank 10-12 cm on fuse_civilian_1 and
+	# Medieval Man): measured on this skeleton's standing frames, raised by the rest.
+	for c in Data.value("people", "feet.bodyMoves", []):
+		if not library().has_animation(String(c)) or lifts.has(String(c)):
+			continue
+		var up := _sole_drop(skeleton, library().get_animation(String(c))) - lift
+		if up > 0.01 * per_m:
+			lifts[String(c)] = up
+	return lifts
 
 
 ## Townsfolk are moved by the game, not the clip: keep the hips' sway and bob
@@ -730,9 +745,9 @@ func made_again(rec: Dictionary) -> Node3D:
 	return make(rng, String(a[0]), a[1], String(a[2]), String(a[3]), String(a[4]), String(a[5]))
 
 
-func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: String, build: String, role: String) -> Node3D:
-	var info: Dictionary = body_info(body)
-	var person: Node3D = _scene(_path(body)).instantiate()
+## A body's file made a person's rig: its own AnimationPlayer dropped, its skeleton under our Armature (a Sketchfab
+## wrapping lifted out as it stands). [the skeleton, whether it came wrapped]. Any thread, off the tree.
+static func _rig(person: Node3D) -> Array:
 	for n in person.get_children():
 		if n is AnimationPlayer:
 			n.free()
@@ -762,6 +777,91 @@ func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: Stri
 	# skeleton broke in every copy of a town's people and the failed copies corrupted memory (2026-12-03 crash;
 	# tools/cast_copy_probe.gd). The wrapping is gone now: ours takes the name.
 	armature.name = "Armature"
+	return [skeleton, nested]
+
+
+## A body's own measures, once for the realm (Mac 2026-12-04: "the main thread only applies finished results"): how far
+## its feet fall short standing (_stand_up), its low moves' lifts (_kneel_up), its strides (strides_of) and the scale
+## that stands it as tall as an outfit (_height), sampled from the moves on its own skeleton. Worked out for every body
+## on Jobs at boot (warm_measures), so the first townsman of a body costs the frame what any other does (it was 8-30 ms
+## of sampling on the main thread, ~140 ms headless for the run's first). On a worker: reads only, returns the lot.
+static func _measure(body: String) -> Dictionary:
+	var scene := SceneCache.of(_path(body)) as PackedScene
+	if scene == null:
+		return {}
+	var person := scene.instantiate() as Node3D
+	var skeleton: Skeleton3D = _rig(person)[0]
+	var out := {"body": body}
+	if FEET_ON:
+		var lift := _lift_of(skeleton)
+		out["lift"] = lift
+		skeleton.position += skeleton.transform.basis * Vector3(0, lift, 0)  # as _stand_up stands it, before its height is read
+		if bool(Data.value("people", "feet.low", true)):
+			out["lows"] = _lows_of(body, skeleton, lift)
+	out["strides"] = _strides_on(skeleton)
+	out["height"] = _height_of(skeleton, String(body_info(body)["sex"]))
+	person.free()
+	return out
+
+
+## Every body make_body is handed (BODIES and the cast, as scene_cache.gd reads them), but those never used.
+static func _all_bodies() -> Array:
+	var out: Array = []
+	for b in (BODIES as Dictionary).keys() + (Data.value("cast", "members", {}) as Dictionary).keys():
+		if not String(b) in NEVER and not out.has(String(b)):
+			out.append(String(b))
+	return out
+
+
+static var _measures := 0  # 0 not asked, 1 on Jobs, 2 in
+## Every body measured on Jobs, once its file and the moves are read (scene_cache.gd, library); called at boot
+## (anim_lod.gd). The makers wait on measures_settled() as on SceneCache.settled().
+static func warm_measures() -> void:
+	if _measures != 0:
+		return
+	_measures = 1
+	var tree := Engine.get_main_loop() as SceneTree
+	SceneCache.warm()
+	warm()
+	await SceneCache.settled()
+	while Loader.status(LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await tree.process_frame
+	library()
+	var jobs: Node = tree.root.get_node_or_null(^"Jobs") if tree else null
+	if jobs == null:
+		_measures = 2  # no Jobs (a tool script): each maker measures its body as it comes
+		return
+	jobs.group(_all_bodies(), _measure, func(all: Array) -> void:
+		for m: Variant in all:
+			if not (m is Dictionary) or (m as Dictionary).is_empty():
+				continue
+			var b := String(m["body"])
+			if m.has("lift"):
+				_body_lift[b] = float(m["lift"])
+			if m.has("lows"):
+				_low_lift[b] = m["lows"]
+			_strides[b] = m["strides"]
+			_heights[b] = float(m["height"])
+		_measures = 2, "people_measures")
+
+
+## Waits until every body is measured (warm_measures); at once when they never were asked.
+static func measures_settled() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while _measures == 1 and tree != null:
+		await tree.process_frame
+
+
+static func measured() -> bool:
+	return _measures != 1
+
+
+func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: String, build: String, role: String) -> Node3D:
+	var info: Dictionary = body_info(body)
+	var person: Node3D = _scene(_path(body)).instantiate()
+	var rigged := _rig(person)
+	var skeleton: Skeleton3D = rigged[0]
+	var nested: bool = rigged[1]
 	_stand_up(body, skeleton)
 	_kneel_up(person, body, skeleton)
 	# The moves find the skeleton by its unique name, which needs its owner back.
@@ -981,11 +1081,16 @@ static func _local_xf(top: Node, n: Node3D) -> Transform3D:
 ## The scale that puts a Mixamo character's head where an outfit's is.
 func _height(body: String, skeleton: Skeleton3D, sex: String) -> float:
 	if not _heights.has(body):
-		var ref: Node3D = _scene("res://assets/people/%s_Peasant.gltf" % ("Male" if sex == "m" else "Female")).instantiate()
-		var want := _head_y(ref.get_node("Armature/GeneralSkeleton"))
-		ref.free()
-		_heights[body] = want / maxf(_head_y(skeleton), 0.001)
+		_heights[body] = _height_of(skeleton, sex)
 	return _heights[body]
+
+
+## The scale that stands a skeleton as tall as the outfit of its sex (_height's measure), on any thread.
+static func _height_of(skeleton: Skeleton3D, sex: String) -> float:
+	var ref: Node3D = (SceneCache.of("res://assets/people/%s_Peasant.gltf" % ("Male" if sex == "m" else "Female")) as PackedScene).instantiate()
+	var want := _head_y(ref.get_node("Armature/GeneralSkeleton"))
+	ref.free()
+	return want / maxf(_head_y(skeleton), 0.001)
 
 
 static func _head_y(skeleton: Skeleton3D) -> float:

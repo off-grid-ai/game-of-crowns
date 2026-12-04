@@ -259,6 +259,9 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	if kept != "":
 		var read: Node3D = await PeopleStore.read(kept)
 		_step_at = Time.get_ticks_usec()  # the read's frames were the loader's, not a step of ours
+		if read != null and not People.measured():
+			await People.measures_settled()  # its bodies made again with their measures in hand (people.gd warm_measures)
+			_step_at = Time.get_ticks_usec()
 		if read != null and not _gone(root, life):
 			_fields(root, hungry)
 			await PeopleStore.remake(read, root, self, _pace.bind("kept"))
@@ -1371,8 +1374,9 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	tick.make_prop = func(name: String, at: Vector3, yaw: float, lift: float) -> Node3D: return _work_prop(life, center, name, at, yaw, lift)
 	life.add_child(tick)
 	var n := func(what: String) -> int: return Works.count(what, active, size)
-	if not SceneCache.done():  # its horses', beasts' and props' files still on the loader threads: wait, never read here
+	if not SceneCache.done() or not People.measured():  # its horses', beasts' and props' files still on the loader threads, or its bodies' measures on Jobs (people.gd warm_measures): wait, never do either here
 		await SceneCache.settled()
+		await People.measures_settled()
 	await _pace("works")
 	if _gone(root, life):
 		return
