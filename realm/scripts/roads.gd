@@ -200,6 +200,10 @@ const Loader := preload("res://scripts/jobs.gd")  # kept files read on Jobs' loa
 const SNUG := 0.01  # a kept stretch already trimmed at a town's setts ends this close to its disc: left as it is
 var _done: Array = []  # [kept path, its painting's node]: each road painted here, for keep_painted (tools/bake.gd)
 var _reads := 0  # kept paintings on their way in
+## A kept painting being made on a worker: one at a time. Forty made at once by as many workers (each a few hundred
+## decals) held the main thread's own adds 16-19 ms a frame on the engine's object locks; one at a time it reads back
+## as fast, in the same frames (tools/roads_read_frame_probe.gd).
+var _taking := false
 var _planting := 0  # great roads planting their verges
 var _bush: Mesh
 static var fresh := false  # route and paint every road afresh, kept or not, as the bake does (tools/roads_order_probe.gd)
@@ -317,64 +321,94 @@ func keep_painted() -> int:
 	return n
 
 
-## A road's painting read back whole (its job's kept file): on Jobs' loader threads, made a node on a worker, then put
-## under its road with its beds laid, its stretches noted for the towns' setts and its verges handed to the drawer,
-## on the frame's budget. Nothing is painted; a file that won't read sends the job back to be painted.
+## A road's painting read back whole (its job's kept file): read on Jobs' loader threads, made on a worker and taken
+## apart there (its decals and stones lifted off, its beds and stretches read off its metas), then put back under its
+## road a piece at a time on the frame's budget (ViewTier.spend_ok): each decal, each bed, each town's setts trimmed,
+## each verge. Nothing is painted; a file that won't read sends the job back to be painted. Timed roads.read_back:
+## the main thread's pieces only, never the frames spent waiting on the loader or the worker (2026-12-04 18:16 new
+## chronicle: "1.58 s in one frame" was a read's whole wait, and every painting that had come in was laid in
+## one frame: the probe's 40, 48 ms; tools/roads_read_frame_probe.gd).
 func _read_painted(job: Array) -> void:
 	_reads += 1
-	var t0 := Time.get_ticks_usec()
 	var path := String(job[7])
 	Loader.request(path, "PackedScene")
 	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"roads:read")
 	var scene := Loader.take(path) as PackedScene
 	if scene == null and Kept.has(path):
-		scene = ResourceLoader.load(path, "PackedScene") as PackedScene  # the same file asked by another road: cached
-	var out := []
+		# The same file asked by another road (it took the loader's copy): read again on the loader threads.
+		Loader.request(path, "PackedScene")
+		while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await PerfTools.next_frame(&"roads:read")
+		scene = Loader.take(path) as PackedScene
+	var made := {}
 	if scene:
-		var task := WorkerThreadPool.add_task(func() -> void: out.append(scene.instantiate()), false, "painted " + path.get_file())
+		while _taking:  # one painting made on a worker at a time (_taking)
+			await PerfTools.next_frame(&"roads:read")
+		_taking = true
+		var task := WorkerThreadPool.add_task(_take_apart.bind(scene, made), false, "painted " + path.get_file())
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"roads:read")
 		WorkerThreadPool.wait_for_task_completion(task)
-	var own: Node3D = out[0] as Node3D if not out.is_empty() else null
-	var held: Variant = job[1]
-	var wanted: bool = is_instance_valid(held) and (job[6] as Callable).call() == held
-	if own == null or not wanted:
+		_taking = false
+	var own: Node3D = made.get("own") as Node3D
+	if not _still_wanted(job):
 		if own:
-			own.free()
-		elif wanted:
-			job[7] = ""  # unreadable: painted afresh
-			_paint_jobs.append(job)
-			set_process(true)
+			_free_apart(made)
 		_reads -= 1
 		return
-	var road: Node3D = held
-	road.add_child(own)
+	if own == null:
+		job[7] = ""  # unreadable: painted afresh
+		_paint_jobs.append(job)
+		_reads -= 1
+		set_process(true)
+		return
+	var road: Node3D = job[1]
 	var owner := String(job[5])
 	var key := String(job[0])
+	var t0 := Time.get_ticks_usec()
+	road.add_child(own)
+	PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
 	var stones: Array = (_ways.get(key, {}) as Dictionary).get("stones", [])
-	for c in own.get_children():
+	for c: Node3D in made["parts"]:
+		if not ViewTier.spend_ok(&"roads"):
+			await PerfTools.next_frame(&"roads:read")
+			if not is_instance_valid(own) or not own.is_inside_tree():
+				_free_apart(made)
+				_reads -= 1
+				return
+		t0 = Time.get_ticks_usec()
+		own.add_child(c)
 		if c is MeshInstance3D:
 			stones.append(c)  # its waystones go with its road
-	for b in own.get_meta("beds", []):
+		PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
+	for b in made["beds"]:
+		if not ViewTier.spend_ok(&"roads"):
+			await PerfTools.next_frame(&"roads:read")
+		t0 = Time.get_ticks_usec()
 		_remember(owner, b[0], b[1], float(b[2]), key)
 		if bool(b[3]):
 			terrain.ford(b[0], b[1], float(b[2]))
-	var fresh := _painted.size()
-	var decals: Array = []
-	for st in own.get_meta("stretches", []):
-		var ds: Array = []
-		for nm in st[4]:
-			var d := own.get_node_or_null(NodePath(String(nm)))
-			if d:
-				ds.append(d)
-		decals.append_array(ds)
-		_painted.append([st[0], st[1], st[2], st[3], own, ds])
-	(terrain.get("_painted") as Array).append_array(decals)  # under winter's snow with the rest (terrain.gd paint_snow)
-	for d in _stone_discs:  # a town paved since the bake (or never in it): trimmed as a live road is
-		if _reaches(d, fresh, SNUG):
-			clear_in(d[0], float(d[1]), false, fresh)
+		PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
+	if not ViewTier.spend_ok(&"roads"):
+		await PerfTools.next_frame(&"roads:read")
+	if not is_instance_valid(own) or not own.is_inside_tree():
+		_reads -= 1
+		return
+	t0 = Time.get_ticks_usec()
+	var fresh_at := _painted.size()
+	for st in made["stretches"]:
+		_painted.append([st[0], st[1], st[2], st[3], own, st[4]])
+	(terrain.get("_painted") as Array).append_array(made["decals"])  # under winter's snow with the rest (terrain.gd paint_snow)
 	PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
+	for d in _stone_discs.duplicate():  # a town paved since the bake (or never in it): trimmed as a live road is
+		if not ViewTier.spend_ok(&"roads"):
+			await PerfTools.next_frame(&"roads:read")
+			fresh_at = mini(fresh_at, _painted.size())  # trimmed meanwhile by a town's clear_in
+		t0 = Time.get_ticks_usec()
+		if _reaches(d, fresh_at, SNUG):
+			clear_in(d[0], float(d[1]), false, fresh_at)
+		PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
 	var verges: Array = own.get_meta("verges", [])
 	if not verges.is_empty():
 		if _bush == null:
@@ -388,6 +422,52 @@ func _read_painted(job: Array) -> void:
 	painted_read += 1
 	_reads -= 1
 	set_process(true)
+
+
+## On a worker: a kept painting made from `scene` and taken apart into `made`, off the tree: its node (own) emptied,
+## its decals and stones (parts) to be put back one by one, its beds, its stretches with their decals found by name,
+## and every decal they hold.
+func _take_apart(scene: PackedScene, made: Dictionary) -> void:
+	var own := scene.instantiate() as Node3D
+	if own == null:
+		return
+	var stretches: Array = []
+	var decals: Array = []
+	for st in own.get_meta("stretches", []):
+		var ds: Array = []
+		for nm in st[4]:
+			var d := own.get_node_or_null(NodePath(String(nm)))
+			if d:
+				ds.append(d)
+		decals.append_array(ds)
+		stretches.append([st[0], st[1], st[2], st[3], ds])
+	var parts: Array = own.get_children()
+	for c in parts:
+		own.remove_child(c)
+	made["own"] = own
+	made["parts"] = parts
+	made["beds"] = own.get_meta("beds", [])
+	made["stretches"] = stretches
+	made["decals"] = decals
+
+
+## A painting taken apart and no longer wanted: its node and every part not yet put back freed.
+func _free_apart(made: Dictionary) -> void:
+	for c in made.get("parts", []):
+		if is_instance_valid(c) and (c as Node).get_parent() == null:
+			(c as Node).free()
+	var own: Variant = made.get("own")
+	if is_instance_valid(own):
+		if (own as Node).is_inside_tree():
+			(own as Node).queue_free()
+		else:
+			(own as Node).free()
+
+
+## Whether a job's road is still the one drawn there (a road redrawn or gone meanwhile drops it).
+func _still_wanted(job: Array) -> bool:
+	var held: Variant = job[1]
+	return is_instance_valid(held) and (job[6] as Callable).call() == held
 
 
 # --- routes, asked off the main thread ----------------------------------------------------------------------------
@@ -432,6 +512,15 @@ func _land_key() -> String:
 
 
 func _process(_delta: float) -> void:
+	if not PerfTools.probing:
+		_process_timed()
+		return
+	var t0 := Time.get_ticks_usec()
+	_process_timed()
+	PerfTools.add("roads", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+
+
+func _process_timed() -> void:
 	if _routing >= 0 and WorkerThreadPool.is_group_task_completed(_routing):
 		WorkerThreadPool.wait_for_group_task_completion(_routing)
 		_routing = -1
