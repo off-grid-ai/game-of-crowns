@@ -207,6 +207,8 @@ realm.sh             open / start / stop / status
 
 Our code, docs and own art are [MIT](LICENSE). Freeciv is GPL 2.0 and runs as its own program. Third-party art keeps its own licence: each folder's `license.txt`, [audio credits](realm/assets/audio/CREDITS.md), the fonts' OFL files in `realm/assets/fonts/`, and the in-game Credits page, which lists everyone.
 
+The realm's pines are based on "[Pine trees pack (lowpoly, game ready, LODs)](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2)" by [LOLIPOP](https://sketchfab.com/lolipop_1707), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) (`realm/assets/realistic/pines`).
+
 ## Development notes
 
 - **Run Godot natively.** A shell under Rosetta starts the universal Godot binary as Intel, several times slower. Use `arch -arm64 godot …` (`realm.sh` does).
