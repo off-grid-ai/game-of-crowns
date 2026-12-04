@@ -23,7 +23,8 @@ var scape: Node  # soundscape.gd: its loader, its view (season, zoom) and the lo
 var _rows := {}  # sound name -> its row
 var _streams := {}  # sound name -> AudioStream (a randomizer over its takes)
 var _loops := {}  # source key -> {player, node, sound, gain}
-var _calls := {}  # source key -> seconds to its next call
+var _calls := {}  # source key -> its next call, on _clock
+var _clock := 0.0  # seconds tick() has run with a camera: the calls' clock
 var _scan := 0.0
 var _rng := RandomNumberGenerator.new()
 var _last_pos := {}  # cart key -> where it stood last scan
@@ -239,8 +240,9 @@ func tick(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam == null:
 		return
-	for k in _calls.keys():
-		_calls[k] = float(_calls[k]) - delta
+	# Each source's next call is a time on this clock, not a count-down walked every frame (Mac 2026-12-03: the main
+	# thread only applies; sound_v2 was 133 ms over ~14k frames in Kingsmere, every herd's clock ticked per frame).
+	_clock += delta
 	_scan -= delta
 	if _scan > 0.0:
 		return
@@ -290,11 +292,11 @@ func tick(delta: float) -> void:
 		var rule: Dictionary = c[2]
 		if not _calls.has(key):
 			var span0: Array = rule.get("every", [8.0, 20.0])
-			_calls[key] = _rng.randf_range(0.0, float(span0[1]))  # a herd never calls as one
-		if float(_calls[key]) > 0.0:
+			_calls[key] = _clock + _rng.randf_range(0.0, float(span0[1]))  # a herd never calls as one
+		if float(_calls[key]) > _clock:
 			continue
 		var span: Array = rule.get("every", [8.0, 20.0])
-		_calls[key] = _rng.randf_range(float(span[0]), float(span[1]))
+		_calls[key] = _clock + _rng.randf_range(float(span[0]), float(span[1]))
 		play(String(rule["sound"]), (c[1] as Node3D).global_position + Vector3(0, 0.1, 0), "call:" + key.get_slice("#", 0))
 	_ambient(eye)
 
@@ -308,10 +310,10 @@ func _find(eye: Vector3, hear: float, want: Dictionary, calls: Array) -> void:
 	var S: Dictionary = Data.value("sounds", "sources", {})
 	var near := func(n: Node3D) -> bool: return n.is_inside_tree() and n.global_position.distance_to(eye) < hear
 	var hour := Works.hour()
-	var folk: Array = []  # everyone in earshot, once a look: a market's crowd is counted from these
-	for p in get_tree().get_nodes_in_group(&"people"):
-		if p is Node3D and (p as Node3D).global_position.distance_to(eye) < hear + 6.0:
-			folk.append(p)
+	# Everyone in earshot, gathered only when a market in earshot counts its crowd (2026-12-03: every person in the
+	# realm was walked twice a second whether or not a market was near; most looks have none).
+	var folk: Array = []
+	var folk_read := false
 	for n: Node in get_tree().get_nodes_in_group(SOUNDING):
 		var n3 := n as Node3D
 		var nm := String(n.name)
@@ -329,6 +331,11 @@ func _find(eye: Vector3, hear: float, want: Dictionary, calls: Array) -> void:
 			var root := tk.root
 			if is_instance_valid(root) and near.call(root) and S.has("market"):
 				var r := float(root.get_meta("square_r", 1.0))
+				if not folk_read:
+					folk_read = true
+					for p in get_tree().get_nodes_in_group(&"people"):
+						if p is Node3D and (p as Node3D).global_position.distance_to(eye) < hear + 6.0:
+							folk.append(p)
 				var count := 0
 				for p: Node3D in folk:
 					if Vector2(p.global_position.x - root.global_position.x, p.global_position.z - root.global_position.z).length() < r:

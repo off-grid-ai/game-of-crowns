@@ -335,12 +335,14 @@ func voice_bus() -> String:
 func set_volume(bus: String, linear: float) -> void:
 	var i := AudioServer.get_bus_index(bus)
 	if i >= 0:
-		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(linear, 0.0001)))
+		_chosen[bus] = linear_to_db(maxf(linear, 0.0001))
+		AudioServer.set_bus_volume_db(i, _chosen[bus])
+		_levels_moved = true  # a ducked bus takes its new level under the duck on the next tick
 
 
 func volume(bus: String) -> float:
 	var i := AudioServer.get_bus_index(bus)
-	return db_to_linear(AudioServer.get_bus_volume_db(i)) if i >= 0 else 0.0
+	return db_to_linear(_level(bus)) if i >= 0 else 0.0
 
 
 # --- Every frame -------------------------------------------------------------
@@ -357,12 +359,27 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("soundscape", Time.get_ticks_usec() - pt)
 
 
+## The main thread only applies (Mac 2026-12-03; soundscape was 1227 ms over 13815 frames in Kingsmere, GOC_PERF_PROBE):
+## the beds' mix (a 25-bed target table built afresh and every player's volume set) runs at MIX_HZ, not every frame
+## (Godot ramps a player's volume across each mix block, so a 10 Hz step of a 0.6 s fade is not heard); the near-
+## people scan for the moves' sounds is walked a slice a frame; the probe's label is only formatted while probing.
+const MIX_EVERY := 0.1  # seconds between mixes of the beds
+var _mix_in := 0.0
+var _mix_dt := 0.0
 func _process_timed(delta: float) -> void:
 	_tick_lifts(delta)
-	_mix_beds(delta)
+	_mix_dt += delta
+	_mix_in -= delta
+	if _mix_in <= 0.0:
+		_mix_in = MIX_EVERY
+		_mix_beds(_mix_dt)
+		_mix_dt = 0.0
 	_tick_bells(delta)
 	_tick_music(delta)
 	_tick_duck(delta)
+	if not preload("res://scripts/perf_tools.gd").probing:
+		_tick_clips(delta)
+		return
 	var pt := Time.get_ticks_usec()
 	_tick_clips(delta)
 	preload("res://scripts/perf_tools.gd").add("clip_sounds %d/%d" % [_near_clips.size(), _clips.size()], Time.get_ticks_usec() - pt)
@@ -380,7 +397,7 @@ func _tick_lifts(delta: float) -> void:
 
 
 ## What each bed should be at from the view: 0 silent .. 1 full.
-func _targets() -> Dictionary:
+func _targets(dt: float) -> Dictionary:
 	var d: float = _view["d"]
 	var town: Dictionary = _view["town"]
 	var season: String = _view["season"]
@@ -395,7 +412,7 @@ func _targets() -> Dictionary:
 	var green: float = {"spring": 1.0, "summer": 1.0, "autumn": 0.5, "winter": 0.0}.get(season, 1.0)
 	var winter := 1.0 if season == "winter" else 0.0
 	# The weather's own strength, coming in and going over weather_settle (as the sky does).
-	var kw := 1.0 - exp(-get_process_delta_time() * 3.0 / maxf(weather_settle, 1.0))
+	var kw := 1.0 - exp(-dt * 3.0 / maxf(weather_settle, 1.0))
 	_weather["rain"] = lerpf(_weather["rain"], 1.0 if weather in ["rain", "storm"] else 0.0, kw)
 	_weather["storm"] = lerpf(_weather["storm"], 1.0 if weather == "storm" else 0.0, kw)
 	_weather["snow"] = lerpf(_weather["snow"], 1.0 if weather == "snow" else 0.0, kw)
@@ -449,7 +466,7 @@ func _targets() -> Dictionary:
 
 
 func _mix_beds(delta: float) -> void:
-	var t := _targets()
+	var t := _targets(delta)
 	var k := 1.0 - pow(0.5, delta / FADE)
 	_lowpass.cutoff_hz = lerpf(_lowpass.cutoff_hz, 1100.0 if _interior != "" else 20000.0, k)
 	for name in BEDS:
@@ -507,6 +524,10 @@ static var HEARD_WITHIN: float = preload("res://scripts/data.gd").num("sounds", 
 var _clips := {}  # person -> [clip, period, start (s), looping, hits fired, cycle]
 var _near_clips: Array = []  # the people with a sounding move near the camera, renewed twice a second
 var _near_in := 0.0
+const SCAN_SLICE := 256  # sounding people looked at a frame by the near scan
+var _scan_keys: Array = []  # the people the scan under way walks
+var _scan_at := 0  # how far it has walked
+var _scan_near: Array = []  # the near ones it has found so far
 
 
 ## The sound of a move as this person makes it: their work's own (sounds.json posts: the same push is the bellows at the
@@ -536,16 +557,29 @@ func _tick_clips(delta: float) -> void:
 	if cam == null:
 		return
 	_near_in -= delta
-	if _near_in <= 0.0:
+	if _near_in <= 0.0 and _scan_at >= _scan_keys.size():
 		_near_in = 0.5
-		_near_clips.clear()
-		for person in _clips.keys():
+		_scan_keys = _clips.keys()
+		_scan_at = 0
+		_scan_near = []
+	# The scan is walked SCAN_SLICE people a frame (2026-12-03: every sounding person in one frame twice a second was
+	# the soundscape's spike); the near list is swapped in whole once the walk is done.
+	if _scan_at < _scan_keys.size():
+		var eye := cam.global_position
+		var end := mini(_scan_at + SCAN_SLICE, _scan_keys.size())
+		for j in range(_scan_at, end):
+			var person: Variant = _scan_keys[j]
 			if not is_instance_valid(person):
 				_clips.erase(person)
 			elif not (person as Node3D).is_inside_tree():
 				continue  # out of the scene for now (a body set aside): nothing to hear, its move kept
-			elif cam.global_position.distance_to((person as Node3D).global_position) <= HEARD_WITHIN:
-				_near_clips.append(person)
+			elif eye.distance_to((person as Node3D).global_position) <= HEARD_WITHIN:
+				_scan_near.append(person)
+		_scan_at = end
+		if _scan_at >= _scan_keys.size():
+			_near_clips = _scan_near
+			_scan_keys = []
+			_scan_at = 0
 	var now := Time.get_ticks_msec() / 1000.0
 	for person in _near_clips:
 		if not is_instance_valid(person) or not _clips.has(person):
@@ -648,8 +682,22 @@ func _tick_duck(delta: float) -> void:
 	var want := 1.0 if _speaking > 0 else 0.0
 	# Fast down (0.15 s), slow back up (0.9 s), so speech never fights the bed.
 	_duck = lerpf(_duck, want, 1.0 - pow(0.5, delta / (0.15 if want > _duck else 0.9)))
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), BUSES["Music"] + DUCK_MUSIC_DB * _duck)
-	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Ambience"), BUSES["Ambience"] + DUCK_AMB_DB * _duck)
+	# The duck rides on the player's own level (set_volume), written only when it moves (2026-12-03: it wrote the
+	# default level every frame, so the Music setting in the menu never held).
+	if absf(_duck - _duck_set) > 0.001 or _levels_moved:
+		_duck_set = _duck
+		_levels_moved = false
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"), _level("Music") + DUCK_MUSIC_DB * _duck)
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Ambience"), _level("Ambience") + DUCK_AMB_DB * _duck)
+
+
+var _chosen := {}  # bus -> the player's level in dB (set_volume); a bus not set keeps its BUSES level
+var _duck_set := -1.0  # the duck last written to the buses
+var _levels_moved := false
+
+
+func _level(bus: String) -> float:
+	return float(_chosen.get(bus, BUSES.get(bus, 0.0)))
 
 
 # --- Helpers -----------------------------------------------------------------
