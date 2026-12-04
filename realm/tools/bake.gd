@@ -32,9 +32,10 @@ const LOGS := "user://bake/"  # each slice's Godot writes its log here (--log-fi
 
 
 var _slice := []  # --towns=from:to: this run raises only those of the starting realm's towns (_towns_apart)
+var _lost := 0  # slices ended without their verdict (_apart): their pieces are missing, so the bake fails
 var _lives := []  # --lives=from:to: this run stages and keeps only those towns' Lives (_lives_apart)
 const LIVES_WAIT_S := 300.0  # the most one slice's Lives may take to stage
-const SLICE_WAIT_S := 180.0  # the most any one slice's Godot may run before it is started again (_apart): a slice takes 4-17 s; one now and then sits at its start (Terrain3D set up, 2026-12-04) and goes through when started again
+const SLICE_WAIT_S := 180.0  # how long a slice's Godot may go without writing to its log before it is taken as hung and started again (_apart): one now and then sits at its start (Terrain3D set up, 2026-12-04) and goes through when started again; a slow one still working (Kingsmere's Life) is never stopped
 const TOWNS_WAIT_S := 300.0  # the most one realm's towns may take to stand (a read-back of kept towns: 1 s, 2026-12-04)
 
 
@@ -110,7 +111,9 @@ func _run() -> void:
 	var crowd := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://tools/crowd_vat_bake.gd"])
 	print("BAKE crowd: %s, %.0f s in" % ["baked" if crowd == 0 else "FAILED (exit %d)" % crowd, (Time.get_ticks_msec() - t0) / 1000.0])
 	print("BAKE done in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
-	quit(0 if made > 0 and stood > 0 and baked_ok() else 1)
+	if _lost > 0:
+		push_error("BAKE FAILED: %d slices ended without their verdict: their towns or Lives are missing (the bake is left unswapped)" % _lost)
+	quit(0 if made > 0 and stood > 0 and _lost == 0 and baked_ok() else 1)
 
 
 ## The world a new reign's first sync sends (bridge/baseline/aldmere/state/world_served.json,
@@ -179,13 +182,13 @@ func _apart(count: int, what: String, said: String) -> int:
 	var per := ceili(float(count) / lanes)
 	var logs := ProjectSettings.globalize_path(LOGS)
 	DirAccess.make_dir_recursive_absolute(logs)
-	var pids := []  # [pid, log, args, started (ms), tries]
+	var pids := []  # [pid, log, args, last written (ms), tries, log length]
 	for i in range(0, count, per):
 		var log := logs.path_join("%s_%s_%d.log" % [_base, what, i])
 		var args := ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--log-file", log, "-s", "res://tools/bake.gd",
 			"--", "--%s=%d:%d" % [what, i, mini(i + per, count)], "--base=" + _base]
 		DirAccess.remove_absolute(log)
-		pids.append([OS.create_process(OS.get_executable_path(), args), log, args, Time.get_ticks_msec(), 1])
+		pids.append([OS.create_process(OS.get_executable_path(), args), log, args, Time.get_ticks_msec(), 1, 0])
 	# Waited for together, each writing its own towns' kept files. A slice that has said its line is done: one still
 	# running after it is held at its quit (a Godot that never exits, 2026-12-04: three lives slices sat 25 min after
 	# "kept" and the whole bake with them) and is let go. One past SLICE_WAIT_S without its line is stopped and started
@@ -196,11 +199,17 @@ func _apart(count: int, what: String, said: String) -> int:
 			var pid := int(p[0])
 			var log := String(p[1])
 			var took := (Time.get_ticks_msec() - int(p[3])) / 1000.0
-			var said_it := FileAccess.get_file_as_string(log).contains("\n" + said)
+			var text := FileAccess.get_file_as_string(log)
+			var said_it := text.contains("\n" + said)
+			if text.length() != int(p[5]):  # still writing: working, however slow (2026-12-04: Kingsmere's Life stopped twice at 180 s and the bake passed without it)
+				p[5] = text.length()
+				p[3] = Time.get_ticks_msec()
 			if said_it or not OS.is_process_running(pid):
 				if OS.is_process_running(pid):
 					OS.kill(pid)
 				print("BAKE slice time: %s %.0f s%s" % [log.get_file(), took, "" if said_it else " (exited without its verdict)"])
+				if not said_it:
+					_lost += 1
 				open.erase(p)
 			elif took > SLICE_WAIT_S:
 				OS.kill(pid)
@@ -210,8 +219,10 @@ func _apart(count: int, what: String, said: String) -> int:
 					p[0] = OS.create_process(OS.get_executable_path(), p[2])
 					p[3] = Time.get_ticks_msec()
 					p[4] = int(p[4]) + 1
+					p[5] = 0
 				else:
 					print("BAKE %s: stopped twice after %.0f s without its verdict" % [log.get_file(), took])
+					_lost += 1
 					open.erase(p)
 		OS.delay_msec(250)
 	var n := 0
