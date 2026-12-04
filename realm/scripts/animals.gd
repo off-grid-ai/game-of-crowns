@@ -16,6 +16,7 @@ extends RefCounted
 ## animations, Unity's avatar-mask layers), baked once into a clip.
 
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the beasts read ahead and held
 
 
 ## Sets a beast living its idle life. Returns the moves it will play ([] when the
@@ -130,7 +131,7 @@ static func _make(kind: String, rng: RandomNumberGenerator, walking: bool) -> No
 	var fit: Array = _fits[kind]
 	if float(fit[0]) <= 0.0:
 		return null
-	var model: Node3D = (load(path) as PackedScene).instantiate()
+	var model: Node3D = (SceneCache.of(path) as PackedScene).instantiate()
 	var root := Node3D.new()
 	root.name = kind.capitalize()
 	root.set_meta("beast", kind)

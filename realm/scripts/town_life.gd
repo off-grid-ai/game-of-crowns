@@ -1,4 +1,5 @@
 extends RefCounted
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every model a town's life sets down, read ahead and held
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const Particles := preload("res://scripts/particles.gd")  # smoke and fire on the GPU
@@ -1127,24 +1128,8 @@ func raise_site(town_node: Node3D, plot: Transform3D, building: String, seasons:
 ## behaviour is their minds' (npc_mind.gd); this is only what's set out.
 const PROPS := "res://assets/props/%s.gltf"
 const PROP_SCALE := Units.M  # the props kit is in metres; a person here stands about 0.2
-static var _prop_cache := {}
 
 
-## Every prop file starts loading on Godot's own background loader (ResourceLoader's threaded loading) as the realm
-## boots, so a town's life finds its props read and only places them (fps6: life.dress 852 ms, life.works 339 ms, the
-## props read from disk the first time a town used them). A prop asked for before its load is done waits for that
-## load, never reads it twice. Called by main beside realistic.gd warm.
-static func warm() -> void:
-	var dir := PROPS.get_base_dir()
-	var asked := {}
-	for f in DirAccess.get_files_at(dir):
-		var name := f.trim_suffix(".remap").trim_suffix(".import")
-		if not name.ends_with(".gltf") or asked.has(name):
-			continue
-		asked[name] = true
-		var path := dir.path_join(name)
-		if not ResourceLoader.has_cached(path):
-			ResourceLoader.load_threaded_request(path)
 ## What people sit on, eat at and work at (people.json furniture: benches, tables and what's on them, the
 ## anvil) is drawn at the people's own size (readable), so a drinker sits on the bench and not proud of it.
 ## --furniture=off draws it life size, as before.
@@ -1160,9 +1145,7 @@ static func _furn_scale() -> float:
 
 
 func _prop(life: Node3D, center: Vector3, name: String, at: Vector3, yaw := 0.0, scale := 1.0, lift := 0.0) -> Node3D:
-	if not _prop_cache.has(name):
-		_prop_cache[name] = load(PROPS % name) if ResourceLoader.exists(PROPS % name) else null
-	var scene: PackedScene = _prop_cache[name]
+	var scene := SceneCache.of(PROPS % name) as PackedScene  # read ahead and held (scene_cache.gd: assets/props)
 	if scene == null:
 		return null
 	var n: Node3D = scene.instantiate()
@@ -1305,6 +1288,8 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	tick.make_prop = func(name: String, at: Vector3, yaw: float, lift: float) -> Node3D: return _work_prop(life, center, name, at, yaw, lift)
 	life.add_child(tick)
 	var n := func(what: String) -> int: return Works.count(what, active, size)
+	if not SceneCache.done():  # its horses', beasts' and props' files still on the loader threads: wait, never read here
+		await SceneCache.settled()
 	await _pace("works")
 	if _gone(root, life):
 		return
@@ -1695,7 +1680,7 @@ func _dress_rotor(root: Node3D, b: Dictionary, turner: Node3D, kind: String) -> 
 	var tex_path := String(paint.get("texture", ""))
 	if tex_path != "" and ResourceLoader.exists(tex_path):
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = load(tex_path)
+		m.albedo_texture = SceneCache.of(tex_path) as Texture2D
 		m.albedo_color = Data.colour(paint.get("tint"), Color.WHITE)
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = false
@@ -1940,7 +1925,7 @@ static func shoulder_sack(p: Node3D, on: bool) -> void:
 	at.name = "ShoulderSack"
 	at.bone_name = "RightShoulder"
 	skel.add_child(at)
-	var bag: Node3D = (load(PROPS % "Bag") as PackedScene).instantiate()
+	var bag: Node3D = (SceneCache.of(PROPS % "Bag") as PackedScene).instantiate()
 	bag.position = Vector3(0, float(S2[0]), float(S2[1]))
 	bag.scale = Vector3.ONE * float(S2[2])
 	bag.rotation.z = 0.5
@@ -2015,7 +2000,7 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 		shroud.albedo_color = Data.colour(L["tint"], Color.WHITE)
 		shroud.roughness = 1.0
 	if ResourceLoader.exists(PROPS % "Bag"):
-		var bag_scene: PackedScene = load(PROPS % "Bag")
+		var bag_scene := SceneCache.of(PROPS % "Bag") as PackedScene
 		var nb := int(L.get("sacks", 3))
 		for i in nb:
 			var bag: Node3D = bag_scene.instantiate()

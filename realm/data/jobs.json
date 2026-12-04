@@ -1,0 +1,5 @@
+{
+  "apply_ms": 2.0,
+  "gpu_group": 64,
+  "loader_threads": 3
+}

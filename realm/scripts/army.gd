@@ -36,6 +36,7 @@ const Visual := preload("res://scripts/army_visual.gd")
 const HostPick := preload("res://scripts/host_pick.gd")  # a click on a regiment picks it by its own body  # its baked soldiers, their look and lighter levels
 const KNIGHT := Visual.KNIGHT
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the soldiers', horses' and carters' files read ahead and held
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
 const Footing := preload("res://scripts/ground.gd")  # the realm's one answer to where a body may stand
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget staged work draws on
@@ -162,6 +163,10 @@ func _ready() -> void:
 	# Raised a regiment at a time on the one frame budget (ViewTier.spend_ok), never in the sync that made it (round11:
 	# units.sync 232 ms over 7 calls, army.raise.host 154 ms over 3 hosts, all inside the sync's frame).
 	await get_tree().process_frame
+	if not SceneCache.done():  # its men's, horses' and carts' files still on the loader threads: wait, never read here
+		await SceneCache.settled()
+		if not is_inside_tree():
+			return
 	var spent := 0
 	for i in specs.size():
 		if not await _budget():
@@ -194,11 +199,7 @@ func _ready() -> void:
 	if battle.has("host"):  # a host in the field: in column on its tile, marching where Freeciv moves it (march_to)
 		# Each step on its own turn of the frame budget: the carts and their carters, the column stood on its tile, the
 		# scouts and their horses (army.raise.host is the sum of the steps).
-		spent = 0
-		_raise_baggage()
-		spent += Time.get_ticks_usec() - t_raise
-		PerfTools.add("army.raise.baggage", Time.get_ticks_usec() - t_raise)
-		if not await _budget():
+		if not await _raise_baggage():  # a cart a turn of the frame budget (army.raise.baggage is each cart's own)
 			return
 		t_raise = Time.get_ticks_usec()
 		_stand_on_tile(town, _bound_yaw(battle["host"], town))
@@ -656,14 +657,19 @@ func _scouts_ahead(yaw: float) -> void:
 ## A host in the field's baggage train (03-army; Age of Empires' and Total War's columns: the carts behind the men):
 ## army.json baggage: one horse and cart (scenes.cart) for every per_regiments regiments, at most `most`, `gap`
 ## apart behind the column's tail. They march its trail by their Movers at the column's pace and halt behind it.
-func _raise_baggage() -> void:
+## One cart a turn of the frame budget (ViewTier.spend_ok): four in one frame were army.raise.baggage 352 ms.
+## False when the host was taken away meanwhile.
+func _raise_baggage() -> bool:
 	var k: Dictionary = Data.value("army", "baggage", {})
 	var scenes: Node = main.get("scenes")
 	if scenes == null or not scenes.has_method("cart"):
-		return
+		return true
 	var n := mini(int(k.get("most", 4)), ceili(float(_regiments.size()) / maxf(1.0, float(k.get("per_regiments", 3)))))
 	var tail := Formation.column_length(_regiments)
 	for i in n:
+		if not await _budget():
+			return false
+		var t0 := Time.get_ticks_usec()
 		var col: Color = _regiments[0]["colour"] if not _regiments.is_empty() else Color.GRAY
 		var cart: Node3D = scenes.cart(_rng, col)  # its carter in the house's colour
 		var flag := Heraldry.standard(_regiments[0].get("house", {}) if not _regiments.is_empty() else {}, col, float(k.get("flag", 0.16)))
@@ -674,6 +680,8 @@ func _raise_baggage() -> void:
 		mo.clip = ""
 		mo.turn_rate = 2.0
 		_baggage.append({"node": cart, "carter": cart.get_meta("carter"), "off": tail + float(k.get("gap", 0.35)) * (i + 1), "s": 0.0})
+		PerfTools.add("army.raise.baggage", Time.get_ticks_usec() - t0)
+	return await _budget()
 
 
 ## How far behind the column's head its last cart stands (the column's own length with no baggage).

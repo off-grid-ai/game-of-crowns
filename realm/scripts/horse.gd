@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the horse, its seat and the lance read ahead and held
 ## A horse, and whoever rides it. The horse is fdoss001's "Horse Rigged All
 ## Gaits" on Tarnyloo's "Horse" (BlendSwap), exported for the realm with its
 ## own five loops: idle, walk, trot, canter and gallop
@@ -82,7 +83,7 @@ var _idle_life: Array = []  # standing about, the moves of its idle life (animal
 
 func _init(coat := -1) -> void:
 	add_to_group(&"sounding", true)  # heard by sound_v2.gd (SOUNDING): no walk of the scene to find it
-	_model = (load(MODEL) as PackedScene).instantiate()
+	_model = (SceneCache.of(MODEL) as PackedScene).instantiate()
 	add_child(_model)
 	_model.owner = self  # its own insides, made again by _init: a kept town (town_store.gd) packs the horse, not its model
 	_model.scale = Vector3.ONE * S * SIZE * READ
@@ -176,7 +177,7 @@ func bear_lance() -> void:
 	if lance or rider == null:
 		return
 	lance = Node3D.new()
-	var m: Node3D = (load(LANCE) as PackedScene).instantiate()
+	var m: Node3D = (SceneCache.of(LANCE) as PackedScene).instantiate()
 	var k := LANCE_LONG / LANCE_FILE_LONG * S
 	var w := LANCE_GUARD / LANCE_FILE_GUARD * S
 	# Its length turned to point ahead (+Z), the grip at the holder's origin.
@@ -208,7 +209,7 @@ static func _seat() -> AnimationLibrary:
 	if _seat_lib:
 		return _seat_lib
 	_seat_lib = AnimationLibrary.new()
-	var src: Node = (load(SEAT) as PackedScene).instantiate()
+	var src: Node = (SceneCache.of(SEAT) as PackedScene).instantiate()
 	var player: AnimationPlayer = src.find_children("*", "AnimationPlayer", true, false)[0]
 	var a: Animation = player.get_animation(player.get_animation_list()[0]).duplicate(true)
 	src.free()

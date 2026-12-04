@@ -169,7 +169,7 @@ func _ready() -> void:
 	Ground.towns = towns  # the one answer to where a body may stand
 	Ground.terrain = terrain
 	Real.warm()  # the towns' models read on worker threads while the land forms
-	preload("res://scripts/town_life.gd").warm()  # and the props a town's life sets down
+	preload("res://scripts/scene_cache.gd").warm()  # and every body, horse, beast, prop and troop play makes (held ahead)
 	preload("res://scripts/dressing.gd").warm()  # and the dressing's meshes baked ahead, their detail levels on worker threads
 	preload("res://scripts/people.gd").warm()  # and the people's one baked library of moves (tools/anim_library_bake.gd)
 	await _boot_step("land and towns set up")
@@ -267,7 +267,7 @@ func _ready() -> void:
 	# What the camera opens on standing (the land round it, the towns on screen and their life, the armies placed); the
 	# rest of the realm streams in behind as it is played, loaded from the bake (Mac 2026-11-20: "most games just render
 	# what's around them"). The card waited for every town, road and field in the realm: ~33 s after Continue.
-	intro.ready_check = func(): return terrain.built and not terrain.chunks_loading() and towns != null and towns.settled() and units != null and units.placed
+	intro.ready_check = func(): return terrain.built and not terrain.chunks_loading() and towns != null and towns.settled() and units != null and units.placed and preload("res://scripts/scene_cache.gd").done()
 	# The towns load whole from the bake, never built here (Mac 2026-11-20: "there should not be any towns rising"):
 	# the card says the realm is loading, no count of towns.
 	intro.forming = func() -> String: return "The realm is forming…"

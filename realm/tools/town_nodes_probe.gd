@@ -75,7 +75,7 @@ func _run() -> void:
 	Ground.towns = towns
 	Ground.terrain = terrain
 	preload("res://scripts/realistic.gd").warm()
-	preload("res://scripts/town_life.gd").warm()
+	preload("res://scripts/scene_cache.gd").warm()
 	preload("res://scripts/dressing.gd").warm()
 	await terrain.build(map)
 	towns.sync(store.houses_by_id())

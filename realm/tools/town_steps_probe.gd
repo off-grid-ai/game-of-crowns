@@ -51,7 +51,7 @@ func _run() -> void:
 	Ground.towns = towns
 	Ground.terrain = terrain
 	preload("res://scripts/realistic.gd").warm()
-	preload("res://scripts/town_life.gd").warm()
+	preload("res://scripts/scene_cache.gd").warm()
 	preload("res://scripts/dressing.gd").warm()
 	await terrain.build(map)
 	# The models' merges ahead (realistic.gd, one a frame) done, as by the time a grown realm's towns are raised in play:

@@ -254,7 +254,7 @@ static func _prop(name: String, size: float) -> Node3D:
 		path = String(kit[0]) % name.get_slice("/", 1)
 	if not ResourceLoader.exists(path):
 		return null
-	var n: Node3D = (load(path) as PackedScene).instantiate()
+	var n: Node3D = (preload("res://scripts/scene_cache.gd").of(path) as PackedScene).instantiate()
 	n.scale = Vector3.ONE * 0.12 * size * float(Data.num("people", "readable", 1.0)) * float(Data.num("castle_folk", "props", 1.0))
 	return n
 

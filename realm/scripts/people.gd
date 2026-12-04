@@ -5,6 +5,7 @@ extends RefCounted
 
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every body, hair and mask read ahead and held (never load() here)
 const S := Units.M  # same scale as the towns: a 1.8 m person is ~0.22 units
 ## Drawn larger than life, as 01-town draws its people against the houses (people.json readable; look-gap.md:
 ## ours were 1.5-1.7x too small to read): every person, beast, horse and cart, with their stride, pace and room.
@@ -162,7 +163,6 @@ const Data := preload("res://scripts/data.gd")
 # Ways a soldier stands ready (all on the shared skeleton), one per man.
 const GUARDS := ["Sword_Idle", "Sword_Idle", "SS_Idle_2", "SS_Block_Idle"]
 
-var _scenes := {}
 var _heights := {}  # Mixamo body -> scale that stands it as tall as an outfit
 var _ok := {}  # Mixamo body -> whether it loads with the shared skeleton
 var _recent: Array[String] = []  # the looks of the last NEIGHBOURS people made: body, or outfit and cloth
@@ -232,7 +232,7 @@ const LEGS := ["Hips", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "
 static func _plant(lib: AnimationLibrary) -> void:
 	if not FEET_ON:
 		return
-	var ref: Node3D = (load(String(Data.value("people", "feet.reference", "res://assets/people/Male_Peasant.gltf"))) as PackedScene).instantiate()
+	var ref: Node3D = (SceneCache.of(String(Data.value("people", "feet.reference", "res://assets/people/Male_Peasant.gltf"))) as PackedScene).instantiate()
 	var sk: Skeleton3D = ref.find_child("GeneralSkeleton", true, false)
 	var hips := sk.find_bone("Hips")
 	var ms := maxf(sk.motion_scale, 0.001)
@@ -479,9 +479,7 @@ static func _in_place(a: Animation) -> Animation:
 
 
 func _scene(path: String) -> PackedScene:
-	if not _scenes.has(path):
-		_scenes[path] = load(path)
-	return _scenes[path]
+	return SceneCache.of(path) as PackedScene
 
 
 ## role: "peasant", "townsfolk", "soldier", "archer", "noble", "knight" or "clergy".
@@ -656,13 +654,21 @@ static func all_bodies() -> Array:
 ## station falls back to an outfit rather than to nobody.
 func _usable(body: String) -> bool:
 	if not _ok.has(body):
-		var path := _path(body)
-		var scene: PackedScene = _scene(path) if ResourceLoader.exists(path) else null
-		var probe: Node = scene.instantiate() if scene else null
-		_ok[body] = probe != null and probe.find_child("GeneralSkeleton", true, false) != null
-		if probe:
-			probe.free()
+		# Read off the held scene's own node list, never an instance of it (each cast member made and freed on the
+		# first crowd's frame: town_scenes.body 202 ms, 2026-12-04).
+		_ok[body] = has_skeleton(_scene(_path(body)))
 	return _ok[body]
+
+
+## Whether a body's scene holds the shared skeleton (a node named GeneralSkeleton), from its packed node list.
+static func has_skeleton(scene: PackedScene) -> bool:
+	if scene == null:
+		return false
+	var st := scene.get_state()
+	for i in st.get_node_count():
+		if st.get_node_name(i) == &"GeneralSkeleton":
+			return true
+	return false
 
 
 static func _path(body: String) -> String:
@@ -1114,7 +1120,7 @@ static func _mask(mask_path: String) -> Texture2D:
 	if not _masks.has(mask_path):
 		var mask: Texture2D = null
 		if ResourceLoader.exists(mask_path):
-			mask = load(mask_path)
+			mask = SceneCache.of(mask_path) as Texture2D
 		elif FileAccess.file_exists(mask_path):
 			mask = ImageTexture.create_from_image(Image.load_from_file(mask_path))
 		_masks[mask_path] = mask

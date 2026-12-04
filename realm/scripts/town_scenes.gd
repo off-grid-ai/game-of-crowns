@@ -22,6 +22,7 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 
 const Data := preload("res://scripts/data.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every body's file read ahead and held
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const People := preload("res://scripts/people.gd")
 const Works := preload("res://scripts/works.gd")
@@ -934,6 +935,10 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 			_took("place", p0)
 		if not await _paced(k, &"town_scenes.body"):  # the place found and the body made are two pieces on the pot
 			return
+		if not SceneCache.done():  # its body's file still on the loader threads: wait for it, never read it here
+			await SceneCache.settled()
+			if TownLife()._gone(k["root"], k["life"]):
+				return
 		var b0 := Time.get_ticks_usec()
 		var body: Node3D
 		if role.has("beast"):

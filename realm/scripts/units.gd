@@ -502,7 +502,7 @@ func _lens_side(centre: Vector3) -> Vector3:
 ## (team_colour.gd: the MI_RoundTiles_house material takes its shader, house_colour gives the colour).
 static func ship_body(house: Dictionary) -> Node3D:
 	var holder := Node3D.new()
-	var cog: Node3D = (load("res://assets/meshy/cog/cog.glb") as PackedScene).instantiate()
+	var cog: Node3D = (preload("res://scripts/scene_cache.gd").of("res://assets/meshy/cog/cog.glb") as PackedScene).instantiate()
 	cog.scale = Vector3.ONE * Units.M
 	cog.position.y = -Data.num("army", "map.ship_sink", 1.2) * Units.M
 	# The model's length runs along its own x: turned so its bow is the holder's +z, the way its Mover steers it (it

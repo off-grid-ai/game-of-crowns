@@ -7,6 +7,7 @@ extends RefCounted
 ## lod, shadows.near).
 
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the baked soldiers' files read ahead and held
 const MeshLods := preload("res://scripts/mesh_lods.gd")  # the one way detail levels are made
 const Kept := preload("res://scripts/kept.gd")  # what is made once and kept (the baked soldiers' meshes)
 const Heraldry := preload("res://scripts/heraldry.gd")
@@ -36,14 +37,14 @@ static func soldier(asset: String, row: Dictionary, quiet := false) -> Dictionar
 		index[tracks[i].name] = i
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://scripts/army_vat.gdshader")
-	mat.set_shader_parameter("offset_map", load(dir + "offsets.exr"))
-	mat.set_shader_parameter("normal_map", load(dir + "normals.png"))
-	mat.set_shader_parameter("albedo_texture", load(dir + String(row.get("albedo", "albedo.png"))))
+	mat.set_shader_parameter("offset_map", SceneCache.of(dir + "offsets.exr"))
+	mat.set_shader_parameter("normal_map", SceneCache.of(dir + "normals.png"))
+	mat.set_shader_parameter("albedo_texture", SceneCache.of(dir + String(row.get("albedo", "albedo.png"))))
 	var a := Data.num("army", "albedo", 0.85)
 	mat.set_shader_parameter("albedo", Color(a, a, a))
 	if String(row.get("team", "rects")) == "mask" and ResourceLoader.exists(dir + "mask.png"):
 		mat.set_shader_parameter("team_by_mask", true)
-		mat.set_shader_parameter("team_mask", load(dir + "mask.png"))
+		mat.set_shader_parameter("team_mask", SceneCache.of(dir + "mask.png"))
 		var edge: Array = Data.value("army", "team.mask_edge", [0.15, 0.4])
 		mat.set_shader_parameter("team_mask_edge", Vector2(float(edge[0]), float(edge[1])))
 	else:
@@ -98,7 +99,7 @@ static func row_for_mesh(asset: String, row: Dictionary) -> Dictionary:
 ## again. Its file is named by the import's own shape (its box, each surface's vertex and index counts) and the level
 ## numbers (lod.least, lod.mergeAngle), so a soldier baked again by tools/vat_bake.py is made afresh.
 static func _soldier_mesh(dir: String, quiet: bool) -> ArrayMesh:
-	var scene: PackedScene = load(dir + "soldier.glb")
+	var scene := SceneCache.of(dir + "soldier.glb") as PackedScene
 	if scene == null:
 		return null
 	var root := scene.instantiate()

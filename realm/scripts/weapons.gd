@@ -229,7 +229,7 @@ static func _fitted(kind: String) -> Array:
 	if _cache.has(kind):
 		return _cache[kind]
 	var k: Dictionary = _spec(kind)
-	var scene: PackedScene = load(String(k.get("path", DIR + String(k.get("file", "")) + "/scene.gltf")))
+	var scene: PackedScene = preload("res://scripts/scene_cache.gd").of(String(k.get("path", DIR + String(k.get("file", "")) + "/scene.gltf")))
 	var probe: Node3D = scene.instantiate()
 	var tip_dir: Vector3 = (k["tip"] as Vector3).normalized()
 	var edge_dir: Vector3 = k["edge"]

@@ -13,6 +13,7 @@ const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the beasts read ahead and held
 const Real := preload("res://scripts/realistic.gd")
 const Plan := preload("res://scripts/roadside_plan.gd")
 const Horse := preload("res://scripts/horse.gd")
@@ -628,7 +629,7 @@ static func beast_fit(kind: String, metres: float, model_path := "") -> Array:
 	var path := model_path if model_path != "" else Real.path_of(kind)
 	if path == "" or not ResourceLoader.exists(path):
 		return [0.0, 0.0]
-	var model: Node3D = (load(path) as PackedScene).instantiate()
+	var model: Node3D = (SceneCache.of(path) as PackedScene).instantiate()
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
