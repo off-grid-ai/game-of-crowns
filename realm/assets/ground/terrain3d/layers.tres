@@ -1,0 +1,85 @@
+[gd_resource type="Terrain3DAssets" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/grass-albedo-height.png" id="a0"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/grass-normal-rough.png" id="n0"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/dirt-albedo-height.png" id="a1"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/dirt-normal-rough.png" id="n1"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/sand-albedo-height.png" id="a2"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/sand-normal-rough.png" id="n2"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/snow-albedo-height.png" id="a3"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/snow-normal-rough.png" id="n3"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/rock-albedo-height.png" id="a4"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/rock-normal-rough.png" id="n4"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/forest-albedo-height.png" id="a5"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/forest-normal-rough.png" id="n5"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/mud-albedo-height.png" id="a6"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/mud-normal-rough.png" id="n6"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/field-albedo-height.png" id="a7"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/field-normal-rough.png" id="n7"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/dry_grass-albedo-height.png" id="a8"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/dry_grass-normal-rough.png" id="n8"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/stony-albedo-height.png" id="a9"]
+[ext_resource type="Texture2D" path="res://assets/ground/terrain3d/stony-normal-rough.png" id="n9"]
+
+[sub_resource type="Terrain3DTextureAsset" id="t0"]
+name = "grass"
+id = 0
+albedo_texture = ExtResource("a0")
+normal_texture = ExtResource("n0")
+
+[sub_resource type="Terrain3DTextureAsset" id="t1"]
+name = "dirt"
+id = 1
+albedo_texture = ExtResource("a1")
+normal_texture = ExtResource("n1")
+
+[sub_resource type="Terrain3DTextureAsset" id="t2"]
+name = "sand"
+id = 2
+albedo_texture = ExtResource("a2")
+normal_texture = ExtResource("n2")
+
+[sub_resource type="Terrain3DTextureAsset" id="t3"]
+name = "snow"
+id = 3
+albedo_texture = ExtResource("a3")
+normal_texture = ExtResource("n3")
+
+[sub_resource type="Terrain3DTextureAsset" id="t4"]
+name = "rock"
+id = 4
+albedo_texture = ExtResource("a4")
+normal_texture = ExtResource("n4")
+
+[sub_resource type="Terrain3DTextureAsset" id="t5"]
+name = "forest"
+id = 5
+albedo_texture = ExtResource("a5")
+normal_texture = ExtResource("n5")
+
+[sub_resource type="Terrain3DTextureAsset" id="t6"]
+name = "mud"
+id = 6
+albedo_texture = ExtResource("a6")
+normal_texture = ExtResource("n6")
+
+[sub_resource type="Terrain3DTextureAsset" id="t7"]
+name = "field"
+id = 7
+albedo_texture = ExtResource("a7")
+normal_texture = ExtResource("n7")
+
+[sub_resource type="Terrain3DTextureAsset" id="t8"]
+name = "dry_grass"
+id = 8
+albedo_texture = ExtResource("a8")
+normal_texture = ExtResource("n8")
+
+[sub_resource type="Terrain3DTextureAsset" id="t9"]
+name = "stony"
+id = 9
+albedo_texture = ExtResource("a9")
+normal_texture = ExtResource("n9")
+
+[resource]
+texture_list = Array[Terrain3DTextureAsset]([SubResource("t0"), SubResource("t1"), SubResource("t2"), SubResource("t3"), SubResource("t4"), SubResource("t5"), SubResource("t6"), SubResource("t7"), SubResource("t8"), SubResource("t9")])

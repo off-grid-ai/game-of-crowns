@@ -18,8 +18,7 @@ const Data := preload("res://scripts/data.gd")
 func build(terrain: Node3D, ground_layer: int) -> void:
 	land = Terrain3D.new()
 	land.name = "Terrain3D"
-	# Its textures are built here, not saved to a file, so there is nothing to free.
-	land.free_editor_textures = false
+	land.free_editor_textures = false  # the layer textures stay with their assets (the set is read once a realm)
 	# Nothing in the realm stands on physics (the camera and walkers read the
 	# heights directly): no collision shapes rebuilt around the camera.
 	land.set("collision_mode", 0)
@@ -36,17 +35,16 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	# were drawn under the water at 2-unit spacing, 1.5 at half a unit).
 	land.mesh_size = int(Data.num("ground", "mesh.size", 48))
 	land.mesh_lods = int(Data.num("ground", "mesh.lods", 7))
-	# The ground layers' textures (two PNGs a layer) decoded and mipmapped on worker threads while the window answers:
-	# on the main thread the 20 were most of a 2.3 s frame after Continue (2026-11-20).
-	var paths: Array = []
-	for i in LAYERS.size():
-		paths.append_array(layer_textures(i))
-	var imgs: Array = []
-	imgs.resize(paths.size())
-	var group := WorkerThreadPool.add_group_task(func(k: int) -> void: imgs[k] = _layer_image(String(paths[k])), paths.size(), -1, false, "ground layers")
-	while not WorkerThreadPool.is_group_task_completed(group):
+	# The ground layers' textures, built ahead (tools/pack_ground.gd: the packed PNGs, imported VRAM-compressed with
+	# mipmaps, and LAYER_SET, the set of them in LAYERS' order), read on Jobs' loader threads: the main thread only
+	# hands the finished textures to Terrain3D. Decoding, converting, mipmapping and uploading them here was one 622 ms
+	# frame at load (resume.land3d:layers, 2026-12-04).
+	Jobs.request(LAYER_SET)
+	while Jobs.status(LAYER_SET) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"land3d:layers")
-	WorkerThreadPool.wait_for_group_task_completion(group)
+	var layer_set := Jobs.take(LAYER_SET) as Terrain3DAssets
+	if layer_set == null:
+		push_error("land3d: %s missing (run tools/pack_ground.gd, then --import)" % LAYER_SET)
 	# Every layer handed to Terrain3D at once (set_texture_list): set one by one, each set rebuilt the whole texture
 	# array, ten rebuilds of twenty 2K layers in one 3.4 s frame after Continue (2026-11-20).
 	var list: Array[Terrain3DTextureAsset] = []
@@ -54,8 +52,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		var ta := Terrain3DTextureAsset.new()
 		ta.id = i
 		ta.name = LAYERS[i]
-		ta.albedo_texture = ImageTexture.create_from_image(imgs[i * 2]) if imgs[i * 2] else _layer_texture(String(paths[i * 2]))
-		ta.normal_texture = ImageTexture.create_from_image(imgs[i * 2 + 1]) if imgs[i * 2 + 1] else _layer_texture(String(paths[i * 2 + 1]))
+		var packed: Terrain3DTextureAsset = layer_set.get_texture_asset(i) if layer_set else null
+		if packed:
+			ta.albedo_texture = packed.albedo_texture
+			ta.normal_texture = packed.normal_texture
 		# Each layer's tint and scale (realm/data/ground.json layers: the painted ground).
 		ta.albedo_color = Color.WHITE  # the paint is final; a tint only where ground.json layers.<layer>.tint gives one
 		var tint: Array = Data.value("ground", "layers.%s.tint" % LAYERS[i], [])
@@ -182,30 +182,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	land.data.import_images([heights, control, null], Vector3.ZERO, 0.0, 1.0)
 
 
-## A packed ground texture read straight off disk (RGBA8 with its mipmaps, every layer alike, as Terrain3D's texture
-## array needs), so a repacked layer never waits on Godot's import: g3's frames ran before the repacked PNGs were
-## imported, every layer "Failed loading", and Terrain3D drew its checkerboard over the land. In an exported game,
-## where only the import ships, the import.
-## A packed ground texture's Image read off disk, RGBA8 with its mipmaps (any thread), or null where there is no file
-## of its own (an exported game: _layer_texture loads the import).
-static func _layer_image(path: String) -> Image:
-	if not FileAccess.file_exists(path):
-		return null
-	var img := Image.load_from_file(ProjectSettings.globalize_path(path))
-	if img:
-		img.convert(Image.FORMAT_RGBA8)
-		img.generate_mipmaps()
-	return img
-
-
-static func _layer_texture(path: String) -> Texture2D:
-	if FileAccess.file_exists(path):
-		var img := Image.load_from_file(ProjectSettings.globalize_path(path))
-		if img:
-			img.convert(Image.FORMAT_RGBA8)
-			img.generate_mipmaps()
-			return ImageTexture.create_from_image(img)
-	return load(path) as Texture2D
+## The ground's layer set, built ahead by tools/pack_ground.gd (Terrain3D's own texture assets, saved): each layer's two
+## imported textures, in LAYERS' order. The game reads only this; nothing about the layers is built at run time.
+const LAYER_SET := "res://assets/ground/terrain3d/layers.tres"
+const Jobs := preload("res://scripts/jobs.gd")
 
 
 ## A ground layer's two textures (albedo with height, normal with roughness), the one
