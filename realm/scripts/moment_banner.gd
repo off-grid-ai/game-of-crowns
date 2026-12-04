@@ -25,16 +25,28 @@ static func word_for(won: bool, ours_lost: int, theirs_lost: int) -> String:
 		return String(w.get("defeat", "Defeat"))
 	var ratio := float(Data.num("ui", "moment.heroic_ratio", 3.0))
 	if theirs_lost >= maxi(1, ours_lost) * ratio:
-		return String(w.get("heroic", "Heroic Victory"))
+		return String(w.get("heroic", "Glorious Victory"))
 	if ours_lost > theirs_lost:
-		return String(w.get("pyrrhic", "Pyrrhic Victory"))
+		return String(w.get("pyrrhic", "Bitter Victory"))
 	return String(w.get("victory", "Victory"))
+
+
+## Whether a moment may be told now: only once the King is in his realm, never under the menu or the loading card
+## (Mac 2026-12-04: "Glorious victory" called aloud while "The realm is forming…" was still up). Asked by the tellers
+## (main.gd _on_chronicle, battle_card.gd), so what came before play is marked told, not saved for later.
+func heard(main: Node) -> bool:
+	if preload("res://scripts/view_tier.gd").loading:
+		return false
+	var title = main.get("title") if main else null
+	return title == null or not title.visible
 
 
 ## at: where it happened (a battle's field, the town): the card is clicked to go there (Mac 2026-11-17: "I should
 ## be able to click this ... and go there"), as Space goes to the news and back; Vector3.INF, nowhere to go.
 func show(word: String, line: String, loss: bool, at := Vector3.INF) -> void:
 	var main: Node = ui.get_parent()
+	if not heard(main):
+		return
 	var sound: Node = main.get("sound") if main else null
 	if sound and sound.has_method("event"):
 		sound.event("defeat" if loss else "victory")

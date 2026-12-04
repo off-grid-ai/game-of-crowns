@@ -38,6 +38,9 @@ func _process_timed(delta: float) -> void:
 	if store == null or main.ui == null:
 		return
 	var cards: Array = store.battles()
+	if not main.ui.moment.heard(main):
+		_primed = false  # under the menu or the loading card: what is fought before play is not told (moment_banner.gd heard)
+		return
 	if not _primed:
 		if store.rec("cities", []).is_empty():
 			return  # the realm isn't read yet

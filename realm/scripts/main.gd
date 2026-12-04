@@ -510,7 +510,8 @@ func _ready() -> void:
 		if title.visible and control and control.active:
 			control.stop()
 		ui.visible = not title.visible and not _shot.has("clean")
-		labels.visible = not title.visible and not _shot.has("clean"))
+		labels.visible = not title.visible and not _shot.has("clean")
+		bridge.held = title.visible)  # the menu up: the realm only peeked, never played (bridge.gd world_path)
 	# Continuing or beginning a chronicle wakes the realm, and the intro plays
 	# over it as it comes up (any key skips).
 	# Choosing a chronicle starts the intro at once, as the loading screen,
@@ -543,6 +544,7 @@ func _ready() -> void:
 		title.visible = false
 	ui.visible = not title.visible and not _shot.has("clean")
 	labels.visible = ui.visible
+	bridge.held = title.visible
 	if _shot.has("new"):
 		title.show_new.call_deferred()
 	if _shot.has("settings"):
@@ -1148,6 +1150,8 @@ func _on_realm_changed() -> void:
 	units.sync({})  # the store's records are clear: no companies
 	roads.sync()  # the store's records are clear: no roads
 	ui.clear_chronicle()
+	_first_batch = []  # the new realm's first chronicle batch is its opening (the digest), not news to be told
+	_digest_done = false
 	_selected = -1
 	_framed = false
 
@@ -1344,8 +1348,9 @@ func _on_chronicle(entries: Array) -> void:
 		_try_digest()
 	elif _digest_done and not entries.is_empty():
 		_mark_seen(entries)
-		# The King's swings, as moments (the bridge's moment on a line: moments.js; moment_banner.gd): the latest one.
-		for i in range(entries.size() - 1, -1, -1):
+		# The King's swings, as moments (the bridge's moment on a line: moments.js; moment_banner.gd): the latest one,
+		# only once he is in his realm (moment_banner.gd heard): never under the menu or the loading card.
+		for i in (range(entries.size() - 1, -1, -1) if ui.moment.heard(self) else []):
 			var mo = entries[i].get("moment")
 			if mo is Dictionary:
 				var town: Dictionary = awareness.city(int(entries[i].get("city", -1))) if entries[i].get("city") != null else {}

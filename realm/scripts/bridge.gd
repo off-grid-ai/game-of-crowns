@@ -47,6 +47,10 @@ func _ready() -> void:
 ## or people are built or drawn until a chronicle is chosen. The world's
 ## summary still comes in (it's cheap, and the menu needs the reign for Continue).
 var active := true
+## The menu is up (main.gd, the title's visibility): the King isn't in his realm, so the world poll only peeks, as
+## under the loading card. Only his own poll runs the realm (bridge claude.js watched): a new chronicle opens on its
+## baked baseline with no turn played behind the menu's forging card (Mac 2026-12-04: "it's playing the game").
+var held := true
 
 
 func wake() -> void:
@@ -61,9 +65,15 @@ func _poll() -> void:
 		_http_get("/map", _on_map)
 	# Under the loading card the King isn't in his realm yet: the poll peeks, so the bridge holds the realm (its seasons,
 	# its clock, the King's silence) until play starts (routes_realm.js world: only a watching poll runs the realm).
-	_http_get("/world?peek=1" if ViewTier.loading else "/world", _on_world)
+	_http_get(world_path(), _on_world)
 	if active:
 		_http_get("/chronicle?since=%d" % _last_seq, _on_chronicle)
+
+
+## The world poll's path: a peek while the menu or the loading card is up, so the bridge holds the realm (its seasons,
+## its clock, the King's silence) until play starts (routes_realm.js world).
+func world_path() -> String:
+	return "/world?peek=1" if held or ViewTier.loading else "/world"
 
 
 func decree(action: String, city_id: int, building := "", to := -1, matter := "") -> void:
