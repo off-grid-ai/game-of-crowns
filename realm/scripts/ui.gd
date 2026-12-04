@@ -1308,45 +1308,96 @@ func set_sigil(rect: TextureRect, house: Dictionary) -> void:
 
 
 
+## Each panel set_world keeps, with the records it reads (awareness.gd RECORDS, and its dirty keys): a panel is drawn
+## again only when one of its own records changed since it was last drawn (Mac 2026-12-04: work only on what changed;
+## the frame report had set_world run whole on any dirty key, every panel rebuilt for a change none of them read).
+const PANEL_READS := {
+	"effects": ["effects"],
+	"standing": ["goal"],
+	"rank": ["players", "fallen"],
+	"omens": ["peace", "crown"],
+	"war": ["kingWars", "players", "crownId"],
+	"names": ["players"],
+	"reign": ["reign"],
+	"crown": ["crown"],
+	"top_bar": ["crown", "date", "peace", "players", "souls", "threat", "story", "reign"],
+	"houses": ["players", "vassals", "rival", "cities.place", "bands"],
+}
+var _changed_since := {"*": true}  # the store's dirty keys, gathered off its synced since set_world last drew
+var _store_seen: Node = null
+var last_drawn := PackedStringArray()  # the panels the last set_world drew (the probe reads it)
+
+
+## The store's syncs, heard as they come (each SYNC's dirty keys are its own; main.gd may run set_world frames later).
+func _watch_store(st: Node) -> void:
+	if st == _store_seen:
+		return
+	_store_seen = st
+	_changed_since["*"] = true
+	if st:
+		# The store's dirty set (awareness.gd dirty: what this SYNC changed); a store without one says everything did.
+		st.synced.connect(func():
+			var d: Variant = st.get("dirty")
+			_changed_since.merge(d if d is Dictionary else {"*": true}))
+		st.cleared.connect(func(): _changed_since["*"] = true)
+
+
+## The panels whose records changed since they were last drawn; the changes are taken (drawn now).
+func panels_due() -> PackedStringArray:
+	var out := PackedStringArray()
+	var all := _changed_since.has("*")
+	for p in PANEL_READS:
+		if all or (PANEL_READS[p] as Array).any(func(k): return _changed_since.has(k)):
+			out.append(p)
+	# A tithe the King set and the realm hasn't reported: the bar is looked at till it does, or the half minute is up.
+	if _tithe_asked >= 0.0:
+		for p in ["crown", "top_bar"]:
+			if not p in out:
+				out.append(p)
+	_changed_since = {}
+	return out
+
+
 func set_world(houses: Dictionary) -> void:
 	var st: Node = Awareness.store()
-	var t_ui_effects := Time.get_ticks_usec()
-	_tell_effects(st.rec("effects", []))
-	PerfTools.add("ui.effects", Time.get_ticks_usec() - t_ui_effects)
-	var t_ui_standing := Time.get_ticks_usec()
-	houses_drawer._read_standing()
-	PerfTools.add("ui.standing", Time.get_ticks_usec() - t_ui_standing)
-	purse = int(st.rec("crown", {}).get("treasury", 0))  # the court's orders check the purse
-	var t_ui_rank := Time.get_ticks_usec()
-	_rank_houses(st.rec("players", []), st.rec("fallen", []))
-	PerfTools.add("ui.rank", Time.get_ticks_usec() - t_ui_rank)
-	var t_ui_omens := Time.get_ticks_usec()
-	omens.read(float(st.rec("peace", 1.0)), float((st.rec("crown", {}) as Dictionary).get("treasury", -1)) if st.rec("crown") != null else -1.0)
-	PerfTools.add("ui.omens", Time.get_ticks_usec() - t_ui_omens)
-	_war_moment(st)
-	for pid in houses:
-		house_by_name[String(houses[pid].get("name", ""))] = houses[pid]
-	var t_ui_reign := Time.get_ticks_usec()
-	set_reign(st.rec("reign", {}))
-	PerfTools.add("ui.reign", Time.get_ticks_usec() - t_ui_reign)
-	var c: Dictionary = st.rec("crown", {})
-	purse = int(c.get("treasury", 0))
-	# The realm's report can be older than the King's last word: until it
-	# carries the tithe just set, the screen keeps showing that one.
-	var reported := float(c.get("tithe", tithe))
-	tithe_wait = int(c.get("titheWait", 0))
-	if _tithe_asked < 0.0 or absf(reported - _tithe_asked) < 0.001 or Time.get_ticks_msec() - _tithe_asked_at > 30000:
-		tithe = reported
-		_tithe_asked = -1.0
-	town_card._decrees = c.get("decrees", {})
-	town_card._favour_wait = c.get("favourWait", {})
-	var t_ui_top_bar := Time.get_ticks_usec()
-	top_bar._show_world(c)  # the bar's numbers and the reign's line (top_bar.gd)
-	PerfTools.add("ui.top_bar", Time.get_ticks_usec() - t_ui_top_bar)
-	var t_ui_houses := Time.get_ticks_usec()
-	houses_drawer._fill_houses()
-	houses_strip.fill()
-	PerfTools.add("ui.houses", Time.get_ticks_usec() - t_ui_houses)
+	_watch_store(st)
+	var due := panels_due()
+	last_drawn = due
+	if due.is_empty() or st == null:
+		return
+	if "effects" in due:
+		PerfTools.timed("ui.effects", func(): _tell_effects(st.rec("effects", [])))
+	if "standing" in due:
+		PerfTools.timed("ui.standing", func(): houses_drawer._read_standing())
+	if "rank" in due:
+		PerfTools.timed("ui.rank", func(): _rank_houses(st.rec("players", []), st.rec("fallen", [])))
+	var c: Dictionary = st.rec("crown", {}) if st.rec("crown") is Dictionary else {}
+	if "omens" in due:
+		PerfTools.timed("ui.omens", func(): omens.read(float(st.rec("peace", 1.0)), float(c.get("treasury", -1)) if st.rec("crown") != null else -1.0))
+	if "war" in due:
+		_war_moment(st)
+	if "names" in due:
+		for pid in houses:
+			house_by_name[String(houses[pid].get("name", ""))] = houses[pid]
+	if "reign" in due:
+		PerfTools.timed("ui.reign", func(): set_reign(st.rec("reign", {})))
+	if "crown" in due:
+		purse = int(c.get("treasury", 0))  # the court's orders check the purse
+		# The realm's report can be older than the King's last word: until it
+		# carries the tithe just set, the screen keeps showing that one.
+		var reported := float(c.get("tithe", tithe))
+		tithe_wait = int(c.get("titheWait", 0))
+		if _tithe_asked < 0.0 or absf(reported - _tithe_asked) < 0.001 or Time.get_ticks_msec() - _tithe_asked_at > 30000:
+			tithe = reported
+			_tithe_asked = -1.0
+		town_card._decrees = c.get("decrees", {})
+		town_card._favour_wait = c.get("favourWait", {})
+	if "top_bar" in due:
+		PerfTools.timed("ui.top_bar", func(): top_bar._show_world(c))  # the bar's numbers and the reign's line (top_bar.gd)
+	if "houses" in due:
+		PerfTools.timed("ui.houses", func():
+			houses_drawer._fill_houses()
+			houses_strip.fill())
 
 
 # --- the town card -----------------------------------------------------------------------
