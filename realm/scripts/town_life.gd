@@ -115,7 +115,7 @@ func update(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_staging = false
 	if is_instance_valid(root):
 		var t0 := Time.get_ticks_usec()
-		preload("res://scripts/team_colour.gd").take(root)  # its life's banners, stalls and sites in its holder's colours
+		preload("res://scripts/team_colour.gd").take(root.get_node_or_null("Life"))  # its life's banners, stalls and sites in its holder's colours: the Life alone, the town's own were taken as it stood
 		PerfTools.add("life.team_colour", Time.get_ticks_usec() - t0)  # GOC_PERF_PROBE
 
 

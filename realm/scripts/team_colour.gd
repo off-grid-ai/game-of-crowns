@@ -51,11 +51,15 @@ static func take(node: Node) -> void:
 		_one._take_all(node)
 
 
+## The town a take stands in is found once, by walking up from `node` (Mac 2026-12-04: work only on what changed; the
+## frame report had towns.season and life.team_colour map every town's root again for each geometry taken). A take
+## above the towns (the realm's first, at _ready) finds each piece's own.
 func _take_all(node: Node) -> void:
+	var town := _town_of(node)
 	if node is GeometryInstance3D:
-		_take(node)
+		_take(node, town)
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
-		_take(g)
+		_take(g, town if town >= 0 else _town_of(g))
 
 
 func _mesh_of(g: GeometryInstance3D) -> Mesh:
@@ -115,7 +119,7 @@ func _team_mat(src: BaseMaterial3D, amount: float, mask: Texture2D = null) -> Sh
 	return m
 
 
-func _take(g: GeometryInstance3D) -> void:
+func _take(g: GeometryInstance3D, town: int) -> void:
 	var mesh := _mesh_of(g)
 	if mesh == null:
 		return
@@ -148,8 +152,7 @@ func _take(g: GeometryInstance3D) -> void:
 	var rank := _rank_of(g)
 	if rank < 2:
 		g.set_instance_shader_parameter("team_rank", float(rank))
-	# Which town it stands in: the town whose node holds it (towns.gd keeps each town's root).
-	var town := _town_of(g)
+	# Which town it stands in (`town`, _take_all): the town whose node holds it (towns.gd keeps each town's root).
 	if town >= 0:
 		_members[g.get_instance_id()] = [g, town]
 
@@ -200,17 +203,17 @@ static func _v4(a, fallback: Vector4) -> Vector4:
 
 
 
+## The town whose root holds `n` (towns.gd marks each root with its city, meta "city"), or -1: a walk up its parents.
+var town_lookups := 0  # parents looked at (the probe counts them)
 func _town_of(n: Node) -> int:
 	var ts: Dictionary = main.towns.towns if main.get("towns") else {}
-	var roots := {}
-	for id in ts:
-		var node = ts[id].get("node")
-		if node is Node and is_instance_valid(node):
-			roots[node.get_instance_id()] = int(id)
 	var p := n
 	while p:
-		if roots.has(p.get_instance_id()):
-			return roots[p.get_instance_id()]
+		town_lookups += 1
+		if p.has_meta("city"):
+			var id := int(p.get_meta("city"))
+			if (ts.get(id, {}) as Dictionary).get("node") == p:
+				return id
 		p = p.get_parent()
 	return -1
 
