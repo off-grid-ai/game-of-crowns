@@ -1372,6 +1372,7 @@ static func add_moves(person: Node3D, lib_name: String, lib: AnimationLibrary) -
 static func release(person: Node3D) -> void:
 	var mo := motion(person)
 	if mo:
+		preload("res://scripts/anim_lod.gd").posed(mo)  # the stage poses him from here: his skeleton shown
 		mo.active = false
 		mo.queue_free()
 		mo.name = "MotionReleased"

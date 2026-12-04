@@ -25,6 +25,7 @@ const Clock := preload("res://scripts/world_clock.gd")
 const Motion := preload("res://scripts/motion.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Bulk := preload("res://scripts/bulk.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's staging pot (spend_ok): entries and steps paced
 const SHADER := preload("res://scripts/crowd_vat.gdshader")
 const DIR := "res://baked/crowd/"
 const STRIDE := 20  # floats a copy: transform 12, colour 4, custom 4 (Bulk.send)
@@ -89,6 +90,9 @@ var _batches := {}  # key -> Batch: "body" or "body|mesh signature"
 var _rec := {}  # person instance id -> Rec
 var _due := {}  # person instance id -> true: his machine looked at at the end of this frame
 var _left := {}  # person instance id -> owed time of one who left while hidden, for release()
+## Person instance id -> [body, state machine, Clock seconds he began waiting]: past the ring while his body's bake is
+## still loading or the frame's pot is spent. His skeleton is hidden and nothing of his is posed; flush() takes him in.
+var _waiting := {}
 
 
 func _enter_tree() -> void:
@@ -106,17 +110,25 @@ static func use_graphics(key: String) -> void:
 
 
 func has(body: Node3D) -> bool:
-	return body != null and _rec.has(body.get_instance_id())
+	return body != null and (_rec.has(body.get_instance_id()) or _waiting.has(body.get_instance_id()))
+
+
+## Every body's bake asked of the loader at once (anim_lod.gd, as it enters the tree at boot): by the time a town's
+## people arrive their bakes are in, and none of them is posed whole while his loads.
+static func warm() -> void:
+	for kind in DirAccess.get_directories_at(DIR):
+		_ready_for(kind)
 
 
 ## Whether `body` (a person, `mo` his state machine) is drawn by the crowd at this distance from the lens.
 func takes(body: Node3D, mo: AnimationMixer, cam: Camera3D) -> bool:
 	if not mo.has_method("track") or not mo.active or body.has_meta("whole") or not body.has_meta("body") or not body.is_visible_in_tree():
 		return false
-	var at := AT - (MARGIN if _rec.has(body.get_instance_id()) else 0.0)
+	var at := AT - (MARGIN if has(body) else 0.0)
 	if body.global_position.distance_squared_to(cam.global_position) < at * at:
 		return false
-	return _ready_for(String(body.get_meta("body")))
+	_ready_for(String(body.get_meta("body")))
+	return int((_baked[String(body.get_meta("body"))] as Dictionary)["state"]) >= 0  # in, or on its way
 
 
 ## The body's bake, asked of Godot's loader on a worker the first time; true once it is in.
@@ -165,15 +177,28 @@ static func _ready_for(kind: String) -> bool:
 
 
 ## Into the tier (anim_lod's look found him past AT): his skeleton hidden, with what is on its bones, a copy in his
-## body's batch and in one for each mesh on his bones. False when he can't be (no skeleton, no bake).
+## body's batch and in one for each mesh on his bones. False when he can't be (no skeleton, no bake). While his bake
+## loads, or once the frame's pot is spent (a town's people arriving at once), he waits hidden (_waiting) and is taken
+## in on a later frame: never posed whole meanwhile.
 func enter(body: Node3D, mo: AnimationMixer) -> bool:
 	var id := body.get_instance_id()
-	if _rec.has(id):
+	if _rec.has(id) or _waiting.has(id):
 		return true
 	var kind := String(body.get_meta("body"))
 	var skel: Skeleton3D = body.find_child("GeneralSkeleton", true, false)
 	if skel == null:
 		return false
+	if not _ready_for(kind) or not ViewTier.spend_ok(&"crowd.enter"):
+		if int((_baked[kind] as Dictionary)["state"]) < 0:
+			return false
+		_waiting[id] = [body, mo, Clock.seconds()]
+		skel.visible = false
+		return true
+	return _enter_now(body, mo, kind, skel)
+
+
+func _enter_now(body: Node3D, mo: AnimationMixer, kind: String, skel: Skeleton3D) -> bool:
+	var id := body.get_instance_id()
 	var k := _body_batch(kind, skel)
 	if k == null:
 		return false
@@ -186,7 +211,7 @@ func enter(body: Node3D, mo: AnimationMixer) -> bool:
 		if mi is GeometryInstance3D:
 			# The dye as people.gd _mask_dye laid it, from its meta: get_instance_shader_parameter is a RenderingServer
 			# getter, the main thread waiting on the render thread once for every man entering the tier.
-			var v: Variant = mi.get_meta(&"dye", null)
+			var v: Variant = mi.get_meta(&"dye") if mi.has_meta(&"dye") else null  # a null default is an error, not a default
 			if v is Color:
 				var c: Color = v
 				r.dye = float((c.r8 << 16) | (c.g8 << 8) | c.b8)
@@ -220,6 +245,11 @@ func release(body: Node3D) -> float:
 	if body == null:
 		return 0.0
 	var id := body.get_instance_id()
+	if _waiting.has(id):
+		var w: Array = _waiting[id]
+		_waiting.erase(id)
+		_show(body, w[1])
+		return minf(_since(float(w[2])), OWED_MOST)
 	if not _rec.has(id):
 		var was := float(_left.get(id, 0.0))
 		_left.erase(id)
@@ -232,6 +262,45 @@ func release(body: Node3D) -> float:
 	if body.visibility_changed.is_connected(_hidden.bind(id)):
 		body.visibility_changed.disconnect(_hidden.bind(id))
 	return minf(owed, OWED_MOST)
+
+
+## A waiting man's skeleton shown again, unless he was never posed (anim_lod shows him at his first pose).
+static func _show(body: Node3D, mo: Variant) -> void:
+	if is_instance_valid(mo) and (mo as Node).has_meta(&"unposed"):
+		return
+	var skel := body.find_child("GeneralSkeleton", true, false) as Node3D
+	if skel:
+		skel.visible = true
+
+
+## The men waiting to come in (enter): taken in on this frame's pot, in the order they came; one whose bake failed
+## goes back to anim_lod (whole, shown) on its next look.
+func _take_in() -> void:
+	for id in _waiting.keys():
+		var w: Array = _waiting[id]
+		var body: Variant = w[0]
+		if not is_instance_valid(body) or not is_instance_valid(w[1]) or not (body as Node3D).is_inside_tree():
+			_waiting.erase(id)
+			continue
+		if not (body as Node3D).is_visible_in_tree():
+			_waiting.erase(id)  # gone indoors meanwhile: whole again, as _hidden leaves one from the crowd
+			_show(body, w[1])
+			continue
+		var kind := String((body as Node3D).get_meta("body"))
+		if not _ready_for(kind):
+			if int((_baked[kind] as Dictionary)["state"]) < 0:
+				_waiting.erase(id)
+				_show(body, w[1])
+			continue
+		if not ViewTier.spend_ok(&"crowd.enter"):
+			return
+		_waiting.erase(id)
+		var skel := (body as Node3D).find_child("GeneralSkeleton", true, false) as Skeleton3D
+		if skel == null or not _enter_now(body, w[1], kind, skel):
+			_show(body, w[1])
+			continue
+		var r: Rec = _rec[id]
+		r.synced = float(w[2])  # his machine is owed the time he waited
 
 
 func _gone(id: int) -> void:
@@ -251,8 +320,8 @@ func _free(id: int) -> void:
 	var r: Rec = _rec[id]
 	_rec.erase(id)
 	_due.erase(id)
-	if is_instance_valid(r.skel):
-		r.skel.visible = true
+	if is_instance_valid(r.skel) and not (is_instance_valid(r.mo) and r.mo.has_meta(&"unposed")):
+		r.skel.visible = true  # one never posed stays hidden until anim_lod poses him (its add, posed)
 	if is_instance_valid(r.mo):
 		r.mo.set("_last", Vector3.INF)  # his legs read the ground afresh, not the whole way since he was last stepped
 	for p in r.parts:
@@ -276,6 +345,8 @@ func _asked(person: Node3D, anim_name: String, rate: float, always: bool) -> voi
 ## Once a frame, after the bodies are placed: each man's place written where it changed, his pace measured, the men
 ## whose move changed looked at, and every changed batch sent whole.
 func flush() -> void:
+	if not _waiting.is_empty():
+		_take_in()
 	var now := Clock.seconds()
 	for id in _rec:
 		var r: Rec = _rec[id]
@@ -301,11 +372,15 @@ func flush() -> void:
 				_cadence(r, pace, now)
 		if now >= r.ends or now >= r.due:
 			_due[id] = true
-	for id in _due:
+	# A step poses his machine on the main thread (his first builds its caches): a few a frame on the staging pot; the
+	# rest are stepped next frame, first (a town's scene changing asks a new move of all its people at once).
+	for id in _due.keys():
 		var r: Rec = _rec.get(id)
 		if r != null and is_instance_valid(r.mo):
+			if not ViewTier.spend_ok(&"crowd.step"):
+				break
 			_step(r, now)
-	_due.clear()
+		_due.erase(id)
 	if _shadow != cast_shadow:
 		_shadow = cast_shadow
 		for key in _batches:
@@ -356,6 +431,7 @@ func _step(r: Rec, now: float) -> void:
 	r.mo.set("_last", r.xf.origin - r.vel * owed)
 	r.mo.call("track", owed)
 	r.mo.advance(owed * float(r.mo.get("speed")))
+	r.mo.remove_meta(&"unposed")  # posed now (his skeleton stays hidden while he is in the crowd)
 	r.walk = float(r.mo.call("_leg_pace", "walk"))
 	r.run = float(r.mo.call("_leg_pace", "run"))
 	_read(r, now, false)
@@ -449,7 +525,10 @@ func _attachments(r: Rec) -> void:
 			for s in mi.mesh.get_surface_count():
 				var m := mi.get_active_material(s)
 				mats.append(m.get_instance_id() if m else 0)
-			var key := "%s|%d|%d|%d|%d" % [r.kind, int(row[0]), mi.mesh.get_instance_id(), hash(mats), hash(var_to_str(rigid))]
+			# A made shape (each soldier's tabard quad, each merchant's belt) is its own mesh per man but the same shape on
+			# the same body: keyed by its shape, so they share one batch rather than a batch and a draw each.
+			var shape := hash(var_to_str(mi.mesh)) if mi.mesh is PrimitiveMesh else mi.mesh.get_instance_id()
+			var key := "%s|%d|%d|%d|%d" % [r.kind, int(row[0]), shape, hash(mats), hash(var_to_str(rigid))]
 			var k: Batch = _batches.get(key)
 			if k == null:
 				k = _held_batch(key, r.kind, mi, int(row[0]), rigid)
@@ -597,7 +676,7 @@ func _held_batch(key: String, kind: String, mi: MeshInstance3D, col: int, rigid:
 		var arrays := src.surface_get_arrays(s)
 		arrays[Mesh.ARRAY_BONES] = null
 		arrays[Mesh.ARRAY_WEIGHTS] = null
-		mesh.add_surface_from_arrays(src.surface_get_primitive_type(s), arrays)
+		mesh.add_surface_from_arrays(src.surface_get_primitive_type(s) if src is ArrayMesh else Mesh.PRIMITIVE_TRIANGLES, arrays)  # a tabard's quad, a belt's torus
 		mesh.surface_set_material(s, _material(kind, mi.get_active_material(s), col, rigid, mi.visibility_range_end))
 	return _new_batch(key, mesh, self, false)
 

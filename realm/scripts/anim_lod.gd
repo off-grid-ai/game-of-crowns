@@ -113,6 +113,25 @@ static func add(player: AnimationMixer, reach := -1.0) -> void:
 	# The meshes its shadow is switched on (_shade), found once here as the body is made, never in a frame's pass.
 	var body := player.get_parent()
 	_meshes[player.get_instance_id()] = body.find_children("*", "GeometryInstance3D", true, false) if body else []
+	# A person's skeleton is hidden until his first pose (posed): he is never drawn in his bind pose while he waits
+	# his turn, and his first pose is paced (_queue) or never made at all if the GPU crowd draws him (vat_crowd.gd).
+	if ticking and body and player.has_method("track"):
+		var sk := body.find_child("GeneralSkeleton", true, false) as Node3D
+		if sk:
+			player.set_meta(&"unposed", true)
+			sk.visible = false
+
+
+## His first pose is made: his skeleton is shown, unless the crowd draws him (vat_crowd.gd hides it while he is in it).
+## people.gd release calls it too, for a body a close-up stage drives itself.
+static func posed(player: AnimationMixer, shown := true) -> void:
+	if not player.has_meta(&"unposed"):
+		return
+	player.remove_meta(&"unposed")
+	var body := player.get_parent()
+	var sk := body.find_child("GeneralSkeleton", true, false) as Node3D if shown and body else null
+	if sk:
+		sk.visible = true
 
 
 ## A person's mind thinks by distance from now on. False (and the mind keeps its
@@ -142,6 +161,7 @@ func _enter_tree() -> void:
 		_crowd = VatCrowd.new()
 		_crowd.name = "FarCrowd"
 		add_child(_crowd)
+	VatCrowd.warm()  # every body's bake read now, at boot: no townsman past the ring is ever posed whole while it loads
 
 
 ## Leaving: every mind goes back to its own clock, so nobody freezes.
@@ -295,8 +315,7 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 		var turn: bool = n == 1 or (frame + id) % n == 0  # the same frames moves_now gives the body's mover
 		if looks:
 			_shade(id, body.global_position.distance_to(cam.global_position) < SHADOW_NEAR)
-		if turn:
-			_queue(p, owed)
+		if turn and _queue(p, owed):
 			_owed.erase(id)
 		else:
 			_owed[id] = owed
@@ -451,20 +470,29 @@ static func moves_now(body: Node3D) -> bool:
 ## A body moves by the time it's owed: legs read the ground covered (motion.gd) here on the main thread, then its
 ## state machine plays at the pace of its current move. A horse's or a beast's AnimationPlayer is posed here; a
 ## person's state machine (motion.gd) is handed to its lane (Lane), posed on a worker thread.
-func _queue(p: AnimationMixer, dt: float) -> void:
+## False when his first pose waits for a later frame (the time stays owed: _pick keeps it).
+func _queue(p: AnimationMixer, dt: float) -> bool:
 	moved += 1
 	if not p.has_method("track"):
 		_advance(p, dt)
-		return
+		return true
+	var id := p.get_instance_id()
+	var had: Variant = _lanes.get(id)  # untyped: a freed lane in a typed variable is a script error, not a null
+	var fresh: bool = had == null or not is_instance_valid(had)
+	# A first pose builds the tree's caches on the main thread (~1 ms each): a few a frame on the staging pot, never a
+	# town's worth at once (2026-12-04 frame log: anim_lod 4.3 s in one frame as towns arrived). One waiting keeps his
+	# time owed, his lane idle, and stays hidden (add) or in his last pose.
+	if (fresh or _cold.has(id)) and not ViewTier.spend_ok(&"anim_lod.pose"):
+		if not fresh:
+			(had as Lane).set_process(false)
+		return false
 	var tt := Time.get_ticks_usec() if PerfTools.probing else 0
 	p.track(dt)
 	if PerfTools.probing:
 		PerfTools.add("anim_lod.track", Time.get_ticks_usec() - tt)
 	var step := dt * float(p.get("speed"))
-	var id := p.get_instance_id()
-	var had: Variant = _lanes.get(id)  # untyped: a freed lane in a typed variable is a script error, not a null
 	var tl := Time.get_ticks_usec() if PerfTools.probing else 0
-	var lane: Lane = had if had != null and is_instance_valid(had) else _lane(p)
+	var lane: Lane = _lane(p) if fresh else had
 	if PerfTools.probing:
 		PerfTools.add("anim_lod.lane", Time.get_ticks_usec() - tl)
 	if _cold.has(id):
@@ -474,11 +502,13 @@ func _queue(p: AnimationMixer, dt: float) -> void:
 		if PerfTools.probing:
 			PerfTools.add("anim_lod.cold", Time.get_ticks_usec() - tc)
 		lane.dt = 0.0
-		return
+		posed(p)
+		return true
 	lane.dt += step
 	if not lane.is_processing():
 		lane.set_process(true)
 	_ran_now[id] = lane
+	return true
 
 
 ## Every person's poses on every core (2026-12-03, Mac: "use all 32 threads and the GPU, nothing heavy on the main
