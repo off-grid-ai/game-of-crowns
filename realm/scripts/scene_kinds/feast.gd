@@ -50,10 +50,11 @@ func stage_feast(at: Vector3, house: Dictionary) -> void:
 		# A roasting fire: seen by day as its smoke, a thin grey column.
 		# Thin and see-through, and drifting off on the air, so it never hides the
 		# dancers round the fire.
-		var flame: CPUParticles3D = stage.puffs(Color(0.5, 0.48, 0.46, 0.22), 10, 3.5, 0.04, 0.09)
-		flame.gravity = Vector3(0.12, 0.06, 0.05)
+		var flame: GPUParticles3D = stage.puffs(Color(0.5, 0.48, 0.46, 0.22), 10, 3.5, 0.04, 0.09)
+		Particles.pm(flame).gravity = Vector3(0.12, 0.06, 0.05)
+		Particles.fit(flame)
 		flame.position = centre + Vector3(0, 0.08, 0)
-		root.add_child(Particles.to_gpu(flame))
+		root.add_child(flame)
 		var mid: Vector2 = local.call(centre)
 		added["bonfires"].append([mid, keep])
 	for i in 3:

@@ -80,7 +80,7 @@ func _light(id: int, root: Node3D, toward: Vector3, k: Dictionary) -> Dictionary
 	holder.global_position = p
 	CampKit.fire(main.scenes, holder, Vector3.ZERO, Color.WHITE, 0, _rng)
 	Fire.hearth_light(holder, Vector3.ZERO)
-	var smoke: CPUParticles3D = main.scenes.puffs(Data.colour(k.get("smoke"), Color(0.25, 0.24, 0.23, 0.7)), int(k.get("puffs", 16)), float(k.get("rise_s", 5.0)), 0.12, 0.3)
+	var smoke: GPUParticles3D = main.scenes.puffs(Data.colour(k.get("smoke"), Color(0.25, 0.24, 0.23, 0.7)), int(k.get("puffs", 16)), float(k.get("rise_s", 5.0)), 0.12, 0.3)
 	smoke.position = Vector3(0, 0.08, 0)
 	holder.add_child(smoke)
 	smoke.emitting = true
