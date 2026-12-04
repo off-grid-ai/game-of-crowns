@@ -59,9 +59,27 @@ func _stage(s: Dictionary, at: Vector3, houses: Dictionary, queued := false) -> 
 		if crown:
 			_wait(s, at, houses, false)
 		return
-	var field: Vector3 = await battlefield_paced(at, crown)
+	# Room first, then ground (2026-12-03, a reign at war in Kingsmere: SLOW-FRAME 757 ms with resume.battle:field 361
+	# and ground.is_clear 82, then 309 ms with 298 and 61, again and again): a crown battle waiting for room searched
+	# its whole field anew on every retry. Now a battle with no room waits without searching, and the field found once
+	# is kept with the battle (s.field) and only checked again (still clear of every town and battle, nothing standing
+	# on it) when it is staged later: the search runs again only when that ground has changed.
+	if not ArmyField.room_for(stage.get_parent(), crown):
+		if crown:
+			_wait(s, at, houses, queued)
+		return
+	var field := Vector3.INF
+	if s.get("field") is Vector3:
+		var q := _field_ask(at, crown)
+		if _clear_field(s["field"], q["walls"]) and _stands_on(s["field"], float(s.get("field_room", 1.0))) == "":
+			field = s["field"]
 	if field == Vector3.INF:
-		return  # no open ground near (for a crown battle, none out to ground.crown.rings): the battle is told, not shown
+		var got := {}
+		field = await battlefield_paced(at, crown, got)
+		if field == Vector3.INF:
+			return  # no open ground near (for a crown battle, none out to ground.crown.rings): the battle is told, not shown
+		s["field"] = field
+		s["field_room"] = float(got.get("room", 1.0))
 	if not (s.get("kinds") is Array):
 		s["kinds"] = Data.value("battle", "field.play.kinds", [["Pikemen"], ["Pikemen"]])
 	s["crown"] = crown
@@ -138,52 +156,119 @@ func battlefield(near: Vector3, wide := false) -> Vector3:
 	return Vector3.INF
 
 
-## battlefield over frames (a battle the bridge told of, staged in play): the same rings, a ring at a time on the
-## scenes' share of the frame (view_tier.gd spend_ok), so a search out to the crown's hundred rings never holds one frame
-## (2026-11-20: scenes.play.battle 911 ms in one frame, ground.is_clear 272 ms of it).
-func battlefield_paced(near: Vector3, wide := false) -> Vector3:
+## battlefield over frames (a battle the bridge told of, staged in play): the same rings and the same answer, never
+## a long frame (2026-11-20: scenes.play.battle 911 ms in one frame, ground.is_clear 272 ms of it; 2026-12-03, a reign
+## at war: resume.battle:field 361 ms and 298 ms frames, ground.is_clear 82 and 61 ms over hundreds of one-point asks).
+## The plan, every ring's places and which of them stand clear of every town and battle, is worked out on a worker
+## thread from a copy of the towns (_plan_rings); the main thread asks only the ground (heights, tiles, roads, what
+## stands), a slice of places at a time on the scenes' share of the frame (view_tier.gd spend_ok), each slice's every
+## sample in one batched ask (ground.gd clear_points). A ring is scored once: the smaller shares of ground.shrink only
+## ask the best few again. `got`.room: the share the field was found at.
+func battlefield_paced(near: Vector3, wide := false, got := {}) -> Vector3:
 	var q := _field_ask(near, wide)
-	for pass_ in q["passes"]:
+	var need := Data.num("battle", "ground.field", 3.4) + Data.num("battle", "ground.town_clear", 0.4)
+	var plan := {}
+	var task := WorkerThreadPool.add_task(_plan_rings.bind(near, (q["passes"] as Array).duplicate(true), (q["walls"] as Array).duplicate(true), need, plan),
+		false, "battle field plan")
+	while not WorkerThreadPool.is_task_completed(task):
+		await PerfTools.next_frame(&"battle:plan")
+	WorkerThreadPool.wait_for_task_completion(task)
+	var why: Dictionary = q["why"]
+	why["town"] += int(plan.get("town", 0))
+	var scored := {}  # Vector2i(pass, ring) -> [score, place] of its places fit to fight on, best first
+	var passes: Array = q["passes"]
+	for pi in passes.size():
 		for room in Data.value("battle", "ground.shrink", [1.0, 0.8, 0.6]):
-			for ring in range(int(pass_[0]), int(pass_[1])):
-				while not ViewTier.spend_ok(&"scenes"):
-					await PerfTools.next_frame(&"battle:field")
+			for ring in range(int(passes[pi][0]), int(passes[pi][1])):
+				var key := Vector2i(pi, ring)
+				if not scored.has(key):
+					var found: Variant = await _score_ring_paced(plan.get(key, PackedVector2Array()), q)
+					if found == null:
+						return Vector3.INF  # the realm gone while it was asked
+					scored[key] = found
+				var at: Vector3 = await _pick_paced(scored[key], float(room), q)
+				if at != Vector3.INF:
+					got["room"] = float(room)
+					return at
 				if not is_instance_valid(stage) or not stage.is_inside_tree():
 					return Vector3.INF
-				var got: Vector3 = await _ring_pick_paced(near, ring, float(pass_[2]), float(room), q)
-				if got != Vector3.INF:
-					return got
 	_no_field(near, q)
 	return Vector3.INF
 
 
-## _ring_pick over frames: a crown ring is up to 800 places, each asked of every town, and its best few of the ground
-## itself (ground.is_clear): its places a slice at a time and each ground ask on the scenes' share of the frame
-## (battle.json ground.slice), never a whole ring in one frame.
-func _ring_pick_paced(near: Vector3, ring: int, apart: float, room: float, q: Dictionary) -> Vector3:
-	var walls: Array = q["walls"]
-	var roads = q["roads"]
+## On a worker thread (battlefield_paced): every ring's places (the realm's own rings round `near`, ring * 8 of them,
+## `apart` apart) and of them those clear of every town and battle in `walls` (_clear_field's rule), into `plan`:
+## Vector2i(pass, ring) -> PackedVector2Array (world XZ), and "town": how many were turned down. Pure arithmetic on
+## copies: nothing of the scene is touched.
+static func _plan_rings(near: Vector3, passes: Array, walls: Array, need: float, plan: Dictionary) -> void:
+	var town := 0
+	var c0 := Vector2(near.x, near.z)
+	var ws := PackedVector2Array()
+	var reach := PackedFloat32Array()
+	for w in walls:
+		ws.append(Vector2((w[0] as Vector3).x, (w[0] as Vector3).z))
+		reach.append(float(w[1]) + need)
+	for pi in passes.size():
+		var apart := float(passes[pi][2])
+		for ring in range(int(passes[pi][0]), int(passes[pi][1])):
+			var n := maxi(1, ring * 8)
+			var keep := PackedVector2Array()
+			for i in n:
+				var a := TAU * i / n
+				var p := c0 + Vector2(cos(a), sin(a)) * ring * apart
+				var clear := true
+				for k in ws.size():
+					if p.distance_to(ws[k]) < reach[k]:
+						clear = false
+						break
+				if clear:
+					keep.append(p)
+				else:
+					town += 1
+			plan[Vector2i(pi, ring)] = keep
+	plan["town"] = town
+
+
+## One ring's places scored (_field_cost), best first, a slice at a time (battle.json ground.slice) on the scenes'
+## share of the frame, each slice's ground asked in one batch. null: the realm went while it was asked.
+func _score_ring_paced(places: PackedVector2Array, q: Dictionary) -> Variant:
 	var why: Dictionary = q["why"]
 	var found: Array = []
-	var n := maxi(1, ring * 8)
 	var slice := maxi(8, int(Data.num("battle", "ground.slice", 48)))
-	for i in n:
-		if i > 0 and i % slice == 0:
-			while not ViewTier.spend_ok(&"scenes"):
-				await PerfTools.next_frame(&"battle:field")
-			if not is_instance_valid(stage) or not stage.is_inside_tree():
-				return Vector3.INF
-		var a := TAU * i / n
-		var p: Vector3 = stage.ground(near + Vector3(cos(a), 0, sin(a)) * ring * apart)
-		if not _clear_field(p, walls):
-			why["town"] += 1
-			continue
-		var score := _field_cost(p, roads)
-		if score == INF:
-			why["ground"] += 1
-			continue
-		found.append([score, p])
+	var i := 0
+	while i < places.size():
+		while not ViewTier.spend_ok(&"scenes"):
+			await PerfTools.next_frame(&"battle:field")
+		if not is_instance_valid(stage) or not stage.is_inside_tree():
+			return null
+		var end := mini(i + slice, places.size())
+		var centres: Array[Vector3] = []
+		var pts := PackedVector2Array()
+		for j in range(i, end):
+			var p: Vector3 = stage.ground(Vector3(places[j].x, 0.0, places[j].y))
+			centres.append(p)
+			pts.append_array(_samples(p))
+		var clear := Ground.clear_points(pts)
+		for j in centres.size():
+			if j > 0 and j % 8 == 0:
+				while not ViewTier.spend_ok(&"scenes"):
+					await PerfTools.next_frame(&"battle:field")
+				if not is_instance_valid(stage) or not stage.is_inside_tree():
+					return null
+			var score := _field_cost(centres[j], q["roads"], clear, j * SAMPLES)
+			if score == INF:
+				why["ground"] += 1
+				continue
+			found.append([score, centres[j]])
+		i = end
 	found.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
+	return found
+
+
+## The best few of a scored ring asked of the ground itself (_stands_on) at a share `room` of the lines' ground, each
+## on the scenes' share of the frame. Vector3.INF: none of them.
+func _pick_paced(found: Array, room: float, q: Dictionary) -> Vector3:
+	var why: Dictionary = q["why"]
 	for k in mini(found.size(), int(Data.num("battle", "ground.asked", 4))):
 		while not ViewTier.spend_ok(&"scenes"):
 			await PerfTools.next_frame(&"battle:field")
@@ -256,7 +341,7 @@ func _ring_pick(near: Vector3, ring: int, apart: float, room: float, q: Dictiona
 		if not _clear_field(p, walls):
 			why["town"] += 1
 			continue
-		var score := _field_cost(p, roads)
+		var score := _field_cost(p, roads, Ground.clear_points(_samples(p)))
 		if score == INF:
 			why["ground"] += 1
 			continue
@@ -296,18 +381,31 @@ func _stands_on(c: Vector3, share := 1.0) -> String:
 	return "" if Ground.area_free(edge, false, null, ["field", "host", "body"]) else "a building or water"
 
 
-## What's wrong with fighting at `c`: water, slope, rough ground and roads
-## across the field, sampled at its centre and on three rings to its edge.
-func _field_cost(c: Vector3, roads) -> float:
+const SAMPLES := 25  # the points a field is sampled at (_samples): its centre and three rings of eight to its edge
+
+
+## The points (world XZ) a field centred at `c` is sampled at: its centre, then three rings of eight out to its edge.
+func _samples(c: Vector3) -> PackedVector2Array:
 	var field := Data.num("battle", "ground.field", 3.4)
+	var out := PackedVector2Array()
+	for k in SAMPLES:
+		var ring := int(ceil(k / 8.0))
+		var q := c + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * field * ring / 3.0 if k > 0 else c
+		out.append(Vector2(q.x, q.z))
+	return out
+
+
+## What's wrong with fighting at `c`: water, slope, rough ground and roads across the field, sampled at _samples.
+## `clear` from `at`: whether each sample is clear ground (ground.gd clear_points, asked in one batch for many fields).
+func _field_cost(c: Vector3, roads, clear: PackedByteArray, at := 0) -> float:
 	var most_rise := Data.num("battle", "ground.rise", 0.3)
 	var rough: Dictionary = Data.value("battle", "ground.rough", {})
 	var cost := 0.0
-	for k in 25:
-		var ring := int(ceil(k / 8.0))
-		var q := c + Vector3(cos(TAU * k / 8.0), 0, sin(TAU * k / 8.0)) * field * ring / 3.0 if k > 0 else c
+	var pts := _samples(c)
+	for k in SAMPLES:
+		var q := Vector3(pts[k].x, 0.0, pts[k].y)
 		# Men stand everywhere out to the field's edge: none of it may be water.
-		if not Ground.is_clear(q):
+		if clear[at + k] == 0:
 			return INF
 		var rise := absf(stage.terrain.height_at(q.x, q.z) - c.y)
 		var tile: Vector2i = stage.terrain.paths.tile_of(q)
