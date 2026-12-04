@@ -720,9 +720,17 @@ static func _add_root(root: Node3D, clip: Rect2, town: bool, kept := "") -> void
 	# on: whether its builders' and its life's bodies stand in the space (shown) or out of it (hidden).
 	_roots[iid] = {"iid": iid, "root": root, "clip": clip, "town": town, "sig": [], "kids": {}, "bins": {}, "new": {},
 		"refill": {}, "on": {"town": false, "life": false}, "kept": file, "gen": 0,
-		"name": kept if kept != "" else "%s:%s@%s" % ["town" if town else "place", root.name, root.global_position.snapped(Vector3.ONE * 0.01)]}
+		"name": kept if kept != "" else _place_name(root, clip, town)}
 	_dirty[iid] = true
 	_hook(root, iid)
+
+
+## A root's name in the baked outlines when it is no kept town: its own name (a made-up one, @Node3D@15322, by its class:
+## Godot's counter differs from the bake's run to play's) and the ground its builder gave it (`clip`, set by where it
+## stands: many places stand at the origin with their pieces placed under them, so five inns were all "Inn@(0, 0, 0)").
+static func _place_name(root: Node3D, clip: Rect2, town: bool) -> String:
+	var nm := String(root.name)
+	return "%s:%s@%s" % ["town" if town else "place", root.get_class() if "@" in nm else nm, clip.position.snapped(Vector2.ONE * 0.01)]
 
 
 ## A root's whole record let go: its pieces' shapes and its bodies freed.

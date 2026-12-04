@@ -269,12 +269,17 @@ func _realm(world: Dictionary, map: Dictionary, baseline := false, towns_only :=
 		print("BAKE roads: %d paintings kept" % laid[0].keep_painted())
 		var roadside: Node = (stood.back() as Node).get_node_or_null("Roadside") if stood.size() > 2 else null
 		print("BAKE roadside: %s sites kept" % (str(roadside.keep_sites()) if roadside else "no"))
+	# Everything the opening set down read through before the navigation is packed and while it still stands (2026-12-04
+	# load gate: the ruins' and burnt rings' pieces were read lazily, after _pack had freed them, so their outlines were
+	# never kept and the navigation was packed without them: 601 outlines and hundreds of nav layers made at load).
+	print("BAKE ground: everything set down read in %.1f s" % await _read_through())
+	if baseline:
+		print("BAKE ground: %d pieces' outlines kept" % Ground.keep_outlines())
 	await _pack(laid, stood)
 	if baseline:
 		terrain.keep_chunks()
 		print("BAKE land: the starting realm's woods and cover kept as they stand")
 		print("BAKE ground: %d outlines cut and kept" % Ground.keep_parts())
-		print("BAKE ground: %d pieces' outlines kept" % Ground.keep_outlines())
 	Ground.towns = null
 	Ground.terrain = null
 	for n2 in [towns, terrain, store]:
@@ -419,6 +424,20 @@ func _pack(laid: Array, stood: Array) -> void:
 		root.remove_child(n2)
 		n2.queue_free()
 	await process_frame
+
+
+## Every root ground.gd knows read through (what stands over the whole realm brought up to date, as an ask over it
+## would), and the woods' trunks laid: how long it took.
+func _read_through() -> float:
+	var t0 := Time.get_ticks_msec()
+	var r: Rect2 = Ground._realm_rect().grow(64.0)
+	while Time.get_ticks_msec() - t0 < ROADS_WAIT_S * 1000.0:
+		Ground._fresh(r)
+		Ground._clean_sources(r)
+		if Ground._dirty.is_empty() and Ground._flying.is_empty() and Ground._src_dirty.is_empty():
+			break
+		await process_frame
+	return (Time.get_ticks_msec() - t0) / 1000.0
 
 
 ## Everything under a folder of the bake's, gone (an older bake's files are never read again).

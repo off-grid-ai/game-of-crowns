@@ -846,6 +846,7 @@ static func _feed_drift() -> void:
 	_drift.erase(best)
 	var ch: Dictionary = _chunks[best[0]][best[1]]
 	ch["packed"] = false
+	ch["drifting"] = true  # named so in why_packed (_note_why)
 	_drifted += 1
 	_enqueue(best)
 
@@ -894,8 +895,10 @@ static func _dispatch() -> void:
 		gone[i] = true
 		var faces := _faces(c)
 		PerfTools.add("nav_world.faces", Time.get_ticks_usec() - f1)  # the land's heights copied (LandFaces): its triangles are made on the worker
+		if not Kept.baking:
+			_note_why(kind, ch, inputs, c)
 		if kind == &"walk":
-			_why(ch, inputs, c)
+			_why(ch, inputs)
 		ch["out"] = true
 		ch["want"] = inputs["sig"]
 		_out += 1
@@ -953,28 +956,42 @@ static func _in_turn() -> Array:
 	return order
 
 
+## Why a chunk is baked in play (load_builds_probe prints it): not laid from the pack at all, or laid from it and found
+## to differ (the walk map names the inputs that moved; the other maps their signature). Kind and reason -> [count, a few
+## chunks].
+static func _note_why(kind: StringName, ch: Dictionary, inputs: Dictionary, c: Vector2i) -> void:
+	var reason := "not from the pack"
+	if bool(ch.get("packed", false)) or bool(ch.get("drifting", false)):
+		ch.erase("drifting")
+		reason = "packed, signature differs"
+		if kind == &"walk":
+			var from: Dictionary = ch.get("from", {})
+			var moved: Array = []
+			for k in inputs.get("parts", {}):
+				if inputs["parts"][k] != from.get(k):
+					moved.append(String(k))
+			reason = "packed, moved: " + (",".join(moved) if not moved.is_empty() else "none (from %s)" % ("kept" if not from.is_empty() else "empty"))
+	var key := "%s %s" % [kind, reason]
+	var w: Array = why_packed.get(key, [0, []])
+	w[0] = int(w[0]) + 1
+	if (w[1] as Array).size() < 4:
+		(w[1] as Array).append("%s %s->%s" % [c, String(ch["sig"]).left(20), String(inputs["sig"]).left(20)])
+	why_packed[key] = w
+
+
 ## What changed in chunk `ch` since its last bake, counted by cause (GOC_PERF_PROBE, nav_world.why.<cause>: shapes what
 ## stands, towns a town's ways, roads the roads laid, land the land itself, claims held ground carved or let go; start
 ## its first bake or read back): which trigger drives the bakes. Once per chunk (its walk map's bake; the others follow).
-static func _why(ch: Dictionary, inputs: Dictionary, c: Vector2i) -> void:
+static func _why(ch: Dictionary, inputs: Dictionary) -> void:
 	var from: Dictionary = ch.get("from", {})
 	var parts: Dictionary = inputs["parts"]
 	ch["from"] = parts
 	if from.is_empty():
 		PerfTools.add("nav_world.why.start", 0)
 		return
-	var moved: Array = []
 	for k in parts:
 		if parts[k] != from.get(k):
 			PerfTools.add("nav_world.why." + String(k), 0)
-			moved.append(String(k))
-	if bool(ch.get("packed", false)) and not moved.is_empty():
-		var key := ",".join(moved)
-		var w: Array = why_packed.get(key, [0, []])
-		w[0] = int(w[0]) + 1
-		if (w[1] as Array).size() < 8:
-			(w[1] as Array).append(c)
-		why_packed[key] = w
 
 
 ## The land under chunk `c` and a little round it, for its bakes on every map: its heights copied here (LandFaces.copy:
