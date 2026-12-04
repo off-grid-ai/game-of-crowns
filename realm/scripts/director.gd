@@ -177,12 +177,15 @@ func clear_view(at: Vector3) -> void:
 
 ## What a scene is called on screen: "The King's grain on the road to Oldburg".
 func caption(s: Dictionary) -> String:
-	if str(s.get("label", "")) != "":
-		return str(s["label"])
+	# A fact the bridge could not name (null, or not sent) leaves its clause out, never "<null>" (str of a JSON null).
+	var label = s.get("label")
+	if label is String and label != "":
+		return label
 	var at: Vector3 = terrain.world_pos(float(s.get("x", 0)), float(s.get("y", 0)))
-	# A battle names who bleeds: "House Sunspire loses men near Crowbarrow".
-	if str(s.get("kind", "")) == "battle" and str(s.get("house", "")) != "":
-		return "%s loses men near %s" % [str(s["house"]), _town_near(s, at)]
+	# A battle names who bleeds: "House Sunspire loses men near Crowbarrow"; who, unknown: "Battle near Crowbarrow".
+	var house = s.get("house")
+	if str(s.get("kind", "")) == "battle" and house is String and house != "":
+		return "%s loses men near %s" % [house, _town_near(s, at)]
 	return String(SceneKinds.of(str(s.get("kind", "")))["caption"]) % _town_near(s, at)
 
 

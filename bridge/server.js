@@ -596,7 +596,7 @@ function onEvent(line) {
     const loser = world?.players?.find((p) => p.id === Number(ev.owner));
     // Who fought, how many and who won (battles.js); one battle per tile a season.
     const f = Battles.fields(world, ev);
-    if (!Battles.merge(scenes, f, world?.turn ?? 0)) scene("battle", { ...f, house: loser ? houseFor(loser).name : null });
+    if (!Battles.merge(scenes, f, world?.turn ?? 0)) scene("battle", { ...f, ...(loser ? { house: houseFor(loser).name } : {}) });  // an unknown loser: no house field, never null (the view read it as "<null>")
     const card = Battles.card(meta, world, f, world?.turn ?? 0, crownNow()?.id);  // the King's battles as result cards (battles.js)
     Siegecraft.killed(meta, ev);  // a besieger's storm that failed (siegecraft.js)
     Captains.fell({ meta, world, record }, { ...ev, x: Number(ev.x), y: Number(ev.y) }, card);  // a crown company's captain falls (captains.js)

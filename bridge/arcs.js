@@ -840,7 +840,7 @@ export class Arcs {
     // Taken into a house: name, house and a father, as when a bastard is acknowledged.
     if (d.adopt && R(d.adopt[0]) && R(d.adopt[1])) {
       const [kid, parent] = [R(d.adopt[0]), R(d.adopt[1])];
-      kid.surname = parent.surname; kid.name = `${kid.name.split(" ")[0]} ${parent.surname}`; kid.house = parent.house; kid.playerId = parent.playerId;
+      if (parent.surname) { kid.surname = parent.surname; kid.name = `${kid.name.split(" ")[0]} ${parent.surname}`; } kid.house = parent.house; kid.playerId = parent.playerId;
       kid.parents = [parent.id]; if (!parent.children.includes(kid.id)) parent.children.push(kid.id);
     }
     if (d.marry && R(d.marry[0]) && R(d.marry[1])) { const [x, y] = [R(d.marry[0]), R(d.marry[1])]; x.spouse = y.id; y.spouse = x.id; }
