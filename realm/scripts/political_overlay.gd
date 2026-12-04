@@ -284,7 +284,7 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 	if full or _war_live == null:
 		_war_live = ImageTexture.create_from_image(_war_img)
 	else:
-		_war_live.update(_war_img)
+		_war_live.update(_war_img.duplicate() as Image)  # a copy: the render thread uploads later, the kept one is repainted in place
 	var war_tex := _war_live
 	standing_tex = war_tex  # the minimap draws the same seams from this one texture
 	_t._land_mat.set_shader_parameter("realm_tex", realm_tex)
