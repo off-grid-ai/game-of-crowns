@@ -8,6 +8,7 @@ extends RefCounted
 
 const CELL := 32.0  # game units a side of a cell's batch
 const ViewTier := preload("res://scripts/view_tier.gd")
+const Fade := preload("res://scripts/fade.gd")
 ## The most a copy's simpler version may stray from it on screen, in pixels (ground.json bulk.lod_px). Godot picks a
 ## batch's detail level by the MultiMesh node's own scale, never its copies': a copy set down at the world's scale
 ## (Units.M, 0.12) was judged eight times its size, so a bush 4 px high 60 units off drew all 400 of its triangles (Mac's
@@ -167,10 +168,9 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Fade.out(mmi, end)  # fades out at the end of its reach, never pops (fade.gd)
 	mmi.visibility_range_begin = begin
-	mmi.visibility_range_begin_margin = begin * 0.1
-	mmi.visibility_range_end = end
-	mmi.visibility_range_end_margin = end * 0.15
+	mmi.visibility_range_begin_margin = begin * Fade.SHARE
 	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	_root.add_child(mmi)
 	return {"mmi": mmi, "xfs": [], "handles": []}

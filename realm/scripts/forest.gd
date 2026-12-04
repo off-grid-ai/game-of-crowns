@@ -27,6 +27,7 @@ static var MAP: float = preload("res://scripts/data.gd").num("forest", "map.from
 ## plane (2000), where every wood on the land behind the hills drew (culling audit item 2).
 static var MAP_TO: float = preload("res://scripts/data.gd").num("forest", "map.to", 900.0)
 static var MAP_FADE: float = preload("res://scripts/data.gd").num("forest", "map.fade", 200.0)
+static var TIER_FADE: float = preload("res://scripts/data.gd").num("forest", "tier_fade", 2.0)  # world units a tier hands over to the next in
 static var MAP_GROW: Array = preload("res://scripts/data.gd").value("forest", "map.grow", [1.0, 1.0])
 const S := Units.M  # game units per metre
 var _full: Array = []  # Mesh or null
@@ -151,14 +152,11 @@ static func _root(roots: Dictionary, cell: Vector2i) -> Node3D:
 ## on the instance colours (leaves() reads it, the trunks don't).
 func _tier(key: String, xfs_: Array, shades: PackedColorArray, begin: float, end: float, shadows: bool, tier: String) -> MultiMeshInstance3D:
 	var mmi := Chunks.batch(key, xfs_, shades)
-	mmi.visibility_range_begin = begin
-	mmi.visibility_range_end = end
-	mmi.visibility_range_begin_margin = 2.0
-	mmi.visibility_range_end_margin = 2.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-	if end >= MAP_TO:  # the last tier fades out into the haze
+	# Each tier fades in as the one before it fades out over forest.json tier_fade, never a pop (fade.gd); the last
+	# fades out into the haze over map.fade.
+	preload("res://scripts/fade.gd").tier(mmi, begin, end, TIER_FADE)
+	if end >= MAP_TO:
 		mmi.visibility_range_end_margin = MAP_FADE
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	if not shadows:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Lit by the global illumination, but not part of what it voxelises: tens

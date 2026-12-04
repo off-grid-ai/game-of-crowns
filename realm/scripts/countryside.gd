@@ -629,9 +629,7 @@ func _flush(node: Node3D) -> void:
 
 
 func _fade(g: GeometryInstance3D, end: float) -> void:
-	g.visibility_range_end = end
-	g.visibility_range_end_margin = end * 0.15
-	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(g, end)  # fades, never pops
 
 
 ## Bushes planted shoulder to shoulder along the edges of every field.
@@ -820,9 +818,7 @@ static func sow(parent: Node3D, land: Node3D, origin: Vector3, kind: String, c: 
 	var mmi := Batch.make("Crop", mesh, xfs)  # it owns where each plant stands: a kept town keeps that, not the renderer's copy
 	mmi.position = at - origin
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = CROP_REACH
-	mmi.visibility_range_end_margin = 2.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(mmi, CROP_REACH)  # the crop fades into its field's painted colour, never pops
 	mmi.set_meta("kind", kind)
 	mmi.set_meta("lag", rng.randf())  # each field ripens and is reaped on a day of its own
 	mmi.set_meta("field", [c, size, yaw])  # where it lies, for the work in it (field_work.gd)
@@ -1277,9 +1273,7 @@ func _batches(tufts: Array) -> Array:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = TUFT_REACH
-		mmi.visibility_range_end_margin = 3.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		preload("res://scripts/fade.gd").out(mmi, TUFT_REACH)  # fades, never pops
 		mmi.name = "Grass"
 		_grass_root.add_child(mmi)
 		nodes.append(mmi)

@@ -67,9 +67,7 @@ static func make(amount: int, life: float, mesh: Mesh, far := FAR) -> GPUParticl
 	g.fixed_fps = 0
 	g.process_material = ParticleProcessMaterial.new()
 	g.draw_pass_1 = mesh
-	g.visibility_range_end = far
-	g.visibility_range_end_margin = 4.0
-	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(g, far)  # fades, never pops
 	if mesh:
 		for si in mesh.get_surface_count():
 			near_fade(mesh.surface_get_material(si))
@@ -145,9 +143,7 @@ static func to_gpu(cpu: CPUParticles3D, far := FAR) -> GPUParticles3D:
 	gpu.emitting = cpu.emitting
 	gpu.one_shot = cpu.one_shot
 	gpu.fixed_fps = 0
-	gpu.visibility_range_end = far
-	gpu.visibility_range_end_margin = 4.0
-	gpu.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(gpu, far)  # fades, never pops
 	for i in gpu.draw_passes:
 		var mesh := gpu.get_draw_pass_mesh(i)
 		for si in mesh.get_surface_count() if mesh else 0:

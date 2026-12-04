@@ -2599,9 +2599,7 @@ static func is_detail(kind: String) -> bool:
 
 
 func _fade_beyond(g: GeometryInstance3D, end: float) -> void:
-	g.visibility_range_end = end
-	g.visibility_range_end_margin = end * 0.15
-	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(g, end)  # fades, never pops
 
 
 func _ground_y(center: Vector3, off: Vector3) -> float:

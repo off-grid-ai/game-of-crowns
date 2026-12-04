@@ -90,8 +90,7 @@ func make() -> Dictionary:
 			var mmi := Chunks.batch(key, xfs)
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			mmi.visibility_range_end = VEG_REACH if role in ["grass", "flowers"] else BUSH_REACH
-			mmi.visibility_range_end_margin = 3.0 if role in ["grass", "flowers"] else BUSH_REACH * 0.15
+			preload("res://scripts/fade.gd").out(mmi, VEG_REACH if role in ["grass", "flowers"] else BUSH_REACH)  # fades, never pops
 			if role == "bush":
 				# Its lighter level (bulk.gd lighter), its detail picked by the size it is drawn at (bulk.gd LOD_PX).
 				var big := 0.0

@@ -37,6 +37,7 @@
   "turn": 0.4,
   "card_shift": 0.14
  },
+ "fade": {"_": "fade.gd: every visibility range fades out over this share of its distance (Godot's fade-self), never pops (culling audit item 3).", "share": 0.15},
  "clarity": {
   "_": "The player always sees clearly what he looks at (Mac, 2026-11-12: 'I can barely see anything'; Age of Empires IV and Anno 1800 town cameras: no near blur, the lens never in or behind a building, a crisp foreground). on (or --clarity=on; --clarity=old for the before shot): the pitch is the player's or the step's; a roof in the line, the view first swings swingStep degrees either way, up to swingTries steps, to a clear line; failing that it lifts liftStep degrees at a time, at most liftTries steps and never past maxPitch degrees down (batch 8: an unlimited lift made every town shot top-down); then it comes in short of the roof, but never nearer than nearest of its distance (batch 8: d14 collapsed to 6); the sight check also keeps the frame's lower third clear of buildings and street things near the lens (lines to the ground lowerAt of the way to the focus, lowerSide of the distance either side; a hit in the near lowerNear of a line counts); all eased at liftEase a second; and what stands at the lens dissolves only within fade.gone..fade.solid (game units), instead of near_fade's wider ghosting.",
   "on": true,
