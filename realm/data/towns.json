@@ -1,4 +1,6 @@
 {
+  "prop_cell": 24.0, "load_share": 0.8, "load_cap_ms": 1000,
+  "_speed_2026_12_03": "Mac 2026-12-03, the machine unleashed. prop_cell: world units a side of a town's small-prop batch (towns.gd _flush; was 12, a quarter as many draws; houses stay at 12, fire finds them by cell). load_share: the share of each frame's real time the staging work takes while the loading card is up (view_tier.gd; a covered window at 1 fps loads 800 ms a frame, not 50). load_cap_ms: the most a loading frame takes.",
   "kind_tris": {"stump": 3000, "ruin": 10000, "clutter": 1500, "garden": 600, "goods": 1500, "fence": 900, "prop": 2000, "roadprop": 2000, "well": 2000, "mill": 5000},
   "_kind_tris": "realistic.gd BUDGET: the most triangles a kit model of this kind (assets.json kind) stands at; Godot's own generated level under it becomes the mesh placed. A prop is not a hero (the fps round: barrels 33k, market produce 1.1M in view). Fences 900 (Mac 2026-11-15, perf meter: one town's fence panels drew 1.1M triangles at 14.5k a panel), props 2000 (the cart 11.4k, the wagon 3.2k), road props 2000 (candles 5.7k), wells 2000 (the fire pit 3.9k), the mill 5000 (11k; the remeshed buildings stand at 4-6k).",
   "batch_lod_bias": 0.4,
