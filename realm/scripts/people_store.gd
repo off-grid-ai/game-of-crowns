@@ -33,7 +33,7 @@ const ROOT_METAS := ["keepers", "horses", "piles", "stock", "square_cast", "squa
 const THOUGHT := ["last_activity", "last_clip", "last_breaker", "topic", "moody", "at_post"]
 
 
-## The name a town's Life is kept under for these facts (town_life.gd kept_key: its sig, size, holder, rank, town file).
+## The name a town's Life is kept under for these facts (town_life.gd _world_key: its town file, buildings, holder).
 static func key(at: Vector2i, facts: Array) -> String:
 	return "%d_%d_%s" % [at.x, at.y, str(facts).md5_text().substr(0, 16)]
 
@@ -44,7 +44,7 @@ static func path_of(kept_key: String) -> String:
 
 
 ## The Life kept for these facts, or "" (none: the town is staged for them): the bake's, else the player's own (kept
-## in play the first time a town that changed since the bake was staged: town_life.gd _keep_own).
+## by a probe: town_life.gd keep_copy).
 static func source(kept_key: String) -> String:
 	var p := Kept.path("lives", kept_key, "scn")
 	return p if FileAccess.file_exists(p) else ""
@@ -158,7 +158,7 @@ static func save(root: Node3D, life: Node3D, path: String, tl: Object, src: Node
 	var ok := scene.pack(life)
 	if ok != OK:
 		return "not packed (%s)" % error_string(ok)
-	Kept.keep(scene, path)
+	Kept.keep(scene, path, null, true)  # the bake's, or a probe's copy (town_life.gd keep_copy)
 	return ""
 
 

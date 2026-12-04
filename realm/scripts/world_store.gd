@@ -1,0 +1,72 @@
+extends RefCounted
+## The one owner of the world a chronicle opens on (docs/perf/WORLD_LOAD_DESIGN.md, Mac 2026-12-04: "solve this
+## uniformly everywhere"). The bake builds every world piece once (tools/bake.gd, Kept.baking); a chronicle restores
+## them and never builds, re-derives or re-checks them. What changes later is an edit: one town, one road, one chunk,
+## built because the realm changed (the bridge said so), never because a piece looked different from its bake.
+##
+## Every world piece follows one contract:
+##   build    the bake only (Kept.baking), on workers, from the bake's one plan
+##   restore  play: read on a loader thread, applied on the frame budget (ViewTier.spend_ok); far pieces stream in
+##            later, still restores
+##   edit     play: a change the realm made (awareness.gd record_changed, a road laid, a held line), built on a worker
+##
+## The piece itself knows which it is doing, so it says so: built() when it had to build what it should have restored
+## (always a defect: the load probe fails on it, tools/load_builds_probe.gd), edited() when the realm changed it.
+## There is no clock deciding when the opening ends: far towns stream in long after the loading card.
+
+const Kept := preload("res://scripts/kept.gd")
+const PerfTools := preload("res://scripts/perf_tools.gd")
+
+static var builds := {}  # piece -> [count, the first few reasons]: built instead of restored
+static var edits := {}  # piece -> count built because the realm changed
+static var _lock := Mutex.new()  # built() and edited() are called from workers too
+static var _checked := false
+
+
+## The bake's stamp, checked once when a chronicle's world starts laying (main.gd): a stale or missing bake is said at
+## once, loudly, never found later as live building. Never in the bake.
+static func check_bake() -> bool:
+	if Kept.baking or _checked:
+		return true
+	_checked = true
+	var got := FileAccess.get_file_as_string(Kept.STAMP).strip_edges() if FileAccess.file_exists(Kept.STAMP) else ""
+	if got == Kept.code():
+		return true
+	push_error("WORLD: res://baked is %s, the code wants %s: run tools/bake.sh (every world piece would build at load)" % [got if got != "" else "empty", Kept.code()])
+	return false
+
+
+## A world piece built in play where it should have been restored from the bake. Any thread. `root`: the node it
+## stood under, for the load inventory (PerfTools). Named once per piece, loudly.
+static func built(piece: String, why := "", root: Node = null) -> void:
+	PerfTools.built(piece, root)
+	if Kept.baking:
+		return
+	_lock.lock()
+	var b: Array = builds.get(piece, [0, []])
+	b[0] += 1
+	if (b[1] as Array).size() < 4 and why != "":
+		(b[1] as Array).append(why)
+	builds[piece] = b
+	var first: bool = b[0] == 1
+	_lock.unlock()
+	if first:
+		push_error("WORLD: %s built in play (%s): it should be restored from the bake" % [piece, why])
+
+
+## A piece made in play: `restoring` (its first appearance: the bake should have had it) counts as built(), later
+## (the realm changed it) as edited(). The one call for a piece that can be either.
+static func made(piece: String, restoring: bool, why := "", root: Node = null) -> void:
+	if restoring:
+		built(piece, why, root)
+	else:
+		edited(piece)
+
+
+## A world piece built again because the realm changed it (a town grew, a road was laid). Any thread.
+static func edited(piece: String) -> void:
+	if Kept.baking:
+		return
+	_lock.lock()
+	edits[piece] = int(edits.get(piece, 0)) + 1
+	_lock.unlock()

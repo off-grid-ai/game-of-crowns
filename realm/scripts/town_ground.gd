@@ -61,6 +61,7 @@ static func lay(land_key: String, tiles: Array, ats: Array, w: int, h: int) -> D
 	for at: Vector2i in ats:
 		var d := _read(path(at, tiles))
 		if d.is_empty() or int(d["w"]) != w or int(d["h"]) != h:
+			preload("res://scripts/world_store.gd").built("town_ground", "%s %s" % [at, "not kept" if d.is_empty() else "kept for other land"])  # levelled in play (world_store.gd)
 			continue
 		by_tile["%d_%d" % [at.x, at.y]] = d["marks"]
 		preload("res://scripts/perf_tools.gd").read("town_ground")  # the load inventory: a baked town's ground laid with the land

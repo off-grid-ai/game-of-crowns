@@ -156,6 +156,7 @@ func _ready() -> void:
 	var idx: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if Kept.has(path) else null
 	if not idx is Dictionary:
 		push_error("REALM %s: not kept for this land (%s)" % [layer, path.get_file()])
+		preload("res://scripts/world_store.gd").built("realm." + String(layer), "not kept for this land")  # nothing stands: the bake is missing (world_store.gd)
 		set_process(false)
 		return
 	_cells.assign(idx.get("cells", []))
@@ -269,7 +270,7 @@ func _save(root: Node3D, path: String) -> void:
 		var out := PackedByteArray()
 		out.resize(8)
 		out.encode_u64(0, plain.size())  # zstd needs the plain size to decompress (no dynamic zstd in Godot)
-		return out + plain.compress(FileAccess.COMPRESSION_ZSTD))
+		return out + plain.compress(FileAccess.COMPRESSION_ZSTD), true)  # the reign's own edits (_mine): play writes these
 
 
 ## The player's kept places (_save) laid over a chunk's batches, matched in order by name and count (a chunk made since, by a

@@ -118,6 +118,7 @@ static func _soldier_mesh(dir: String, quiet: bool) -> ArrayMesh:
 		var was := load(kept) as ArrayMesh
 		if was and was.get_surface_count() > 0:
 			return was
+	preload("res://scripts/world_store.gd").built("troops", kept.get_file())  # merged in play: the bake's copy is missing (world_store.gd)
 	var mesh := ArrayMesh.new()
 	var plain := ImporterMesh.new()  # the same surfaces as plain arrays: what the kept file is written from (kept_mesh.gd)
 	var tris: Array = []

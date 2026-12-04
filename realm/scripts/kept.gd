@@ -44,7 +44,20 @@ static var _writing := {}  # path -> the worker task writing it
 ## frees its RIDs through the render thread's queue, which takes that same lock (command_queue_mt.h:141, render
 ## thread on): the main thread deadlocked on itself in _reap (2026-12-04).
 static var _held := {}
-static func keep(res: Resource, path: String, plain: Resource = null) -> void:
+## World pieces are written by the bake only (docs/perf/WORLD_LOAD_DESIGN.md, world_store.gd): play restores them and
+## never makes and keeps its own copy in user://, so a missing or stale bake is named (WorldStore.built) instead of being
+## papered over on the player's machine. `reign`: a file play may write, the reign's own edits (realm_chunks.gd _save)
+## or a probe's copy (town_life.gd keep_copy).
+static func _may_write(path: String, reign: bool) -> bool:
+	if baking or reign:
+		return true
+	print_verbose("KEPT not written in play (the bake writes world pieces): %s" % path.get_file())
+	return false
+
+
+static func keep(res: Resource, path: String, plain: Resource = null, reign := false) -> void:
+	if not _may_write(path, reign):
+		return
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	res.take_over_path(path)
 	_reap()
@@ -72,7 +85,9 @@ static func keep(res: Resource, path: String, plain: Resource = null) -> void:
 
 ## `bytes` kept at `path`: written beside it and then put there, so nothing reads it half written (a route, a lane's
 ## felled trees, a realm layer's chunk list).
-static func keep_bytes(path: String, bytes: PackedByteArray) -> void:
+static func keep_bytes(path: String, bytes: PackedByteArray, reign := false) -> void:
+	if not _may_write(path, reign):
+		return
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var part := path.get_basename() + ".part." + path.get_extension()
 	var f := FileAccess.open(part, FileAccess.WRITE)
@@ -87,16 +102,18 @@ static func keep_bytes(path: String, bytes: PackedByteArray) -> void:
 ## main thread (2026-12-03: realm_chunks packed and saved an edited chunk on the main thread from _process, 44
 ## render-thread syncs a save with thread_model=2, the game stalled at the loading card). A write of the same file still
 ## out is finished first (the quitting realm's last save after one a few seconds old).
-static func keep_bytes_off(path: String, make: Callable) -> void:
+static func keep_bytes_off(path: String, make: Callable, reign := false) -> void:
+	if not _may_write(path, reign):
+		return
 	_reap()
 	if _writing.has(path):
 		WorkerThreadPool.wait_for_task_completion(int(_writing[path]))
 		_writing.erase(path)
 		_held.erase(path)  # after the wait (_held)
 	if baking:
-		keep_bytes(path, make.call())
+		keep_bytes(path, make.call(), true)
 		return
-	_writing[path] = preload("res://scripts/perf_tools.gd").task("kept", func() -> void: keep_bytes(path, make.call()), false, "keep " + path.get_file())
+	_writing[path] = preload("res://scripts/perf_tools.gd").task("kept", func() -> void: keep_bytes(path, make.call(), true), false, "keep " + path.get_file())
 	_held[path] = make
 
 

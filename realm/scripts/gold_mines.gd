@@ -100,7 +100,7 @@ func worked() -> Array:
 
 
 func _raise(t: Vector2i, spent: bool, owner := -1) -> void:
-	preload("res://scripts/perf_tools.gd").built("gold_mines", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
+	preload("res://scripts/perf_tools.gd").per_reign("gold_mines", self)  # a reign piece (who works each seam): a few kit models placed from data, not a world piece (world_store.gd)
 	var off: Array = _d.get("off", [0.0, 0.0])
 	var at: Vector3 = main.terrain.world_pos(float(t.x) + float(off[0]), float(t.y) + float(off[1]))
 	if not Ground.on_land(at):

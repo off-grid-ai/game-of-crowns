@@ -159,7 +159,7 @@ static func stand_flags(banners: RefCounted, root: Node3D, castle: Node3D, house
 
 
 func _dress(id: int, root: Node3D, castle: Node3D) -> void:
-	preload("res://scripts/perf_tools.gd").built("castle_life", castle)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
+	preload("res://scripts/perf_tools.gd").per_reign("castle_life", castle)  # a reign piece (the house's guards and banners): kit models placed from the castle's spec, not a world piece (world_store.gd)
 	var sp := spec_of(castle)
 	var d := {"nodes": [], "torches": [], "city": id, "bulk": "castle:%d" % castle.get_instance_id()}  # bulk: its outcrop's owner key (bulk.gd)
 	_done[castle] = d

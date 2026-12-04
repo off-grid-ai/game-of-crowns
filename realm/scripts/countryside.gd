@@ -1,6 +1,7 @@
 extends Node3D
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock: stops while paused
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget every staged loop draws on
 ## The land between the towns: farmsteads with their barns and fields, the
@@ -251,7 +252,7 @@ func _make_farm(model: String, kept: String, light: bool, dress := Callable(), w
 	MeshCpu.keep(mesh, plain)  # measured from the plain arrays (nav_ground), never read back
 	Kept.keep(mesh, kept, plain)
 	mesh_made += 1
-	PerfTools.built(what)  # built at load, not read from the bake (tools/load_builds_probe.gd)
+	WorldStore.built(what)  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	return mesh
 
 
@@ -348,7 +349,7 @@ func _raise(key: String, farms: Array, sig: String) -> void:
 		node = await _lay(key, farms)
 		if node == null:
 			return
-		PerfTools.built("countryside", node)  # laid out live (the load inventory, perf_tools.gd)
+		WorldStore.built("countryside", "", node)  # laid out live (the load inventory, perf_tools.gd)
 		var scene := Chunks.pack_kept(node)
 		if scene:
 			Kept.keep(scene, path)  # the next start reads it back (written on a worker; at once while baking)
@@ -715,6 +716,7 @@ static func crop_mesh(kind: String) -> Mesh:
 	var kept := Kept.path("crops", kind)  # made once and kept in a file of its own: a kept town's crops point at it
 	var mesh: Mesh = load(kept) as Mesh if Kept.has(kept) else null
 	if mesh == null and ResourceLoader.exists(CROP_MODELS[kind]):
+		preload("res://scripts/world_store.gd").built("crops", kind)  # made in play: the bake's copy is missing (world_store.gd)
 		var baked: ArrayMesh = preload("res://scripts/house_builder.gd").new().bake_path(CROP_MODELS[kind])
 		var box := baked.get_aabb()
 		var k: float = CROP_SIZE[kind] / (box.size.y if kind in STANDING else maxf(box.size.x, box.size.z))
@@ -1001,6 +1003,7 @@ static func _windy(mesh: ArrayMesh, bury := -1.0) -> ArrayMesh:
 	return out
 
 
+var _grass_seen := {}  # place key -> true: grown or read once (a later growing is an edit)
 func _grass(cities: Array) -> void:
 	if _tuft_meshes.is_empty():
 		var got: Array = []
@@ -1095,11 +1098,14 @@ func _grass(cities: Array) -> void:
 			if place[3] == null and not is_instance_valid(place[2]):
 				_grass_sig = ""
 				continue
+			if not Kept.baking:
+				WorldStore.made("grass", not _grass_seen.has(key), String(key))  # first: the bake's tufts are missing; later: the place changed
 			var grown := _grow(place[4], place[0], place[1], _bare_ground(place[0], place[1], place[2], place[3]))
 			if String(place[5]) != "":
 				Kept.keep_bytes_off(Kept.path("grass", String(place[5]), "bin"), func() -> PackedByteArray: return var_to_bytes(grown))
 			tufts = grown if Kept.baking else _unfield(grown, _town_fields(place[2]))
 		grass_places[key] = place + [reads.has(key) and reads[key][1] != null]
+		_grass_seen[key] = true
 		_grass_nodes[key] = [] if Kept.baking else _batches(tufts)  # the bake only keeps them
 		if reads.has(key) and reads[key][1] != null:
 			PerfTools.read("grass", _grass_root)  # the load inventory (perf_tools.gd)
@@ -1184,7 +1190,6 @@ const BARE := 0.1  # the grain, in game units, of the ground kept bare of grass
 ## a town's square, lanes, doors and houses; a farm's yard and fields. A town's worked fields (land_use.gd) are laid as
 ## the reign goes, so they are kept off after, from what is laid then (_unfield), never part of what is kept.
 func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
-	PerfTools.built("grass.bare_ground")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var bare := {}
 	var mark := func(lo: Vector2, hi: Vector2, inside: Callable) -> void:
 		for cx in range(floori(lo.x / BARE), floori(hi.x / BARE) + 1):
@@ -1237,7 +1242,6 @@ func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
 ## One place's tufts, scattered the same way every time: by kind (TUFTS), each a MultiMesh buffer (12 floats a tuft:
 ## its transform's rows), plain data, so it is kept as it is (_grass) and read back on a worker.
 func _grow(seed: String, p: Vector3, r: float, bare: Dictionary) -> Array:
-	PerfTools.built("grass")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var mine := []
 	for t in TUFTS:
 		mine.append([])

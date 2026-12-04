@@ -1390,6 +1390,7 @@ static func warm() -> void:
 		if Kept.has(path):
 			Loader.load(path, func(t): _arrive(name, t))
 		else:
+			preload("res://scripts/world_store.gd").built("fire.sheets", name)  # painted in play: the bake's sheet is missing (world_store.gd)
 			make.append(spec)
 	if make.is_empty():
 		return

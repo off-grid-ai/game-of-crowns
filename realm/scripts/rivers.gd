@@ -180,7 +180,7 @@ func _lay(pts: Array[Vector3], widths: Array[float]) -> void:
 		arrays = (mi.mesh as ArrayMesh).surface_get_arrays(0)
 		var plain := ImporterMesh.new()
 		plain.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		preload("res://scripts/perf_tools.gd").built("rivers", river)  # Waterways made it live (the load inventory)
+		preload("res://scripts/world_store.gd").built("rivers", "", river)  # Waterways made it live (the load inventory)
 		Kept.keep(plain, kept)
 	var level: PackedVector3Array = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]

@@ -100,7 +100,7 @@ func poll() -> bool:
 			preload("res://scripts/perf_tools.gd").read("ground.land_mask")  # the load inventory
 			return true
 		_stage = 1
-		preload("res://scripts/perf_tools.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		preload("res://scripts/world_store.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		_rows.resize(ceili(float(_lh) / _lb))
 		_group = preload("res://scripts/perf_tools.gd").group_task("land_bake", _row, _rows.size(), -1, false, "ground land")
 		return false

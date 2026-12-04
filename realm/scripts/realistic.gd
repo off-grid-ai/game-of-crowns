@@ -526,6 +526,8 @@ static func _begin(name: String, whole := false) -> bool:
 				Loader.request(_kept(name, "low"))
 			_pending[name] = {"task": -1, "out": ["kept"], "root": null, "parts": [], "k": float(m[0]), "box": m[1], "frame": m[2]}
 			return true
+	if not whole:
+		preload("res://scripts/world_store.gd").built("models", name)  # merged in play: the bake's copy is missing (world_store.gd)
 	var model: Node3D = _built(name) if BUILT.has(name) else (load(path) as PackedScene).instantiate()
 	still(model, path)  # a skinned figure stood in its pose as plain meshes (assets.json poses)
 	# Some kits carry things that don't belong in this age (cannon and shot).
