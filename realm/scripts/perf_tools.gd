@@ -149,11 +149,7 @@ static func mark(step: String) -> void:
 	if _marked.has(step):
 		return
 	_marked[step] = true
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line("%s LOAD %7.2f s %s" % [Time.get_time_string_from_system(), Time.get_ticks_msec() / 1000.0, step])
+	log_lines(["%s LOAD %7.2f s %s" % [Time.get_time_string_from_system(), Time.get_ticks_msec() / 1000.0, step]])
 ## Something that is world content BUILT at load instead of read from the bake (Mac 2026-12-04: "bake all of it,
 ## nothing built at load"): counted by kind for tools/load_builds_probe.gd, which fails on any. The first few of each
 ## kind print "BUILT <what>"; any thread (a mutex), and nothing while the bake itself makes everything (Kept.baking).
@@ -179,11 +175,52 @@ static func trip(what: String, detail: String) -> void:
 	_tripped[what] = true
 	var where := "\n".join(get_stack().slice(1).map(func(f): return "  %s:%d %s" % [f.get("source", "?"), int(f.get("line", 0)), f.get("function", "")]))
 	push_warning("TRIP %s: %s\n%s" % [what, detail, where])
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line("%s TRIP %s: %s\n%s" % [Time.get_time_string_from_system(), what, detail, where])
+	log_lines(["%s TRIP %s: %s\n%s" % [Time.get_time_string_from_system(), what, detail, where]])
+
+
+## Lines for user://perf.log: buffered, and written by one worker task at a time (2026-12-03: the probe's own perf.log
+## line held a frame 384 ms; the main thread never opens or writes the file).
+static var _log_mutex := Mutex.new()
+static var _log_buf := PackedStringArray()
+static var _log_flushing := false
+static func log_lines(lines: PackedStringArray) -> void:
+	_log_mutex.lock()
+	_log_buf.append_array(lines)
+	var start := not _log_flushing
+	_log_flushing = true
+	_log_mutex.unlock()
+	if start:
+		WorkerThreadPool.add_task(_flush_log)
+
+
+static func _flush_log() -> void:
+	while true:
+		_log_mutex.lock()
+		var lines := _log_buf
+		_log_buf = PackedStringArray()
+		if lines.is_empty():
+			_log_flushing = false
+			_log_mutex.unlock()
+			return
+		_log_mutex.unlock()
+		var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
+		if f == null:
+			continue
+		f.seek_end()
+		for l in lines:
+			f.store_line(l)
+		f.close()
+
+
+## Waits (up to a second) for the buffered lines to reach the file: before a test run quits.
+static func flush_wait() -> void:
+	for i in 200:
+		_log_mutex.lock()
+		var busy := _log_flushing
+		_log_mutex.unlock()
+		if not busy:
+			return
+		OS.delay_msec(5)
 
 
 static var tally := {}  # name -> [microseconds, calls]
@@ -204,15 +241,40 @@ static func add(name: String, usec: int) -> void:
 
 ## A staged coroutine's wait for the next frame (the one way any of ours waits on process_frame): its pieces between
 ## frames are tallied as `who` (GOC_PERF_PROBE), so the time spent in 'process_frame listeners' is named.
+## A lap ends when the timed code waits again or returns (2026-12-03: it used to end only when any other code next
+## awaited a frame, so "resume.battle:field 361 ms" and "resume.main 869 ms over 8" also counted the rest of the frame):
+## probing, each waiter is resumed on its own (Waiter.go) and its lap closed the moment that resume hands back.
+class Waiter extends RefCounted:
+	signal go
+	var who := &""
 static var _lap_who := &""
 static var _lap_at := 0
+static var _waiters: Array = []  # this frame's Waiters, resumed one by one in process_frame
+static var _drain_on := false
 static func next_frame(who: StringName) -> void:
 	_close_lap()
-	await (Engine.get_main_loop() as SceneTree).process_frame
-	if probing:
+	var tree := Engine.get_main_loop() as SceneTree
+	if not probing:
+		await tree.process_frame
+		return
+	if not _drain_on:
+		_drain_on = true
+		tree.process_frame.connect(_drain_waiters)
+	var w := Waiter.new()
+	w.who = who
+	_waiters.append(w)
+	await w.go
+
+
+static func _drain_waiters() -> void:
+	var now := _waiters
+	_waiters = []  # a resumed coroutine that waits again lands in the next frame's list
+	for w in now:
 		_close_lap()
-		_lap_who = who
+		_lap_who = (w as Waiter).who
 		_lap_at = Time.get_ticks_usec()
+		(w as Waiter).go.emit()  # runs that coroutine up to its next wait or its end
+		_close_lap()
 
 
 static func _close_lap() -> void:
@@ -244,14 +306,38 @@ static func _dear(took_usec: int, least := 10.0) -> String:
 	out.append("unnamed %.0f" % ((took_usec - named) / 1000.0))
 	# What the engine's own clocks say of the frame before (the unnamed part split): every node's _process together,
 	# physics, the navigation server, and the render's CPU side.
-	var vp := (Engine.get_main_loop() as SceneTree).root.get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var rt := render_times((Engine.get_main_loop() as SceneTree).root.get_viewport_rid())
 	out.append("(engine: process %.0f, physics %.0f, navigation %.0f, render_cpu %.0f, gpu %.0f)" % [
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
-		Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0,
-		RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu(),
-		RenderingServer.viewport_get_measured_render_time_gpu(vp)])
+		Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0, rt.x, rt.y])
 	return ", ".join(out)
+
+
+## The render's own clocks (ms: x CPU submitting the frame, y GPU drawing it) as last read on the render thread: the
+## read is queued there (RenderingServer.call_on_render_thread) and this hands back the one before, so the main thread
+## never waits on the render thread for them (with the render thread on, each getter was a sync every frame).
+static var _render_ms := Vector2.ZERO
+static var _render_lock := Mutex.new()
+static var _render_out := false
+static func render_times(vp: RID) -> Vector2:
+	_render_lock.lock()
+	var got := _render_ms
+	var ask := not _render_out
+	_render_out = true
+	_render_lock.unlock()
+	if ask:
+		RenderingServer.call_on_render_thread(_read_render.bind(vp))
+	return got
+
+
+static func _read_render(vp: RID) -> void:  # on the render thread: these getters answer at once there
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var t := Vector2(RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu(),
+		RenderingServer.viewport_get_measured_render_time_gpu(vp))
+	_render_lock.lock()
+	_render_ms = t
+	_render_out = false
+	_render_lock.unlock()
 
 
 ## The freeze watch (GOC_PERF_PROBE only): a thread that wakes four times a
@@ -297,6 +383,7 @@ static func _frame() -> void:
 ## engine had already destroyed at quit ("libc++abi: recursive_mutex lock failed").
 static var _watch_stop := false
 static func stop_watch() -> void:
+	flush_wait()
 	if _watch == null:
 		return
 	_watch_stop = true
@@ -323,6 +410,39 @@ static func _watching() -> void:
 			printerr("FREEZE-WATCH %.1f s with nothing finished: last done %s, next in the frame before %s; done this frame %s" % [quiet / 1000000.0, job, next, ",".join(now)])
 
 
+## GOC_FRAME_LOG=<file> (with GOC_PERF_PROBE): one line per frame, every frame: its wall time, the stage, the engine's
+## own split, draws and nodes, and every named cost of ours in it (Mac 2026-12-04: "what all happened for this frame to
+## take so much time"). Buffered, written each 120 frames.
+static var frame_log := OS.get_environment("GOC_FRAME_LOG")
+static var _frame_buf := PackedStringArray()
+static func _frame_line(took: float) -> void:
+	var rt := render_times((Engine.get_main_loop() as SceneTree).root.get_viewport_rid())
+	var named := 0
+	var parts := PackedStringArray()
+	var keys := _frame_cost.keys()
+	keys.sort_custom(func(a, b): return int(_frame_cost[a]) > int(_frame_cost[b]))
+	for k in keys:
+		named += int(_frame_cost[k])
+		parts.append("%s=%.2f" % [k, _frame_cost[k] / 1000.0])
+	_mutex.lock()
+	var jobs := ",".join(_order)
+	_mutex.unlock()
+	_frame_buf.append("%d\t%.3f\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%.2f\t%s\t%s" % [
+		_frames, Time.get_ticks_usec() / 1000000.0, took * 1000.0, String(Engine.get_meta("stage", "")),
+		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0, rt.x, rt.y,
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), (took * 1000000.0 - named) / 1000.0, " ".join(parts), jobs])
+	if _frame_buf.size() >= 120:
+		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)
+		if f:
+			if f.get_length() == 0:
+				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs")
+			f.seek_end()
+			f.store_string("\n".join(_frame_buf) + "\n")
+		_frame_buf.clear()
+
+
 func _log_perf(delta: float) -> void:
 	if probing:
 		# Timed on the wall clock between frames: the engine's delta is smoothed.
@@ -336,8 +456,11 @@ func _log_perf(delta: float) -> void:
 			var jobs := _prev_order.duplicate()
 			_mutex.unlock()
 			print("SLOW-FRAME %d ms at %.1f s (stage %s); spent: %s; the frame before's jobs %s" % [int(took * 1000.0), Time.get_ticks_msec() / 1000.0, Engine.get_meta("stage", ""), _dear(int(took * 1000000.0)), ",".join(jobs)])
+		if frame_log != "":
+			_frame_line(took)
 		_frame_cost.clear()
 		_frame()
+	_walk_one()
 	if delta > 0.5:
 		print_verbose("STALL %.2f s after: %s" % [delta, Engine.get_meta("stage", "")])
 	_perf_at -= delta
@@ -349,65 +472,88 @@ func _log_perf(delta: float) -> void:
 	add("perf.log", Time.get_ticks_usec() - t_log)  # the probe's own cost, named, so a SLOW-FRAME never blames the game for it
 
 
-## The ten-second line in user://perf.log (and, measuring, the PERF line and the minute's node walks).
+## The ten-second line in user://perf.log (and, measuring, the PERF line and the minute's node walks). The lines are
+## buffered and written on a worker (log_lines), and each node walk runs in a frame of its own (_walk_jobs, one per
+## frame from _log_perf): 2026-12-03, perf.log cost 384 ms in one frame with the file write and every walk together.
+var _walk_jobs: Array[Callable] = []
 func _write_perf() -> void:
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line("%s fps=%d frame=%.1fms process=%.1fms draws=%d objects=%d prims=%dk nodes=%d dist=%.0f towns_building=%s" % [
+	var out := PackedStringArray()
+	out.append("%s fps=%d frame=%.1fms process=%.1fms draws=%d objects=%d prims=%dk nodes=%d dist=%.0f towns_building=%s" % [
 		Time.get_time_string_from_system(), Engine.get_frames_per_second(),
 		1000.0 / maxf(Engine.get_frames_per_second(), 1.0), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
 		main.rig.distance if main.rig else 0.0, main.towns.building() if main.towns and main.towns.has_method("building") else "?"])
 	if probing and main.towns and main.towns.building():
-		f.store_line("    raising %s" % main.towns.building_at())
+		out.append("    raising %s" % main.towns.building_at())
+	var walk := false
 	if probing:
 		# The render's own clock (Godot measures it once asked): CPU submitting the frame, GPU drawing it.
-		var vp_rid := main.get_viewport().get_viewport_rid()
-		RenderingServer.viewport_set_measure_render_time(vp_rid, true)
-		var render_cpu := RenderingServer.viewport_get_measured_render_time_cpu(vp_rid) + RenderingServer.get_frame_setup_time_cpu()
-		var render_gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp_rid)
+		var rt := render_times(main.get_viewport().get_viewport_rid())
+		var render_cpu := rt.x
+		var render_gpu := rt.y
 		# The people walked once a minute with the other node walks (every ten seconds they were the probe's own hitch).
-		var walk := _walks % 6 == 0
-		var folk: Array = main.get_tree().get_nodes_in_group("people") if walk else []
-		var minds := folk.filter(func(n): return n.get_node_or_null("Mind") != null).size()
+		walk = _walks % 6 == 0
 		# The jobs' tally since the last line, on this line too (the run's log is what is read; perf.log has it below).
 		var tallied := PackedStringArray()
 		for k in tally:
 			tallied.append("%s:%.1fms/%d" % [k, tally[k][0] / 1000.0, tally[k][1]])
-		print("PERF video=%.0fMB buffers=%.0fMB static=%.0fMB frames=%d over_200ms=%d fps=%d process=%.1fms render_cpu=%.1fms gpu=%.1fms people=%d minds=%d view=%dx%d scale=%.2f jobs=%s holders=%s" % [Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
+		var head := "PERF video=%.0fMB buffers=%.0fMB static=%.0fMB frames=%d over_200ms=%d fps=%d process=%.1fms render_cpu=%.1fms gpu=%.1fms" % [Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0,
 			Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, _frames, _slow,
-			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, render_cpu, render_gpu, folk.size(), minds, main.get_viewport().get_visible_rect().size.x, main.get_viewport().get_visible_rect().size.y, main.get_viewport().scaling_3d_scale, ",".join(tallied), _holders(folk) if walk else "-"])
-	if probing:
-		f.store_line("    stages " + _stages_line())
+			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, render_cpu, render_gpu]
+		var view := " view=%dx%d scale=%.2f jobs=%s" % [main.get_viewport().get_visible_rect().size.x, main.get_viewport().get_visible_rect().size.y, main.get_viewport().scaling_3d_scale, ",".join(tallied)]
+		var people_line := func() -> String:
+			var folk: Array = main.get_tree().get_nodes_in_group("people") if walk else []
+			var minds := folk.filter(func(n): return n.get_node_or_null("Mind") != null).size()
+			print("%s people=%d minds=%d%s holders=%s" % [head, folk.size(), minds, view, _holders(folk) if walk else "-"])
+			return ""
+		if walk:
+			_walk_jobs.append(people_line)
+		else:
+			people_line.call()
+		out.append("    stages " + _stages_line())
 		_walks += 1
 		if _walks % 6 == 1:
-			f.store_line("    people by holder (all/visible) " + _holders(main.get_tree().get_nodes_in_group("people")))  # the node walks once a minute: every ten seconds they were the probe's own 250-350 ms hitch
-			f.store_line("    every frame " + _tickers())
-			f.store_line("    textures " + _textures())
-			var torn := _torn()
-			if torn != "":
-				f.store_line("    TORN " + torn)
+			_walk_jobs.append(func() -> String: return "    people by holder (all/visible) " + _holders(main.get_tree().get_nodes_in_group("people")))
+			_walk_jobs.append(func() -> String: return "    every frame " + _tickers())
+			_walk_jobs.append(func() -> String: return "    textures " + _textures())
+			_walk_jobs.append(func() -> String:
+				var torn := _torn()
+				return "    TORN " + torn if torn != "" else "")
 	if probing and not tally.is_empty():
 		var jobs := PackedStringArray()
 		for k in tally:
 			jobs.append("%s:%.1fms/%d" % [k, tally[k][0] / 1000.0, tally[k][1]])
-		f.store_line("    jobs (10 s) " + ", ".join(jobs))
+		out.append("    jobs (10 s) " + ", ".join(jobs))
 		if _walks % 6 == 1:
-			f.store_line("    engine " + _engine_counts())  # every node in the tree: once a minute with the other walks
+			_walk_jobs.append(func() -> String: return "    engine " + _engine_counts())  # every node in the tree: once a minute with the other walks
 		if _walks % 6 == 1 and main.terrain and main.terrain.forest and main.get_viewport().get_camera_3d():
-			f.store_line("    woods " + main.terrain.forest.census(main.get_viewport().get_camera_3d()))  # forest.gd: tiers in range and on screen
+			_walk_jobs.append(func() -> String:  # forest.gd: tiers in range and on screen
+				var cam := main.get_viewport().get_camera_3d()
+				return "    woods " + main.terrain.forest.census(cam) if cam and main.terrain and main.terrain.forest else "")
 	if probing and not ring_clips.is_empty():
 		var by := ring_clips.keys()
 		by.sort_custom(func(x, y): return int(ring_clips[x]) > int(ring_clips[y]))
 		var shown := PackedStringArray()
 		for k in by:
 			shown.append("%s:%d" % [k, ring_clips[k]])
-		f.store_line("    ring clips (10 s) " + ", ".join(shown))
+		out.append("    ring clips (10 s) " + ", ".join(shown))
 		ring_clips.clear()
 		tally.clear()
+	log_lines(out)
+
+
+## One of the minute's node walks, in this frame (they must read the tree, so they stay on the main thread, but never
+## two in one frame).
+func _walk_one() -> void:
+	if _walk_jobs.is_empty():
+		return
+	var job: Callable = _walk_jobs.pop_front()
+	var t0 := Time.get_ticks_usec()
+	var line: String = job.call()
+	add("perf.walk", Time.get_ticks_usec() - t0)
+	if line != "":
+		log_lines([line])
 
 
 ## The triangle budget's check (--budget=<millions>, Mac 2026-11-15: "13.5M to 10.3M is nothing", target 2-3M): once
@@ -478,13 +624,10 @@ func budget_check() -> void:
 		out.append("CHECK part %.2fM %s" % [by[k] / 1000000.0, k])
 	for w in c["wide"]:
 		out.append("CHECK wide FAIL " + str(w))
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
-	if f:
-		f.seek_end()
 	for l in out:
 		print(l)
-		if f:
-			f.store_line(l)
+	log_lines(out)
+	flush_wait()  # the check's run quits after it
 
 
 var _no_instancer := false  # test: Terrain3D's instancer switched off
@@ -583,15 +726,12 @@ func _cycle_step(delta: float) -> void:
 		_cycle_n += 1
 	if _cycle_t < 8.0:
 		return
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE)
-	if f:
-		f.seek_end()
-		var ms := _cycle_sum / maxf(_cycle_n, 1)
-		var fps := _cycle_fps / maxf(_cycle_n, 1)
-		if _cycle[_cycle_i][0] == "nothing":
-			_cycle_base = Vector2(ms, fps)
-		else:
-			f.store_line("CYCLE %s=%s saves=%.1fms (%.1f -> %.1f) fps %.1f -> %.1f draw=%.1fms prims=%dk" % ["hidden" if _cycle_vis else "off", _cycle[_cycle_i][0], _cycle_base.x - ms, _cycle_base.x, ms, _cycle_base.y, fps, draw_sum / 1000.0 / maxf(draw_n, 1), int(_cycle_prims / maxf(_cycle_n, 1) / 1000.0)])
+	var ms := _cycle_sum / maxf(_cycle_n, 1)
+	var fps := _cycle_fps / maxf(_cycle_n, 1)
+	if _cycle[_cycle_i][0] == "nothing":
+		_cycle_base = Vector2(ms, fps)
+	else:
+		log_lines(["CYCLE %s=%s saves=%.1fms (%.1f -> %.1f) fps %.1f -> %.1f draw=%.1fms prims=%dk" % ["hidden" if _cycle_vis else "off", _cycle[_cycle_i][0], _cycle_base.x - ms, _cycle_base.x, ms, _cycle_base.y, fps, draw_sum / 1000.0 / maxf(draw_n, 1), int(_cycle_prims / maxf(_cycle_n, 1) / 1000.0)]])
 	var was_e: Variant = _cycle[_cycle_i][1]
 	if was_e is Callable:
 		(was_e as Callable).call(true)
