@@ -55,6 +55,12 @@ var _records := {}
 const CHANGES := ["units", "cities"]  # the records record_changed reports, by id
 var _by_id := {}  # kind -> id -> the record as last sent (CHANGES)
 var _changed: Array = []  # this /world's [kind, id, now, was], fired once it is reduced
+## Every top-level key of /world (and "cities.place": the towns' ids, tiles, holders and seats) by its hash, as the
+## last SYNC had them, and which of them that SYNC changed (2026-12-03: main.gd re-ran every view on every 1 s poll,
+## 300-760 ms main-thread hitches in the ui.set_world stage; a view now runs only when what it reads changed).
+var _sigs := {}
+var dirty := {}  # key -> true: what the latest SYNC changed (read-only for the views)
+var gen := 0  # bumped by every SYNC: a worker's prep made against an older store is stale and redone here
 
 const SceneKinds := preload("res://scripts/scene_kinds.gd")  # reach, power and tone of each kind
 const Data := preload("res://scripts/data.gd")
@@ -64,7 +70,11 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 func _ready() -> void:
 	Engine.set_meta("awareness", self)
 	if bridge:
-		bridge.world_updated.connect(func(w: Dictionary): dispatch(SYNC, {"world": w}))
+		# The bridge's worker already diffed and signed this /world against our snapshot (bridge.gd prep, 2026-12-03):
+		# the main thread only applies it.
+		bridge.world_updated.connect(func(w: Dictionary):
+			var p: Variant = bridge.get("prep")
+			dispatch(SYNC, {"world": w, "prep": p if p is Dictionary else {}}))
 		bridge.realm_changed.connect(func(): dispatch(SYNC, {"world": {}}))
 
 
@@ -83,7 +93,7 @@ func dispatch(action: StringName, p: Dictionary) -> void:
 	match action:
 		SYNC:
 			var world: Dictionary = p.get("world", {})
-			_reduce_records(world)
+			_reduce_records(world, p.get("prep", {}))
 			if world.is_empty():
 				cleared.emit()
 				_tell_changes()
@@ -229,32 +239,63 @@ func town(id: int) -> Blackboard:
 
 ## Reducers: one per slice, each deciding only its own.
 
-## The records slice: the bridge's records the views draw, each one key of /world.
-func _reduce_records(world: Dictionary) -> void:
+## The records slice: the bridge's records the views draw, each one key of /world. `prep` is this world already diffed
+## and signed off the main thread (prepare, on the bridge's worker); one made against an older store is made again.
+func _reduce_records(world: Dictionary, prep: Dictionary = {}) -> void:
 	_records.clear()
 	for k in RECORDS:
 		if world.has(k):
 			_records[k] = world[k]
+	if prep.is_empty() or int(prep.get("gen", -1)) != gen:
+		prep = prepare(world, _by_id, _sigs)
+	gen += 1
+	_by_id = prep["by_id"]
+	_changed.append_array(prep["changed"])
+	_sigs = prep["sigs"]
+	dirty = prep["dirty"]
+
+
+## What the store needs to diff a /world off the main thread: [gen, the records by id, the signatures]. Each is
+## replaced whole on a SYNC, never changed in place, so a worker may read them while the main thread goes on.
+func snapshot() -> Array:
+	return [gen, _by_id.duplicate(), _sigs]
+
+
+## The work of taking a /world, done on a worker (bridge.gd, 2026-12-03): which records (CHANGES, by id) are new,
+## changed or gone since `by_id`, and which top-level keys changed since `sigs`. Pure: reads its arguments only.
+static func prepare(world: Dictionary, by_id: Dictionary, sigs: Dictionary) -> Dictionary:
+	var out_by := {}
+	var changed: Array = []
 	for k in CHANGES:
-		if world.is_empty() or world.get(k) is Array:
-			_diff(k, world.get(k, []))
-
-
-## Which of a record's entries (by id) are new, changed or gone since the last /world: queued for record_changed.
-func _diff(kind: String, list: Array) -> void:
-	var was: Dictionary = _by_id.get(kind, {})
-	var now := {}
-	for r in list:
-		if r is Dictionary and r.get("id") != null:
-			var id := int(r["id"])
-			now[id] = r
-			var before: Dictionary = was.get(id, {})
-			if before != r:
-				_changed.append([kind, id, r, before])
-	for id in was:
-		if not now.has(id):
-			_changed.append([kind, id, {}, was[id]])
-	_by_id[kind] = now
+		var was: Dictionary = by_id.get(k, {})
+		if not (world.is_empty() or world.get(k) is Array):
+			out_by[k] = was
+			continue
+		var now := {}
+		for r in world.get(k, []):
+			if r is Dictionary and r.get("id") != null:
+				var id := int(r["id"])
+				now[id] = r
+				var before: Dictionary = was.get(id, {})
+				if before != r:
+					changed.append([k, id, r, before])
+		for id in was:
+			if not now.has(id):
+				changed.append([k, id, {}, was[id]])
+		out_by[k] = now
+	var now_sigs := {}
+	for k in world:
+		now_sigs[k] = hash(world[k])
+	if world.get("cities") is Array:
+		now_sigs["cities.place"] = hash((world["cities"] as Array).map(func(c): return [c.get("id"), c.get("x"), c.get("y"), c.get("owner"), c.get("capital"), c.get("title"), c.get("size")] if c is Dictionary else c))
+	var d := {}
+	for k in now_sigs:
+		if sigs.get(k) != now_sigs[k]:
+			d[k] = true
+	for k in sigs:
+		if not now_sigs.has(k):
+			d[k] = true
+	return {"by_id": out_by, "changed": changed, "sigs": now_sigs, "dirty": d}
 
 
 func _tell_changes() -> void:
