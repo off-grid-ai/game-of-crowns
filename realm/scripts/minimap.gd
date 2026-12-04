@@ -259,8 +259,15 @@ func _process(delta: float) -> void:
 	PerfTools.add("minimap", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Drawn again only when what it draws moved (Mac 2026-12-03: the main thread only applies; the map was redrawn every
+## frame with the camera still): the view marker's camera, its size, the schemes, or a ring still pulsing.
+var _draw_sig: Array = []
 func _process_timed(delta: float) -> void:
-	queue_redraw()  # the view marker follows the camera
+	var aw: Object = Engine.get_meta("awareness") if Engine.has_meta("awareness") else null
+	var sig: Array = [rig.target, rig.distance, rig.yaw, size, aw.realm.get_var(&"intrigue", [], false) if aw else null] if rig else [size]
+	if not _pings.is_empty() or not _bursts.is_empty() or sig != _draw_sig:
+		_draw_sig = sig
+		queue_redraw()  # the view marker follows the camera
 	if _flood_t >= 0.0:
 		_flood_t += delta
 		var k := clampf(_flood_t / FLOOD_S, 0.0, 1.0)
