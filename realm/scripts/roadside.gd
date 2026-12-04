@@ -32,6 +32,16 @@ var _busy := false
 var _root: Node3D  # every site, rebuilt when the roads change
 var _sites: Array = []  # the plan's sites, each with its "node" once raised
 var _rivers: Array = []
+## The sites by where they stand (Mac 2026-12-04: work only on what changed, only within the view; the frame report had
+## _life filter every site and sort them by distance every half second): the life and the traffic ask the cells round
+## the camera, and the life looks again only once the camera moved past life.move or a site was raised.
+const CELL := 8.0  # world units a side of a cell
+var _cells := {}  # Vector2i -> [site]
+var _sites_gen := 0  # bumped as each site is raised
+var _life_eye := Vector2.INF  # where the camera stood at the life's last look
+var _life_gen := -1
+var life_looks := 0  # looks the life made (the probe counts them)
+var sites_seen := 0  # sites those looks asked about
 var _rng := RandomNumberGenerator.new()
 
 
@@ -165,15 +175,41 @@ func _lay() -> void:
 	_root.name = "Sites"
 	add_child(_root)
 	_sites = []
+	_cells = {}
 	var budget := float(_d.get("frame_ms", 4.0))
 	var t0 := Time.get_ticks_msec()
 	for s in sites:
 		_raise(s)
 		_sites.append(s)
+		_file(s)
 		if Time.get_ticks_msec() - t0 > budget:
 			await PerfTools.next_frame(&"roadside:163")
 			t0 = Time.get_ticks_msec()
 	_busy = false
+
+
+## A raised site into its cell.
+func _file(s: Dictionary) -> void:
+	var at: Vector2 = s["at"]
+	var c := Vector2i(floori(at.x / CELL), floori(at.y / CELL))
+	if not _cells.has(c):
+		_cells[c] = []
+	(_cells[c] as Array).append(s)
+	_sites_gen += 1
+
+
+## The sites within `r` of `eye`, from the cells round it only.
+func _near(eye: Vector2, r: float) -> Array:
+	var out: Array = []
+	var lo := Vector2i(floori((eye.x - r) / CELL), floori((eye.y - r) / CELL))
+	var hi := Vector2i(floori((eye.x + r) / CELL), floori((eye.y + r) / CELL))
+	for x in range(lo.x, hi.x + 1):
+		for y in range(lo.y, hi.y + 1):
+			for s in _cells.get(Vector2i(x, y), []):
+				sites_seen += 1
+				if eye.distance_to(s["at"]) < r:
+					out.append(s)
+	return out
 
 
 ## Where the sites of a kind stand (inn, hamlet, bridge, mill...; "" for every kind): world points on
@@ -491,18 +527,20 @@ func _life(delta: float) -> void:
 	var eye := Vector2(cam.global_position.x, cam.global_position.z)
 	var reach := float(L.get("reach", 16.0))
 	var keep := float(L.get("keep", 22.0))
-	for s in _alive.duplicate():
-		if not is_instance_valid(s.get("node")) or eye.distance_to(s["at"]) > keep:
-			_unpeople(s)
-	var near: Array = []
-	for s in _sites:
-		if s.has("node") and not s.has("life") and not _kind(s).get("life", []).is_empty() and eye.distance_to(s["at"]) < reach:
-			near.append(s)
-	near.sort_custom(func(a, b): return eye.distance_to(a["at"]) < eye.distance_to(b["at"]))
-	for s in near:
-		if _alive.size() >= int(L.get("most_sites", 6)):
-			break
-		_people(s)
+	# Who is peopled changes only with the camera or the sites: still, and none raised since, the last look stands.
+	if eye.distance_to(_life_eye) > float(L.get("move", 2.0)) or _sites_gen != _life_gen:
+		_life_eye = eye
+		_life_gen = _sites_gen
+		life_looks += 1
+		for s in _alive.duplicate():
+			if not is_instance_valid(s.get("node")) or eye.distance_to(s["at"]) > keep:
+				_unpeople(s)
+		var near: Array = _near(eye, reach).filter(func(s): return s.has("node") and not s.has("life") and not _kind(s).get("life", []).is_empty())
+		near.sort_custom(func(a, b): return eye.distance_to(a["at"]) < eye.distance_to(b["at"]))
+		for s in near:
+			if _alive.size() >= int(L.get("most_sites", 6)):
+				break
+			_people(s)
 	# Each one moves on to another thing to do now and then, never the same twice running.
 	for s in _alive:
 		for m in s["life"]:
@@ -710,7 +748,7 @@ func _traffic(delta: float) -> void:
 	if aw == null or traffic == null or cam == null or main.scenes == null:
 		return
 	var eye := Vector2(cam.global_position.x, cam.global_position.z)
-	var stops: Array = _sites.filter(func(s): return s.has("node") and bool(_kind(s).get("stop", false)) and eye.distance_to(s["at"]) < float(T.get("reach", 20.0)))
+	var stops: Array = _near(eye, float(T.get("reach", 20.0))).filter(func(s): return s.has("node") and bool(_kind(s).get("stop", false)))
 	if stops.is_empty():
 		return
 	var s: Dictionary = stops[_rng.randi() % stops.size()]
