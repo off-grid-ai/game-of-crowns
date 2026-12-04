@@ -456,14 +456,23 @@ func _queue(p: AnimationMixer, dt: float) -> void:
 	if not p.has_method("track"):
 		_advance(p, dt)
 		return
+	var tt := Time.get_ticks_usec() if PerfTools.probing else 0
 	p.track(dt)
+	if PerfTools.probing:
+		PerfTools.add("anim_lod.track", Time.get_ticks_usec() - tt)
 	var step := dt * float(p.get("speed"))
 	var id := p.get_instance_id()
 	var had: Variant = _lanes.get(id)  # untyped: a freed lane in a typed variable is a script error, not a null
+	var tl := Time.get_ticks_usec() if PerfTools.probing else 0
 	var lane: Lane = had if had != null and is_instance_valid(had) else _lane(p)
+	if PerfTools.probing:
+		PerfTools.add("anim_lod.lane", Time.get_ticks_usec() - tl)
 	if _cold.has(id):
 		_cold.erase(id)
+		var tc := Time.get_ticks_usec() if PerfTools.probing else 0
 		p.advance(step + lane.dt)  # builds its caches here, where it may look its skeleton up
+		if PerfTools.probing:
+			PerfTools.add("anim_lod.cold", Time.get_ticks_usec() - tc)
 		lane.dt = 0.0
 		return
 	lane.dt += step
