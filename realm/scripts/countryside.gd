@@ -223,6 +223,8 @@ func _farm_mesh(model: String, kept: String, light: bool, dress := Callable(), w
 func _make_farm(model: String, kept: String, light: bool, dress := Callable(), what := "farm_mesh") -> Mesh:
 	if model == "" or not ResourceLoader.exists(model):
 		return null
+	if WorldStore.missing(what, model.get_file()):  # the bake's copy is missing: nothing made in play
+		return null
 	preload("res://scripts/jobs.gd").request(model)
 	var scene: Variant = await _take(model)  # held through the gather, so its load() finds it read
 	if scene == null:
@@ -252,7 +254,6 @@ func _make_farm(model: String, kept: String, light: bool, dress := Callable(), w
 	MeshCpu.keep(mesh, plain)  # measured from the plain arrays (nav_ground), never read back
 	Kept.keep(mesh, kept, plain)
 	mesh_made += 1
-	WorldStore.built(what)  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	return mesh
 
 
@@ -346,10 +347,11 @@ func _raise(key: String, farms: Array, sig: String) -> void:
 	var path := Kept.path("farms", (sig + terrain.land_key()).md5_text(), "scn")
 	var node: Node3D = await _read(path) if Kept.has(path) else null
 	if node == null:
+		if WorldStore.missing("countryside", key):  # the bake's patch is missing: nothing laid out in play
+			return
 		node = await _lay(key, farms)
 		if node == null:
 			return
-		WorldStore.built("countryside", "", node)  # laid out live (the load inventory, perf_tools.gd)
 		var scene := Chunks.pack_kept(node)
 		if scene:
 			Kept.keep(scene, path)  # the next start reads it back (written on a worker; at once while baking)
@@ -715,8 +717,7 @@ static func crop_mesh(kind: String) -> Mesh:
 		return _crop_meshes[kind]
 	var kept := Kept.path("crops", kind)  # made once and kept in a file of its own: a kept town's crops point at it
 	var mesh: Mesh = load(kept) as Mesh if Kept.has(kept) else null
-	if mesh == null and ResourceLoader.exists(CROP_MODELS[kind]):
-		preload("res://scripts/world_store.gd").built("crops", kind)  # made in play: the bake's copy is missing (world_store.gd)
+	if mesh == null and ResourceLoader.exists(CROP_MODELS[kind]) and not preload("res://scripts/world_store.gd").missing("crops", kind):  # made only by the bake
 		var baked: ArrayMesh = preload("res://scripts/house_builder.gd").new().bake_path(CROP_MODELS[kind])
 		var box := baked.get_aabb()
 		var k: float = CROP_SIZE[kind] / (box.size.y if kind in STANDING else maxf(box.size.x, box.size.z))
@@ -1098,8 +1099,8 @@ func _grass(cities: Array) -> void:
 			if place[3] == null and not is_instance_valid(place[2]):
 				_grass_sig = ""
 				continue
-			if not Kept.baking:
-				WorldStore.made("grass", not _grass_seen.has(key), String(key))  # first: the bake's tufts are missing; later: the place changed
+			if WorldStore.made("grass", not _grass_seen.has(key), String(key)):  # first: the bake's tufts are missing, none grown; later: the place changed
+				continue
 			var grown := _grow(place[4], place[0], place[1], _bare_ground(place[0], place[1], place[2], place[3]))
 			if String(place[5]) != "":
 				Kept.keep_bytes_off(Kept.path("grass", String(place[5]), "bin"), func() -> PackedByteArray: return var_to_bytes(grown))

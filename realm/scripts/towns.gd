@@ -446,7 +446,11 @@ func _raise(best: int, job: Dictionary) -> void:
 	if node == null:
 		var restoring := _opening_ids.has(int(job["c"].get("id", -1))) and not job.has("was")  # a town of the opening with no file: the bake missed it
 		var why := "town %s" % job["c"].get("name", job["c"].get("id", ""))
-		WorldStore.made("town", restoring, why)
+		if WorldStore.made("town", restoring, why):  # the bake's town is missing: none laid out in play
+			terrain.hold_grading = false
+			_raising = false
+			_raising_id = -1
+			return
 		node = await _build_town(job["c"], job["house"])
 		preload("res://scripts/walls.gd").lay(self, node, job["house"])  # its wall, part of its layout: kept in its file
 		WorldStore.made("towns", restoring, why, node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live

@@ -323,7 +323,8 @@ static func kept_model(builder: Object, path: String) -> ArrayMesh:
 			preload("res://scripts/mesh_cpu.gd").keep(mesh, im)
 			mesh.set_meta("path", path)
 			return mesh
-	preload("res://scripts/world_store.gd").built("forest.models", path)  # merged in play: the bake's copy is missing (world_store.gd)
+	if preload("res://scripts/world_store.gd").missing("forest.models", path):  # the bake's copy is missing: nothing merged in play
+		return null
 	var made: ArrayMesh = builder.bake_path(path)
 	var plain: Variant = preload("res://scripts/house_builder.gd")._baked.get("path:" + path)  # its plain arrays (_once)
 	if made and plain is ImporterMesh:

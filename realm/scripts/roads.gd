@@ -242,7 +242,9 @@ func _paint_next() -> void:
 	var route: PackedVector3Array = job[2]
 	var i: int = job[3]
 	if i < route.size() - 1:
-		WorldStore.made("roads", not _stood_once, key)  # before the roads stood: the bake's painting is missing; after: a road the reign laid
+		if WorldStore.made("roads", not _stood_once, key):  # before the roads stood: the bake's painting is missing, none painted; after: a road the reign laid
+			_paint_jobs.pop_front()
+			return
 		painted_live += 1
 		_segment(route[i], route[i + 1], own, float(job[4]), String(job[5]), key)
 		job[3] = i + 1
@@ -502,8 +504,8 @@ func _ask(from: Vector3, to: Vector3, then: Callable, kept: String) -> void:
 			return
 	if not fresh and _stood_once:
 		preload("res://scripts/world_store.gd").edited("roads.routes")  # a road the reign laid (world_store.gd)
-	elif not fresh:
-		preload("res://scripts/world_store.gd").built("roads.routes", kept.get_file())  # routed in play: the bake's route is missing (world_store.gd)
+	elif not fresh and preload("res://scripts/world_store.gd").missing("roads.routes", kept.get_file()):  # the bake's route is missing: none routed in play
+		return
 	_asks.append([from, to, then, kept])
 
 
@@ -993,8 +995,9 @@ func _cut_lanes() -> void:
 					box = box.expand(p) if boxed else Rect2(p, Vector2.ZERO)
 					boxed = true
 				continue
+		if preload("res://scripts/world_store.gd").missing("roads.lanes", key):  # the bake's lane is missing: none worked out in play
+			continue
 		fresh[c] = [path, {}]
-		preload("res://scripts/world_store.gd").built("roads.lanes", key)  # worked out in play: the bake's lane is missing (world_store.gd)
 		var r := Rect2(Vector2(c) * WAYS_CELL, Vector2.ONE * WAYS_CELL)
 		box = box.merge(r) if boxed else r
 		boxed = true

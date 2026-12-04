@@ -45,7 +45,7 @@ static var _writing := {}  # path -> the worker task writing it
 ## thread on): the main thread deadlocked on itself in _reap (2026-12-04).
 static var _held := {}
 ## World pieces are written by the bake only (docs/perf/WORLD_LOAD_DESIGN.md, world_store.gd): play restores them and
-## never makes and keeps its own copy in user://, so a missing or stale bake is named (WorldStore.built) instead of being
+## never makes and keeps its own copy in user://, so a missing or stale bake is named (WorldStore.missing) instead of being
 ## papered over on the player's machine. `reign`: a file play may write, the reign's own edits (realm_chunks.gd _save)
 ## or a probe's copy (town_life.gd keep_copy).
 static func _may_write(path: String, reign: bool) -> bool:

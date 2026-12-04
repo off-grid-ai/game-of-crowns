@@ -10,8 +10,10 @@ extends RefCounted
 ##            later, still restores
 ##   edit     play: a change the realm made (awareness.gd record_changed, a road laid, a held line), built on a worker
 ##
-## The piece itself knows which it is doing, so it says so: built() when it had to build what it should have restored
-## (always a defect: the load probe fails on it, tools/load_builds_probe.gd), edited() when the realm changed it.
+## The piece itself knows which it is doing, so it says so: missing() when the bake lacks what it should restore,
+## edited() when the realm changed it. Play never builds what the bake should hold (Mac 2026-12-04: no fallbacks, no
+## second path): missing() names the gap loudly (the load probe fails on it, tools/load_builds_probe.gd) and the piece
+## stands nothing. The bake is the one builder; a gap is fixed by baking again (tools/bake.sh), never in play.
 ## There is no clock deciding when the opening ends: far towns stream in long after the loading card.
 
 const Kept := preload("res://scripts/kept.gd")
@@ -55,13 +57,23 @@ static func built(piece: String, why := "", root: Node = null) -> void:
 		push_error("WORLD: %s built in play (%s): it should be restored from the bake" % [piece, why])
 
 
-## A piece made in play: `restoring` (its first appearance: the bake should have had it) counts as built(), later
-## (the realm changed it) as edited(). The one call for a piece that can be either.
-static func made(piece: String, restoring: bool, why := "", root: Node = null) -> void:
+## The gate before building a world piece the bake should hold. In the bake: false, and the caller builds it (the bake
+## is the one builder). In play: the gap named (built), true, and the caller stands nothing. Any thread.
+static func missing(piece: String, why := "", root: Node = null) -> bool:
+	if Kept.baking:
+		PerfTools.built(piece, root)
+		return false
+	built(piece, why, root)
+	return true
+
+
+## A piece about to be made: `restoring` (its first appearance: the bake should have had it) is missing() (true in play:
+## stand nothing), later (the realm changed it) edited() and made. The one call for a piece that can be either.
+static func made(piece: String, restoring: bool, why := "", root: Node = null) -> bool:
 	if restoring:
-		built(piece, why, root)
-	else:
-		edited(piece)
+		return missing(piece, why, root)
+	edited(piece)
+	return false
 
 
 ## A piece rebuilt for the reign's passing state, never the world itself, so the bake has none of it: a host at rest

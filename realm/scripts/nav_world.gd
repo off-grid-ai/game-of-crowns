@@ -325,7 +325,8 @@ static func _unpack(gen: int, path: String) -> void:
 				PerfTools.read("nav")  # the load inventory
 				_done.append([kind, c, String(e[0]), layers, 0, gen, true, e[2] if e.size() > 2 else {}])
 				_lock.unlock()
-	# A chunk the pack lacks (a map added since the bake): baked, and named at the opening (_dispatch: WorldStore.built).
+	# A chunk the pack lacks (a map added since the bake): named at the opening and left unbaked (_dispatch:
+	# WorldStore.missing): play never bakes what the pack should hold.
 	_lock.lock()
 	for kind in _chunks:
 		for c in _all:
@@ -938,11 +939,11 @@ static func _dispatch() -> void:
 		gone[i] = true
 		var faces := _faces(c)
 		PerfTools.add("nav_world.faces", Time.get_ticks_usec() - f1)  # the land's heights copied (LandFaces): its triangles are made on the worker
+		if _from_pack and String(ch["sig"]) == "" and WorldStore.missing("nav", "%s %s not in the pack" % [kind, c]):
+			continue  # the pack lacks it, a stale bake: nothing baked in play
 		if not Kept.baking:
 			_edited += 1
-			if _from_pack and String(ch["sig"]) == "":
-				WorldStore.built("nav", "%s %s not in the pack" % [kind, c])  # the pack lacks it: a stale bake
-			elif _from_pack and _held_cells.has(c):
+			if _from_pack and _held_cells.has(c):
 				WorldStore.played_on("nav")  # a host at rest carved out (_hold): play, not the world
 			elif _from_pack:
 				WorldStore.edited("nav")  # the realm changed it

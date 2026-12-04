@@ -411,11 +411,9 @@ static func _by_section(plan: Dictionary) -> Dictionary:
 func _build(id: int, root: Node3D, plan: Dictionary) -> void:
 	var holder := root.get_node_or_null("TownWall")
 	if holder == null:
-		# A town file from before walls were kept with their towns: a stale bake (tools/bake.sh), laid here and named.
-		preload("res://scripts/world_store.gd").built("walls", String(root.name), root)
-		var house: Dictionary = main.awareness.houses_by_id().get(int(root.get_meta("owner", -1)), {}) if main.awareness else {}
-		lay(main.towns, root, house)
-		holder = root.get_node("TownWall")
+		# A town file from before walls were kept with their towns: a stale bake (tools/bake.sh), named; no wall laid in play.
+		preload("res://scripts/world_store.gd").missing("walls", String(root.name), root)
+		return
 	var by := _by_section(plan)
 	var kits := {}
 	for s in by:

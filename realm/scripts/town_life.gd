@@ -299,7 +299,8 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	if opening:  # the town's first staging: its Life should have been restored from the bake
 		var built: Array = (c.get("buildings", []) as Array).duplicate() if c.get("buildings") is Array else []
 		built.sort()
-		WorldStore.built("life", "%s: town file '%s', world key %s (owner %s, buildings %s)" % [String(root.get_meta("title", root.name)), town_file, world_key, c.get("owner", -1), built])
+		if WorldStore.missing("life", "%s: town file '%s', world key %s (owner %s, buildings %s)" % [String(root.get_meta("title", root.name)), town_file, world_key, c.get("owner", -1), built]):
+			return  # the bake's Life is missing: none cast in play
 	else:
 		WorldStore.edited("life")  # staged again because the town changed
 	_fields(root, hungry)

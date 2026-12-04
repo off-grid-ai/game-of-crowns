@@ -905,9 +905,10 @@ static func _reading(rec: Dictionary, root: Node3D, budgeted: bool, near: Rect2 
 				continue
 			if miss and c != root and c.owner == null:
 				WorldStore.played_on("outlines")  # set on the restored town in play (its particles relit, a banner): not its file's
+			elif miss and WorldStore.missing("outlines", "not in its town file: %s" % key):
+				got[key] = []  # the bake's outlines are missing: none worked out in play
 			elif miss:
 				_built += 1
-				WorldStore.built("outlines", "not in its town file: %s" % key)
 				got[key] = NavGround.piece(c, root, terrain, c != root)
 				r["missed"] = bool(r["missed"]) or not (got[key] as Array).is_empty()  # a piece with nothing in the way (a fire's sparks) never has it kept again
 			# what the root itself carries (a place's bulk-drawn dressing), then each piece under it
@@ -1071,8 +1072,9 @@ static func _snap_piece(rec: Dictionary, root: Node3D, n: Node, what: String, de
 		WorldStore.played_on("outlines")  # set on a restored town or Life by the reign (_restate, banners, sounds): its own
 	else:
 		var why := "no key" if baked.is_empty() else ("moved" if not (baked[0] as Transform3D).is_equal_approx(local) else "children %d -> %d" % [int(baked[1]), n.get_child_count()])
-		WorldStore.built("outlines", "%s: %s" % [why, key])
-		_built += 1  # outlines_built: a piece the bake should have had, never the reign's own
+		WorldStore.missing("outlines", "%s: %s" % [why, key])  # never Kept.baking here: true
+		item["kept"] = []  # the bake's outlines are missing: none worked out in play
+		return item
 	if count:
 		_reads += 1
 		item["counted"] = true

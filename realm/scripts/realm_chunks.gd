@@ -156,7 +156,7 @@ func _ready() -> void:
 	var idx: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if Kept.has(path) else null
 	if not idx is Dictionary:
 		push_error("REALM %s: not kept for this land (%s)" % [layer, path.get_file()])
-		preload("res://scripts/world_store.gd").built("realm." + String(layer), "not kept for this land")  # nothing stands: the bake is missing (world_store.gd)
+		preload("res://scripts/world_store.gd").missing("realm." + String(layer), "not kept for this land")  # nothing stands: the bake is missing (world_store.gd)
 		set_process(false)
 		return
 	_cells.assign(idx.get("cells", []))

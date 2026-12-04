@@ -41,8 +41,8 @@ static func dress(root: Node3D, ground: Callable, seed: int, pace := Callable(),
 		var got := load(file)
 		if got != null and got.has_meta("placed"):
 			return await _lay(root, got.get_meta("placed"), got.get_meta("counts", {}), got.get_meta("fronts", []), pace)
-	if kept != "":
-		preload("res://scripts/world_store.gd").built("dressing", kept)  # laid out in play: the bake's layout is missing (world_store.gd)
+	if kept != "" and preload("res://scripts/world_store.gd").missing("dressing", kept):  # the bake's layout is missing: nothing laid out in play
+		return {}
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var rank := float((Data.value("dressing", "rank", {}) as Dictionary).get(String(root.get_meta("rank", "village")), 0.5))
@@ -324,8 +324,7 @@ static func mesh_of(model: String) -> Array:
 	var out: Array = []
 	var kept := _kept(model)  # made once and kept in a file of its own: a kept town's dressing points at it
 	var m: ArrayMesh = load(kept) as ArrayMesh if Kept.has(kept) else null
-	if m == null and ResourceLoader.exists(path):
-		preload("res://scripts/world_store.gd").built("dressing.models", model)  # merged in play: the bake's copy is missing (world_store.gd)
+	if m == null and ResourceLoader.exists(path) and not preload("res://scripts/world_store.gd").missing("dressing.models", model):  # merged only by the bake
 		if _builder == null:
 			_builder = preload("res://scripts/house_builder.gd").new()
 		m = _builder.bake_path(path)

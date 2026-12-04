@@ -198,10 +198,10 @@ func _lay() -> void:
 	if restoring and Kept.has(plan_path):
 		var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(plan_path))
 		sites = got if got is Array else []
-	if sites.is_empty():
-		if restoring:
-			WorldStore.built("roadside.plan", "no plan kept for this land" if not Kept.has(plan_path) else "its plan would not read")
-		elif not Kept.baking and not fresh:
+	if sites.is_empty() and restoring:
+		WorldStore.missing("roadside.plan", "no plan kept for this land" if not Kept.has(plan_path) else "its plan would not read")  # none planned in play
+	elif sites.is_empty():
+		if not Kept.baking and not fresh:
 			WorldStore.edited("roadside.plan")
 		sites = await Plan.plan(input, _d)
 	_planned = sites.duplicate(true)
@@ -307,7 +307,8 @@ func _raise(s: Dictionary) -> void:
 		return
 	if not Kept.baking and not fresh:
 		if _restoring:
-			WorldStore.built("roadside", "%s at %s" % [s["kind"], s["at"]])  # the bake's record of it is missing
+			WorldStore.missing("roadside", "%s at %s" % [s["kind"], s["at"]])  # the bake's record of it is missing: not raised in play
+			return
 		else:
 			WorldStore.edited("roadside")
 	sites_raised += 1

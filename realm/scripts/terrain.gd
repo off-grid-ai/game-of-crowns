@@ -452,8 +452,7 @@ func _load_land(info) -> void:
 	# read, decompressed and turned to one byte a pixel once by tools/bake.gd and kept (kept.gd), so a load reads one
 	# small file instead of the texture and its conversion. Made and kept here when not baked.
 	var kept := _rivers_path(info)
-	if not (Kept.has(kept) and _read_rivers(kept)) and ResourceLoader.exists(RIVER_MASK):
-		WorldStore.built("rivers.mask")  # the load inventory (perf_tools.gd)
+	if not (Kept.has(kept) and _read_rivers(kept)) and ResourceLoader.exists(RIVER_MASK) and not WorldStore.missing("rivers.mask"):  # made only by the bake
 		river_mask = (load(RIVER_MASK) as Texture2D).get_image()
 		_pack_rivers()
 		river_mask = Image.create_from_data(_rw, _rh, false, Image.FORMAT_R8, _river)  # as a read-back gives it
@@ -1080,13 +1079,12 @@ func _plant() -> void:
 		forest.name = "Forest"
 		add_child(forest)
 	var key := land_key()
-	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))):
+	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))) and not WorldStore.missing("vegetation", key):  # laid out only by the bake
 		var t0 := Time.get_ticks_msec()
-		WorldStore.built("vegetation")  # laid out live, not read from the bake (the load inventory, perf_tools.gd)
 		var made: Dictionary = vegetation.make()
 		Chunks.keep("wild", key, made["cells"])
 		if forest:
-			WorldStore.built("forest")
+			PerfTools.built("forest")
 			var woods: Dictionary = forest.make(made["pines"])
 			Chunks.keep("woods", key, woods["near"])
 			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)
@@ -1263,7 +1261,8 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 		if kept:
 			_tiled[key] = kept
 			return kept
-	preload("res://scripts/world_store.gd").built("tiled", key)  # tiled in play: the bake's copy is missing (world_store.gd)
+	if preload("res://scripts/world_store.gd").missing("tiled", key):  # the bake's copy is missing: nothing tiled in play
+		return null
 	var N := clampi(TILED_MOST / maxi(nx, ny), 32, 256)
 	var fscale := 256.0 / N  # the edges' noise is sized for 256 pixels a copy: the same on the ground at any N
 	var src := _source_image(path)
