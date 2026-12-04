@@ -301,11 +301,24 @@ func _process(_delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("look", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## The main thread only applies (Mac 2026-12-03; look was 543 ms over 13821 frames in Kingsmere): the fill light and
+## the lens's blur, haze and depth fog are all read from the camera's turn and distance, the sun and the graphics
+## setting, so each is set again only when those changed; a still camera writes nothing to the renderer.
+var _fill_sig: Array = []
+var _air_sig: Array = []
 func _process_timed(_delta: float) -> void:
 	if _fill:
-		_aim_fill()
+		var sky3d: Node = main.sky3d
+		var fs: Array = [main.rig.yaw if main.rig else 0.0, sky3d.sun.light_energy if sky3d else 0.0, sky3d.sun_energy if sky3d else 0.0]
+		if fs != _fill_sig:
+			_fill_sig = fs
+			_aim_fill()
 	if _attrs == null or main.rig == null:
 		return
+	var sig: Array = [main.rig.distance, main.get("graphics_smooth"), main.get("sky3d")]
+	if sig == _air_sig:
+		return
+	_air_sig = sig
 	# Tilt-shift at town zoom: the town in focus, the near ground and the far
 	# land softly out of it. It fades out as the camera pulls back to the realm.
 	var d: float = main.rig.distance
