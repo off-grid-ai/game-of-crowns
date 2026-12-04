@@ -143,7 +143,7 @@ static func _walk(n: Node, root: Node3D, life: Node3D, to_town: Transform3D, ter
 ## [aabb, its surfaces' arrays] to `meshes` (by mesh instance id): plain data a worker reads (outline_from), never a
 ## node or a Mesh. A mesh whose foot is known to be empty or under a shin is left out here (no height asked for it).
 static func snap(n: Node, root: Node3D, life: Node3D, terrain: Node3D, K: Dictionary, entries: Array, meshes: Dictionary, deep := true) -> void:
-	for g in K.get("skip_groups", ["people", "animals", "horses"]):
+	for g in K.get("skip_groups", ["people", "animals", "horses", "crops"]):
 		if n.is_in_group(String(g)):
 			return
 	if n is Skeleton3D:
