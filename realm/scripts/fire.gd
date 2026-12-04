@@ -226,6 +226,7 @@ static func hearth_light(root: Node3D, pos: Vector3) -> void:
 	light.light_specular = 0.0
 	light.shadow_enabled = false
 	light.position = pos + Vector3(0, float(k.get("height", 0.3)), 0)
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 	root.add_child(light)
 
 
@@ -807,6 +808,7 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 	light.light_energy = float(d.get("light_energy", 1.4))
 	light.omni_range = float(d.get("light_range", 1.1))
 	light.light_cull_mask = 0xFFFFF & ~SMOKE_LAYER
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 	light.position = Vector3(c.x, box.position.y + box.size.y * 0.5, c.z) + Vector3(face.x, 0, face.z).normalized() * lateral * 1.6
 	fire.add_child(light)
 	var st: Dictionary = d.get("stages", {})

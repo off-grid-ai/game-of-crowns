@@ -1264,6 +1264,7 @@ func _torch(g: Node3D, life: Node3D, T: Dictionary) -> void:
 	light.omni_range = float(T.get("range", 0.6))
 	light.position = Vector3(0, float(T.get("up", 0.5)), 0)
 	held.add_child(light)
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 	held.visible = false
 	tick.lights.append(held)
 

@@ -901,6 +901,7 @@ func _bonfire(life: Node3D, center: Vector3) -> void:
 	light.omni_range = float(B.get("range", 1.4))
 	light.position = fire_at + Vector3(0, 0.2, 0)
 	life.add_child(light)
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 
 
 const RING_SCALE := 1.4  # the fire pit's stones, a little larger than the model's own
@@ -1480,6 +1481,7 @@ func _door_lamps(root: Node3D, life: Node3D, center: Vector3, tick: Works.Tick, 
 		light.position = Vector3(at.x, _y(center, at) + float(L.get("lift", 0.2)), at.z) + face * 0.04
 		light.visible = false
 		life.add_child(light)
+		preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 		tick.lights.append(light)
 		lit += 1
 
@@ -1582,6 +1584,7 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	glow.position = Vector3(inside.x, _y(center, hearth) + float(g.get("height", 0.12)), inside.z)
 	glow.shadow_enabled = false
 	life.add_child(glow)
+	preload("res://scripts/fade.gd").light(glow)  # dims out past fade.light_from, then culled (fade.gd)
 	tick.glow = glow
 	# The hearth's fire, seen through the open front (01-town: a bright orange forge): the game's own flames (fire.gd,
 	# as a house burns and the feast's bonfire), small, in the hearth (works.json forge.fire).
@@ -1896,6 +1899,7 @@ func _inn(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Work
 		light.position = Vector3(w.x, _y(center, w) + w.y, w.z)
 		light.visible = false
 		life.add_child(light)
+		preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 		tick.lights.append(light)
 
 

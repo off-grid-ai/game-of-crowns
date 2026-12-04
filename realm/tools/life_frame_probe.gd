@@ -8,7 +8,7 @@ extends "res://tools/director_probe.gd"
 ##     reads the bake's.
 ##     It is the town's market day (a passing state), so its scenes are put right (_restate), as every new
 ##     chronicle's story facts differ from the bake's world.
-## The kept file must hold every body cast (2026-12-04: make() stamped a body make_body had stamped, so a save stripped
+## Every light in its Life fades with distance (fade.gd light). The kept file must hold every body cast (2026-12-04: make() stamped a body make_body had stamped, so a save stripped
 ## its record and 62 of 82 came back as empty stubs).
 ## Every frame of each staging is timed (process_frame to process_frame) with town_life's own steps (perf_tools.gd
 ## life.*) summed per frame. Rules, on the kept pass (a new chronicle's path): in no frame do town_life's steps hold over
@@ -158,6 +158,13 @@ func _run() -> void:
 		var names := _worst_names.keys()
 		names.sort_custom(func(a: String, b: String) -> bool: return int(_worst_names[a]) > int(_worst_names[b]))
 		print("LIFE FRAME %s longest frame spent: %s" % [pass_name, ", ".join(names.slice(0, 8).map(func(n: String) -> String: return "%s %.1f ms" % [n, _worst_names[n] / 1000.0]))])
+		# Its lights dim out with distance and are culled past it (fade.gd light): a town's lamps and forge glow never
+		# cost a far view (docs/perf/culling_audit.md).
+		var lights: Array = l.find_children("*", "Light3D", true, false) if l else []
+		var unfaded: Array = lights.filter(func(x: Node) -> bool: return not (x as Light3D).distance_fade_enabled)
+		print("LIFE FRAME %s: %d lights, %d without a distance fade" % [pass_name, lights.size(), unfaded.size()])
+		if not unfaded.is_empty():
+			fails.append("%s: %d of its %d lights never fade (first: %s)" % [pass_name, unfaded.size(), lights.size(), unfaded[0].get_path()])
 		if l == null:
 			fails.append("%s: no Life" % pass_name)
 		elif pass_name == "kept" and from == "":
