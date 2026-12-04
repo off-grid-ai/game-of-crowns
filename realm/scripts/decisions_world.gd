@@ -249,6 +249,7 @@ func _process_timed(delta: float) -> void:
 # --- raising and lowering a mark -------------------------------------------------------------------
 
 func _raise(key: String, w: Array) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("decisions_world", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var id := int(w[0])
 	var town: Dictionary = main.towns.towns.get(id, {})
 	var node = town.get("node")

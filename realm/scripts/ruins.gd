@@ -143,6 +143,10 @@ func show_marks(marks: Array, turn: int) -> void:
 func _place(kind: String, tx: int, ty: int, burning: bool, felled := false) -> Node3D:
 	var at: Vector3 = terrain.world_pos(tx, ty)
 	var node := Node3D.new()
+	if felled:  # the load inventory (perf_tools.gd): the bake stood it, its land kept felled
+		preload("res://scripts/perf_tools.gd").read("ruins", node)
+	else:
+		preload("res://scripts/perf_tools.gd").built("ruins", node)
 	node.name = "%s_%d_%d" % [kind, tx, ty]
 	node.set_meta("tile", Vector2i(tx, ty))
 	node.set_meta("stood", "%s:%d:%d:%s" % [kind, tx, ty, burning])  # its key in the bake's list (_stood)

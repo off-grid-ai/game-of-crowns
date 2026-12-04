@@ -15,6 +15,7 @@ static var _chimneys := {}  # a chimney thread's look (its knobs) -> the GPU eff
 ## shares the effect's process material and mesh. Made straight on the GPU (2026-12-03: it was set up as a CPU effect
 ## and converted, and showed in profiles).
 static func chimney(k: Dictionary, material: Material) -> GPUParticles3D:
+	preload("res://scripts/perf_tools.gd").live("particles")  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var key := var_to_str(k)
 	if not _chimneys.has(key):
 		var q := QuadMesh.new()

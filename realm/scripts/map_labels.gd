@@ -113,6 +113,7 @@ func _on_record(kind: String, id: int, now: Dictionary, was: Dictionary) -> void
 
 ## The houses (their names, colours, sigils) are main's, kept from the players: looked at when the players changed.
 func _on_synced() -> void:
+	preload("res://scripts/perf_tools.gd").live("map_labels", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var dt: Variant = _hooked.get("dirty")
 	if dt is Dictionary and not (dt as Dictionary).has("players"):
 		return

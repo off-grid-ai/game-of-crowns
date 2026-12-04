@@ -242,7 +242,7 @@ static func _pump() -> void:
 		return
 	_batch = _waiting  # one given up (_drop) was taken off it
 	_waiting = []
-	_batch_task = WorkerThreadPool.add_task(_answer_all.bind(_batch), false, "routes")
+	_batch_task = preload("res://scripts/perf_tools.gd").task("mover", _answer_all.bind(_batch), false, "routes")
 
 
 ## On the worker: each ask of the batch answered in turn.

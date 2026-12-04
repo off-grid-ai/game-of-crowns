@@ -119,6 +119,7 @@ func _init(owner: Node, count: int, side: Dictionary = {}) -> void:
 
 
 func _ready() -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("army", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	_rng.seed = 3017 + int(battle.get("side", 0)) * 101
 	var shape := String(battle.get("shape", "auto"))
 	for a in (OS.get_cmdline_user_args() if battle.is_empty() else PackedStringArray()):

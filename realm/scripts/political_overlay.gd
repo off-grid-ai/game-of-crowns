@@ -121,6 +121,7 @@ func _war_mode(colour: Dictionary, king_wars: Array) -> void:
 
 
 func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Array = [], cities: Array = [], king_wars: Array = []) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("political_overlay")  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	if _t._land_mat == null or owners.size() != _t.height or _t.land3d == null or _t.land3d.land == null:
 		return  # (the 3D land is still being raised: the next reading paints it)
 	var wars := {}

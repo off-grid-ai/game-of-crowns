@@ -155,15 +155,95 @@ static func mark(step: String) -> void:
 ## kind print "BUILT <what>"; any thread (a mutex), and nothing while the bake itself makes everything (Kept.baking).
 static var builds := {}  # what -> times built at load since start
 static var _builds_lock := Mutex.new()
-static func built(what: String) -> void:
+static func built(what: String, root: Node = null) -> void:
 	if preload("res://scripts/kept.gd").baking:
 		return
 	_builds_lock.lock()
 	var n := int(builds.get(what, 0)) + 1
 	builds[what] = n
 	_builds_lock.unlock()
+	_stood(what, BUILT, root)
 	if n <= 3:
 		print("BUILT %s" % what)
+
+
+## The load's inventory (Mac 2026-12-04: "one list of every component that draws at load, each marked read-from-bake or
+## built live", and where its work runs). Every system that sets anything visible down at load says how it came:
+##   read(what)  - from res://baked (kept.gd, town_store.gd, people_store.gd, realm_chunks.gd): nothing worked out;
+##   built(what) - worked out live (world content the bake should have made: tools/load_builds_probe.gd FAILS on it);
+##   live(what)  - made live by its nature, never baked: a shader's water, the sky, the weather, smoke and flames,
+##                 moving traffic, the interface's map (the probe lists it, no fail);
+##   per_reign(what) - what this reign holds (its hosts, companies, decisions, borders): varies by design, no fail.
+## `root`: the node it stood under (any thread may report; a node is only kept as a weak reference), so the probe can
+## count its nodes and, in a drawn run, hide it for a frame to measure its draws, primitives and GPU time. Its
+## main-thread time is the tally of its own laps and timed calls (next_frame / timed, named "<file>:<line>" or
+## "<file>.<step>"); its workers' time comes from task() and Jobs, by the same first word.
+enum { READ, BUILT, LIVE, PER_REIGN }
+const HOW := ["read", "built", "live", "per reign"]
+static var inventory := {}  # what -> {how, n, roots: {instance id: WeakRef}}
+static func read(what: String, root: Node = null) -> void:
+	_stood(what, READ, root)
+static func live(what: String, root: Node = null) -> void:
+	_stood(what, LIVE, root)
+static func per_reign(what: String, root: Node = null) -> void:
+	_stood(what, PER_REIGN, root)
+static func _stood(what: String, how: int, root: Node) -> void:
+	if preload("res://scripts/kept.gd").baking:
+		return
+	_builds_lock.lock()
+	var e: Dictionary = inventory.get_or_add(what, {"how": how, "n": 0, "roots": {}})
+	e["n"] = int(e["n"]) + 1
+	if how == BUILT or (how == LIVE and int(e["how"]) == READ):
+		e["how"] = how  # one piece built live marks the whole component built
+	if root and (e["roots"] as Dictionary).size() < 4096:
+		(e["roots"] as Dictionary)[root.get_instance_id()] = weakref(root)
+	_builds_lock.unlock()
+
+
+## Worker time by component (µs, calls): task() and Jobs add to it from any thread.
+static var worker_tally := {}  # component -> [usec, calls]
+static func worker(what: String, usec: int) -> void:
+	_builds_lock.lock()
+	var t: Array = worker_tally.get(what, [0, 0])
+	worker_tally[what] = [int(t[0]) + usec, int(t[1]) + 1]
+	_builds_lock.unlock()
+
+
+## WorkerThreadPool.add_task, its time tallied to `what` (the component: its file's name).
+static func task(what: String, f: Callable, high := false, desc := "") -> int:
+	return WorkerThreadPool.add_task(func() -> void:
+		var t0 := Time.get_ticks_usec()
+		f.call()
+		worker(what, Time.get_ticks_usec() - t0), high, desc if desc != "" else what)
+
+
+## WorkerThreadPool.add_group_task, its time tallied to `what`.
+static func group_task(what: String, f: Callable, count: int, tasks := -1, high := false, desc := "") -> int:
+	return WorkerThreadPool.add_group_task(func(i: int) -> void:
+		var t0 := Time.get_ticks_usec()
+		f.call(i)
+		worker(what, Time.get_ticks_usec() - t0), count, tasks, high, desc if desc != "" else what)
+
+
+## The component a lap, timed call or job tag belongs to: its first word ("terrain:49", "towns.sync", "nav read c"),
+## through COMPONENT where a tag's word is not its file's name.
+const COMPONENT := {"ground": "land_bake", "nav": "nav_world", "chunk": "realm_chunks", "town": "town_store", "pack": "town_store",
+	"life": "people_store", "painted": "roads", "routes": "mover", "keep": "kept", "bake": "house_builder", "scenes": "town_scenes",
+	"borders": "political_overlay", "scars": "political_overlay", "kings_road": "roads", "minimap": "minimap", "ui": "ui"}
+static func component_of(name: String) -> String:
+	var n := name.trim_prefix("resume.")
+	var cut := n.length()
+	for sep in [":", ".", " ", "@"]:
+		var i := n.find(sep)
+		if i > 0:
+			cut = mini(cut, i)
+	var w := n.substr(0, cut)
+	return String(COMPONENT.get(w, w))
+
+
+## Nodes under `n`, itself counted.
+static func nodes_under(n: Node) -> int:
+	return 1 + n.find_children("*", "", true, false).size() if is_instance_valid(n) else 0
 
 
 ## A tripwire (always on, once per `what`): a value that must never happen was offered and refused. One TRIP line in

@@ -168,7 +168,7 @@ func _look(eye: Vector2, season: String, t: float) -> void:
 	_crops_copy()
 	_look_args = [eye, season, t, reach, keep]
 	_near_out = []
-	_task = WorkerThreadPool.add_task(_near_fields.bind(_crop_at, eye, reach, _near_out), false, "field_work near fields")
+	_task = preload("res://scripts/perf_tools.gd").task("field_work", _near_fields.bind(_crop_at, eye, reach, _near_out), false, "field_work near fields")
 
 
 static func _flat(v: Vector3) -> Vector2:

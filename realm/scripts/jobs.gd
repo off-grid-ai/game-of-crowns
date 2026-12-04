@@ -209,7 +209,7 @@ func cancel(tag: String) -> void:
 ## work_each(item) for every item across all cores (WorkerThreadPool.add_group_task); then_all(results) once on the
 ## main thread, the results in the items' order.
 func group(items: Array, work_each: Callable, then_all: Callable, tag := "") -> void:
-	var state := {"items": items, "work": work_each, "out": []}
+	var state := {"items": items, "work": work_each, "out": [], "tag": tag if tag != "" else "jobs"}
 	(state["out"] as Array).resize(items.size())
 	var id := WorkerThreadPool.add_group_task(_work_item.bind(state), items.size(), -1, false, tag)
 	_groups.append([id, state, then_all, tag, int(_gen.get(tag, 0))])
@@ -338,7 +338,9 @@ func _reap() -> void:
 
 
 func _work(work: Callable, then: Callable, tag: String, gen: int) -> void:
+	var t0 := Time.get_ticks_usec()
 	var result: Variant = work.call()
+	_PT.worker(_PT.component_of(tag if tag != "" else "jobs"), Time.get_ticks_usec() - t0)  # the load inventory's worker column
 	_mutex.lock()
 	_done.append([then, result, tag, gen])
 	_finished += 1
@@ -346,10 +348,15 @@ func _work(work: Callable, then: Callable, tag: String, gen: int) -> void:
 
 
 func _work_item(index: int, state: Dictionary) -> void:
+	var t0 := Time.get_ticks_usec()
 	var r: Variant = (state["work"] as Callable).call(state["items"][index])
+	_PT.worker(_PT.component_of(String(state.get("tag", "jobs"))), Time.get_ticks_usec() - t0)
 	_mutex.lock()
 	state["out"][index] = r
 	_mutex.unlock()
+
+
+const _PT := preload("res://scripts/perf_tools.gd")
 
 
 static func _zeros(n: int) -> PackedByteArray:

@@ -121,6 +121,7 @@ func _ready() -> void:
 
 
 func refresh(houses: Dictionary) -> void:
+	preload("res://scripts/perf_tools.gd").live("minimap", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var st: Node = Awareness.store()
 	# The houses' standing (war, truce, sworn) as the ground last drew it: the same seams here.
 	if _wash and terrain and terrain.get("politics") and terrain.politics.standing_tex != null:

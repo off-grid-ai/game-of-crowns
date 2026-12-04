@@ -159,6 +159,7 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 		_root = Node3D.new()
 		_root.name = "Bulk"
 		(Engine.get_main_loop() as SceneTree).root.add_child(_root)
+		preload("res://scripts/perf_tools.gd").live("bulk", _root)  # the load inventory: what its callers set down, each its own line
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = lighter(mesh)

@@ -116,7 +116,7 @@ static func save(root: Node3D, path: String, layout_only := false) -> void:
 		ok = scene.pack(root)
 	else:
 		var out := [FAILED]
-		var task := WorkerThreadPool.add_task(func() -> void: out[0] = scene.pack(root), false, "pack " + path.get_file())
+		var task := preload("res://scripts/perf_tools.gd").task("town_store", func() -> void: out[0] = scene.pack(root), false, "pack " + path.get_file())
 		var tree := Engine.get_main_loop() as SceneTree
 		while not WorkerThreadPool.is_task_completed(task):
 			await tree.process_frame
@@ -197,7 +197,7 @@ static func take(path: String) -> Variant:
 			DirAccess.remove_absolute(path)  # unreadable: raised again
 		return false
 	var made: Array = []
-	_making[path] = [WorkerThreadPool.add_task(_make.bind(scene, path, made), false, "town " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_making[path] = [preload("res://scripts/perf_tools.gd").task("town_store", _make.bind(scene, path, made), false, "town " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 

@@ -232,6 +232,7 @@ func go(from: Vector3, to: Vector3, kind: String, on_done := Callable()) -> bool
 ## A party on the road (roadside.json traffic.parties): its people in file along the road's own
 ## curve (Godot's PathFollow3D, as every traveller rides it), each playing the party's gait.
 func party(from: Vector3, to: Vector3, kind: String, on_done := Callable()) -> bool:
+	preload("res://scripts/perf_tools.gd").live("traffic", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var P: Dictionary = Data.value("roadside", "traffic.parties.%s" % kind, {})
 	var way: PackedVector3Array = scenes.route(from, to)
 	if way.size() <= 2 or P.is_empty():

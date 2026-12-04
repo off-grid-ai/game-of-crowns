@@ -156,6 +156,7 @@ func _lay(pts: Array[Vector3], widths: Array[float]) -> void:
 			own.name = "RiverMeshInstance"
 			own.mesh = made
 			river.add_child(own)
+			preload("res://scripts/perf_tools.gd").read("rivers", river)  # the load inventory
 	add_child(river)
 	# A lowland river, not a torrent: peaty green-brown, a slow even current, a
 	# soft ripple and no white water (Waterways' defaults are a mountain stream).
@@ -179,6 +180,7 @@ func _lay(pts: Array[Vector3], widths: Array[float]) -> void:
 		arrays = (mi.mesh as ArrayMesh).surface_get_arrays(0)
 		var plain := ImporterMesh.new()
 		plain.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		preload("res://scripts/perf_tools.gd").built("rivers", river)  # Waterways made it live (the load inventory)
 		Kept.keep(plain, kept)
 	var level: PackedVector3Array = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]

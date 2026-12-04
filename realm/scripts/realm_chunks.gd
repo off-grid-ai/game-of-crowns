@@ -223,7 +223,7 @@ func _process(_delta: float) -> void:
 				ch["edits_done"] = edits.size()
 				ch["regrade"] = []
 				ch["out"] = []
-				ch["task"] = WorkerThreadPool.add_task(_make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
+				ch["task"] = preload("res://scripts/perf_tools.gd").task("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
 				ch["scene"] = scene  # held past the task's wait, let go after it (kept.gd _held: a scene freed inside the wait deadlocks)
 				ch["state"] = MAKING
 			MAKING:
@@ -384,6 +384,9 @@ func _join(c: Vector2i, ch: Dictionary) -> void:
 	var root: Node3D = out[0]
 	root.name = "%s_%d_%d" % [layer, c.x, c.y]
 	add_child(root)
+	PerfTools.read("vegetation" if layer == "wild" else "forest", root)  # the load inventory (perf_tools.gd)
+	if root.get_node_or_null("Land"):
+		PerfTools.read("occluders.land", root.get_node("Land"))
 	for b in _batches(root):
 		if b.has_meta("lod_bias"):
 			b.lod_bias = float(b.get_meta("lod_bias"))  # the owner's, over batch.gd's own (set as it joined)

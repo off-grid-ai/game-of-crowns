@@ -83,6 +83,7 @@ func _ready() -> void:
 ## A town stood (raised, or built anew on a sack): its burnt houses are laid on it at the next look it's seen; the
 ## shells that went with its old root are let go.
 func town_stood(root: Node3D) -> void:
+	preload("res://scripts/perf_tools.gd").live("fire", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var id := int(root.get_meta("city", -1))
 	if id < 0:
 		return

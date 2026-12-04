@@ -348,12 +348,14 @@ func _raise(key: String, farms: Array, sig: String) -> void:
 		node = await _lay(key, farms)
 		if node == null:
 			return
+		PerfTools.built("countryside", node)  # laid out live (the load inventory, perf_tools.gd)
 		var scene := Chunks.pack_kept(node)
 		if scene:
 			Kept.keep(scene, path)  # the next start reads it back (written on a worker; at once while baking)
 	else:
 		await _turn()
 		add_child(node)
+		PerfTools.read("countryside", node)  # the load inventory (perf_tools.gd)
 	node.set_meta("sig", sig)
 	await _settle_patch(key, node)
 
@@ -372,7 +374,7 @@ func _read(path: String) -> Node3D:
 	for v in _fruit.size():
 		lib["fruit:%d" % v] = _fruit[v]
 	var out := []
-	var task := WorkerThreadPool.add_task(func() -> void: out.append(Chunks.unpack(scene, func(k: String) -> Mesh: return lib.get(k))), false, "farms " + path.get_file())
+	var task := preload("res://scripts/perf_tools.gd").task("countryside", func() -> void: out.append(Chunks.unpack(scene, func(k: String) -> Mesh: return lib.get(k))), false, "farms " + path.get_file())
 	while not WorkerThreadPool.is_task_completed(task):
 		await PerfTools.next_frame(&"countryside:read")
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -1099,6 +1101,8 @@ func _grass(cities: Array) -> void:
 			tufts = grown if Kept.baking else _unfield(grown, _town_fields(place[2]))
 		grass_places[key] = place + [reads.has(key) and reads[key][1] != null]
 		_grass_nodes[key] = [] if Kept.baking else _batches(tufts)  # the bake only keeps them
+		if reads.has(key) and reads[key][1] != null:
+			PerfTools.read("grass", _grass_root)  # the load inventory (perf_tools.gd)
 		if not ViewTier.spend_ok(&"countryside"):  # the one frame budget (ViewTier), never a clock of its own
 			await PerfTools.next_frame(&"countryside:805")
 			if not Kept.baking and (_grass_root == null or not is_instance_valid(_grass_root)):

@@ -185,7 +185,7 @@ func _look_under_cursor() -> bool:
 		return false
 	var xf := cam.global_transform
 	_found = [-1]
-	_task = WorkerThreadPool.add_task(_figure_under.bind(feet, xf, xf.affine_inverse(), cam.get_camera_projection(), cam.near,
+	_task = preload("res://scripts/perf_tools.gd").task("folk_tip", _figure_under.bind(feet, xf, xf.affine_inverse(), cam.get_camera_projection(), cam.near,
 		get_viewport().get_visible_rect().size, preload("res://scripts/pointer.gd").at(get_viewport()), _found), false, "folk_tip under cursor")
 	return true
 

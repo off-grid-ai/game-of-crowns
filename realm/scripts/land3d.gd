@@ -154,7 +154,7 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		var at := control_path(terrain)
 		var key := String(terrain.land_key())
 		var out := [null]
-		var task := WorkerThreadPool.add_task(func(): out[0] = preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain)))
+		var task := preload("res://scripts/perf_tools.gd").task("land3d", func(): out[0] = preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain)))
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"land3d:140")
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -181,6 +181,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		floor.blit_rect(control, Rect2i(Vector2i.ZERO, control.get_size()), Vector2i.ZERO)
 		control = floor
 	land.data.import_images([heights, control, null], Vector3.ZERO, 0.0, 1.0)
+	if terrain.land:
+		PerfTools.read("land3d", land)  # the land's heights from its eroded heightmap file (the load inventory, perf_tools.gd)
+	else:
+		PerfTools.built("land3d", land)
 
 
 ## The ground's layer set, built ahead by tools/pack_ground.gd (Terrain3D's own texture assets, saved): each layer's two
@@ -228,6 +232,7 @@ func _control_kept(at: String, terrain: Node3D) -> Image:
 		if d is Array and (d as Array).size() == 3:
 			var img := Image.create_from_data(int(d[0]), int(d[1]), false, Image.FORMAT_RF, d[2])
 			if img and img.get_width() == terrain.land.get_width() and img.get_height() == terrain.land.get_height():
+				PerfTools.read("land3d.control")  # the load inventory (perf_tools.gd)
 				return img
 	PerfTools.built("land3d.control")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var made := _control_from_land(terrain)

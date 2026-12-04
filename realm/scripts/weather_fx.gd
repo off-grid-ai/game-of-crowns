@@ -83,6 +83,7 @@ func _rain_tint(alpha: float) -> Color:
 
 ## The weather as the mirror holds it now; settle: seconds to change over.
 func show_weather(kind: String, settle: float) -> void:
+	preload("res://scripts/perf_tools.gd").live("weather_fx", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	if not LOOKS.has(kind) or kind == _now:
 		return
 	_now = kind

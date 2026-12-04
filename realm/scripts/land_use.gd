@@ -60,6 +60,7 @@ static func plan(terrain_name: String, till: String, town: Dictionary) -> String
 
 ## The tiles from the store: what each worked tile should be; changed tiles are taken up and queued to draw again.
 func sync() -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("land_use", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var st: Node = Awareness.store()
 	var terrain: Node3D = main.terrain if main else null
 	if st == null or terrain == null or terrain.width == 0:

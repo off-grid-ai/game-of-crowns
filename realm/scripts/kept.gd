@@ -66,7 +66,7 @@ static func keep(res: Resource, path: String, plain: Resource = null) -> void:
 	if baking:
 		_write_whole(file, path)
 		return
-	_writing[path] = WorkerThreadPool.add_task(_write_whole.bind(file, path), false, "keep " + path.get_file())
+	_writing[path] = preload("res://scripts/perf_tools.gd").task("kept", _write_whole.bind(file, path), false, "keep " + path.get_file())
 	_held[path] = file
 
 
@@ -96,7 +96,7 @@ static func keep_bytes_off(path: String, make: Callable) -> void:
 	if baking:
 		keep_bytes(path, make.call())
 		return
-	_writing[path] = WorkerThreadPool.add_task(func() -> void: keep_bytes(path, make.call()), false, "keep " + path.get_file())
+	_writing[path] = preload("res://scripts/perf_tools.gd").task("kept", func() -> void: keep_bytes(path, make.call()), false, "keep " + path.get_file())
 	_held[path] = make
 
 

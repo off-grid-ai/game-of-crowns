@@ -295,7 +295,7 @@ static func _take(path: String) -> Variant:
 		var n := scene.instantiate() as Node3D
 		if n != null:
 			made.append(n)
-	_making[path] = [WorkerThreadPool.add_task(make, false, "life " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_making[path] = [preload("res://scripts/perf_tools.gd").task("people_store", make, false, "life " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 
@@ -303,6 +303,7 @@ static func _take(path: String) -> Variant:
 ## frame's pot), the particles lit, then every link turned back and the root's staging metas set. Its minds and what
 ## runs are given after it joins the tree (live).
 static func remake(life: Node3D, root: Node3D, tl: Object, pace: Callable) -> void:
+	preload("res://scripts/perf_tools.gd").read("life", life)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var stubs: Array = []
 	for n in _under(life, []):
 		if n.has_meta("made"):

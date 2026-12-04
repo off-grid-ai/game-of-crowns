@@ -74,6 +74,7 @@ func _towns_up() -> bool:
 ## Plays each scene the bridge reports once, by its kind's own class (scene_kinds.gd "play"; scene_kinds/), and
 ## tells who listens what it staged and what to follow. A kind with no class (a raid, a fire, a vigil) is news only.
 func sync(houses: Dictionary) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("scenes", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var store: Node = Awareness.store()
 	if not _towns_up():
 		get_tree().create_timer(1.0).timeout.connect(sync.bind(houses))

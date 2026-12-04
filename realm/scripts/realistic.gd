@@ -596,7 +596,7 @@ static func _begin(name: String, whole := false) -> bool:
 			if FileAccess.file_exists(_kept(name, "low")):
 				Loader.request(_kept(name, "low"))
 		else:
-			task = WorkerThreadPool.add_task(func():
+			task = preload("res://scripts/perf_tools.gd").task("realistic", func():
 				out[0] = _lods(by_mat, cut, budget)
 				out.append(_low(out[0], hlod)), false, "merge " + name)
 	_pending[name] = {"task": task, "out": out, "root": root, "parts": parts, "k": k, "box": box, "frame": built_frame}

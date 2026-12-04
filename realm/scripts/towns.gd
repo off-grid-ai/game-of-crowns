@@ -432,13 +432,20 @@ func _raise(best: int, job: Dictionary) -> void:
 			got = TownStore.take(from)
 		if got is Node3D:
 			node = got
+			PerfTools.read("towns", node)  # the load inventory (perf_tools.gd)
+			if node.get_node_or_null("Occluders"):
+				PerfTools.read("occluders.town", node.get_node("Occluders"))
 			await _readied(node, job["c"], job["house"])
 			if _behind(node, job["c"]):
 				_queue[best] = {"c": job["c"], "house": job["house"], "sig": job["sig"]}  # caught up at once: no 'was', so what it adds stands
 	if node == null:
 		PerfTools.built("town")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		node = await _build_town(job["c"], job["house"])
+		PerfTools.built("towns", node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live
+		PerfTools.built("town_layout", node)
 		await _occlude(node)
+		if node.get_node_or_null("Occluders"):
+			PerfTools.built("occluders.town", node.get_node("Occluders"))
 		await _pace()  # the town packed for its file its own step (build@last: what is left after this pace)
 		if TownStore.keeps(_reign()):
 			await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)

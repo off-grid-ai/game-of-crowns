@@ -171,6 +171,7 @@ func _take_fresh() -> void:
 
 ## Set one town's chimneys from who is home now, its mood, the hour and the boarded doors.
 func set_town(id: int) -> void:
+	preload("res://scripts/perf_tools.gd").live("hearths", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var t: Dictionary = main.towns.towns.get(id, {})
 	var root := t.get("node") as Node3D
 	if not is_instance_valid(root) or not main.villagers.crowds.has(id):

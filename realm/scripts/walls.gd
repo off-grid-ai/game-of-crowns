@@ -33,6 +33,7 @@ func _init(m: Node) -> void:
 
 
 func _ready() -> void:
+	preload("res://scripts/perf_tools.gd").live("walls", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	Engine.set_meta("stone_walls", self)
 	add_child(preload("res://scripts/beacons.gd").new(self))  # a fire on the walls when a foe's host nears (beacons.gd)
 	var t := Timer.new()

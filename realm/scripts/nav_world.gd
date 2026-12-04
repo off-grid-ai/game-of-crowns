@@ -185,7 +185,7 @@ static func start(land: Node3D, ways: Node) -> void:
 	for c in _all:
 		_dirty[c] = true  # each judged once (a packed chunk against what stands, once the realm stands)
 	if not Kept.baking:
-		WorkerThreadPool.add_task(_sweep_chunk_files, false, "nav sweep")
+		preload("res://scripts/perf_tools.gd").task("nav_world", _sweep_chunk_files, false, "nav sweep")
 	var pack := reign_pack_path()
 	if pack == "" or not FileAccess.file_exists(pack):
 		pack = pack_path()
@@ -199,7 +199,7 @@ static func start(land: Node3D, ways: Node) -> void:
 				_out += 1
 		_packed = true
 		_packed_at = Time.get_ticks_msec() / 1000.0
-		WorkerThreadPool.add_task(_unpack.bind(_gen, pack), false, "nav pack")
+		preload("res://scripts/perf_tools.gd").task("nav_world", _unpack.bind(_gen, pack), false, "nav pack")
 		return
 	for kind in [WATER] + LAND_KINDS:
 		for c in _all:
@@ -301,6 +301,7 @@ static func _unpack(gen: int, path: String) -> void:
 				got[[kind, c]] = true
 				_lock.lock()
 				read_back += layers.size()
+				PerfTools.read("nav")  # the load inventory
 				_done.append([kind, c, String(e[0]), layers, 0, gen, true, e[2] if e.size() > 2 else {}])
 				_lock.unlock()
 	# A chunk the pack lacks (a map added since the bake): baked as before.
@@ -826,7 +827,7 @@ static func _feed_drift() -> void:
 			_drifted = 0  # no reign (a probe): nothing to write
 			if path != "":
 				var snap := _snapshot()
-				_reign_writing = WorkerThreadPool.add_task(func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
+				_reign_writing = preload("res://scripts/perf_tools.gd").task("nav_world", func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
 		return
 	var most := int(Data.num("ground", "nav.drift_at_once", 2))
 	if _out >= most:
@@ -907,7 +908,7 @@ static func _dispatch() -> void:
 			fords = (terrain.get("_fords") as Dictionary).values().duplicate(true)
 			fords_read = true
 			PerfTools.add("nav_world.fords", Time.get_ticks_usec() - d0)
-		WorkerThreadPool.add_task(_bake.bind(_gen, kind, c, faces, inputs, fords), false, "nav %s %s" % [kind, c])
+		preload("res://scripts/perf_tools.gd").task("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords), false, "nav %s %s" % [kind, c])
 	if gone.is_empty():
 		return
 	var left: Array = []
@@ -1164,7 +1165,7 @@ static func _base_of(c: Vector2i, wait: bool) -> Array:
 		_base[c] = kept
 		return kept
 	_reads[c] = true
-	WorkerThreadPool.add_task(_read_task.bind(_gen, c, snap), false, "nav read %s" % c)
+	preload("res://scripts/perf_tools.gd").task("nav_world", _read_task.bind(_gen, c, snap), false, "nav read %s" % c)
 	return []
 
 

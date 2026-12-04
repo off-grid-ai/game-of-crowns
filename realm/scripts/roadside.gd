@@ -413,7 +413,7 @@ func _read_site(s: Dictionary, path: String) -> bool:
 	if scene == null:
 		return false
 	var out := []
-	var task := WorkerThreadPool.add_task(func() -> void: out.append(Chunks.unpack(scene, func(_k: String) -> Mesh: return null)), false, "roadside " + path.get_file())
+	var task := preload("res://scripts/perf_tools.gd").task("roadside", func() -> void: out.append(Chunks.unpack(scene, func(_k: String) -> Mesh: return null)), false, "roadside " + path.get_file())
 	while not WorkerThreadPool.is_task_completed(task):
 		await PerfTools.next_frame(&"roadside:read")
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -437,6 +437,7 @@ func _read_site(s: Dictionary, path: String) -> bool:
 		sites_read += 1
 		return true
 	_root.add_child(node)
+	PerfTools.read("roadside", node)  # the load inventory (perf_tools.gd)
 	s["node"] = node
 	for at in did.get("smoke", []):
 		_smoke(node, at, false)

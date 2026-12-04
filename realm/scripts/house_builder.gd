@@ -421,7 +421,7 @@ func bake_ahead(path: String) -> void:
 	for s in mesh.get_surface_count():
 		surfs.append([mesh.get_surface_arrays(s).duplicate(), mesh.get_surface_material(s)])
 	var out := [null]
-	_ahead[path] = [WorkerThreadPool.add_task(func(): out[0] = _lods_of(surfs), false, "bake " + path.get_file()), out, surfs]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_ahead[path] = [preload("res://scripts/perf_tools.gd").task("house_builder", func(): out[0] = _lods_of(surfs), false, "bake " + path.get_file()), out, surfs]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 
 
 ## The surfaces indexed (the detail levels work on indexed triangles: shared corners once) and given Godot's generated

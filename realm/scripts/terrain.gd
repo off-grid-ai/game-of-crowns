@@ -452,6 +452,7 @@ func _load_land(info) -> void:
 	# small file instead of the texture and its conversion. Made and kept here when not baked.
 	var kept := _rivers_path(info)
 	if not (Kept.has(kept) and _read_rivers(kept)) and ResourceLoader.exists(RIVER_MASK):
+		PerfTools.built("rivers.mask")  # the load inventory (perf_tools.gd)
 		river_mask = (load(RIVER_MASK) as Texture2D).get_image()
 		_pack_rivers()
 		river_mask = Image.create_from_data(_rw, _rh, false, Image.FORMAT_R8, _river)  # as a read-back gives it
@@ -941,6 +942,7 @@ func _build_sea() -> void:
 	ocean.far_edge = 2000
 	ocean.material = mat
 	ocean.position = Vector3(width * TILE / 2, SEA_LEVEL, height * TILE / 2)
+	PerfTools.live("sea", ocean)  # a shader's water, never baked (the load inventory, perf_tools.gd)
 	add_child(ocean)
 	# Water casts no shadow: the rings were drawn again into every shadow band.
 	_no_shadows.call_deferred(ocean)
@@ -958,6 +960,7 @@ func _build_sea() -> void:
 ## past its edge nothing, so the sky's own colour showed through the water as a pale panel with a straight edge.
 ## One large dark plane just under the deepest floor gives the open sea the same deep water everywhere.
 func _build_sea_floor() -> void:
+	PerfTools.live("sea.floor", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var f: Variant = preload("res://scripts/data.gd").value("look", "sea.floor", {})
 	if not (f is Dictionary) or not bool((f as Dictionary).get("on", true)):
 		return
@@ -1079,9 +1082,11 @@ func _plant() -> void:
 	var key := land_key()
 	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))):
 		var t0 := Time.get_ticks_msec()
+		PerfTools.built("vegetation")  # laid out live, not read from the bake (the load inventory, perf_tools.gd)
 		var made: Dictionary = vegetation.make()
 		Chunks.keep("wild", key, made["cells"])
 		if forest:
+			PerfTools.built("forest")
 			var woods: Dictionary = forest.make(made["pines"])
 			Chunks.keep("woods", key, woods["near"])
 			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)

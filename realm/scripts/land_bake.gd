@@ -83,7 +83,7 @@ func begin(terrain: Node3D, lw: int, lh: int, lb: int, lc: float) -> bool:
 	b._lb = lb
 	b._lc = lc
 	Kept.code()  # the kept files' version made here, so a worker only asks whether one exists
-	_task = WorkerThreadPool.add_task(_key, false, "ground land key")
+	_task = preload("res://scripts/perf_tools.gd").task("land_bake", _key, false, "ground land key")
 	return true
 
 
@@ -97,12 +97,12 @@ func poll() -> bool:
 		_task = -1
 		if read_back:
 			_stage = 3
+			preload("res://scripts/perf_tools.gd").read("ground.land_mask")  # the load inventory
 			return true
 		_stage = 1
 		preload("res://scripts/perf_tools.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
-		preload("res://scripts/perf_tools.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		_rows.resize(ceili(float(_lh) / _lb))
-		_group = WorkerThreadPool.add_group_task(_row, _rows.size(), -1, false, "ground land")
+		_group = preload("res://scripts/perf_tools.gd").group_task("land_bake", _row, _rows.size(), -1, false, "ground land")
 		return false
 	if _stage == 1:
 		if not WorkerThreadPool.is_group_task_completed(_group):
@@ -114,7 +114,7 @@ func poll() -> bool:
 			blocks.append_array(r[1])
 		_rows.clear()
 		_stage = 2
-		_write = WorkerThreadPool.add_task(_keep.bind(cells, blocks), false, "ground land keep")
+		_write = preload("res://scripts/perf_tools.gd").task("land_bake", _keep.bind(cells, blocks), false, "ground land keep")
 		return true
 	return true
 

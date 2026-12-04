@@ -139,6 +139,7 @@ func _free(id: int) -> void:
 
 
 func sync(houses: Dictionary) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("units", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var store: Node = Awareness.store()
 	if store == null:
 		return

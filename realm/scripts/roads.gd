@@ -346,7 +346,7 @@ func _read_painted(job: Array) -> void:
 		while _taking:  # one painting made on a worker at a time (_taking)
 			await PerfTools.next_frame(&"roads:read")
 		_taking = true
-		var task := WorkerThreadPool.add_task(_take_apart.bind(scene, made), false, "painted " + path.get_file())
+		var task := preload("res://scripts/perf_tools.gd").task("roads", _take_apart.bind(scene, made), false, "painted " + path.get_file())
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"roads:read")
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -369,6 +369,7 @@ func _read_painted(job: Array) -> void:
 	var t0 := Time.get_ticks_usec()
 	road.add_child(own)
 	PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
+	PerfTools.read("roads", own)  # the load inventory
 	var stones: Array = (_ways.get(key, {}) as Dictionary).get("stones", [])
 	for c: Node3D in made["parts"]:
 		if not ViewTier.spend_ok(&"roads"):
@@ -531,7 +532,7 @@ func _process_timed() -> void:
 			e.append(NavWorld.ask(e[0], e[1], &"wide"))  # the query made here (it reads what has landed), answered on a worker
 		# A quarter of the cores at most: a pool filled by asks starved the navigation server's own map sync and the
 		# game hung (mover.gd's asks, one task at a time for that).
-		_routing = WorkerThreadPool.add_group_task(_route_one.bind(batch), batch.size(), clampi(OS.get_processor_count() / 4, 1, batch.size()), false, "roads")
+		_routing = preload("res://scripts/perf_tools.gd").group_task("roads", _route_one.bind(batch), batch.size(), clampi(OS.get_processor_count() / 4, 1, batch.size()), false, "roads")
 	# Routes taken in a fixed order, never as the workers happen to finish (Mac: the same world every time): only once the
 	# batch out is all back, sorted by where each is kept, so two runs paint and bed every road in the same order.
 	var got: Array = []

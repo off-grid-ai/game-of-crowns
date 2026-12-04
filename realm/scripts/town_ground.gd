@@ -63,6 +63,7 @@ static func lay(land_key: String, tiles: Array, ats: Array, w: int, h: int) -> D
 		if d.is_empty() or int(d["w"]) != w or int(d["h"]) != h:
 			continue
 		by_tile["%d_%d" % [at.x, at.y]] = d["marks"]
+		preload("res://scripts/perf_tools.gd").read("town_ground")  # the load inventory: a baked town's ground laid with the land
 		var hi: PackedInt32Array = d["h_idx"]
 		var hv: PackedFloat32Array = d["h_val"]
 		var hk: PackedFloat32Array = d["h_k"]
