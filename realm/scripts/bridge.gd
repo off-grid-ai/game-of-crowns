@@ -3,6 +3,7 @@ extends Node
 ## and sends the King's decrees and speed changes.
 
 const ViewTier := preload("res://scripts/view_tier.gd")  # ViewTier.loading: the loading card is up (intro.gd)
+const Awareness := preload("res://scripts/awareness.gd")  # the store: its snapshot and prepare, for /world off the main thread
 
 signal map_loaded(map: Dictionary)
 signal world_updated(world: Dictionary)
@@ -29,12 +30,18 @@ static func _base() -> String:
 	return "http://127.0.0.1:8787"
 
 var world: Dictionary = {}
+## This /world already diffed and signed against the store on the worker that parsed it (awareness.prepare), set only
+## while world_updated is emitted: the store applies it instead of diffing on the main thread (2026-12-03).
+var prep: Dictionary = {}
 var _last_seq := 0
 var _map_loaded := false
 var _busy := {}
 
 
 func _ready() -> void:
+	# The bridge's replies are parsed on Jobs and applied from its _process: it must run while the realm is held, as the
+	# bridge does (main.gd _keep_running), or the /world that lifts a pause never lands (world_read_probe, 2026-12-04).
+	get_node(^"/root/Jobs").process_mode = Node.PROCESS_MODE_ALWAYS
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
@@ -438,6 +445,9 @@ func set_speed(seconds: int) -> void:
 ## A GET. The realm's polls (no or_else) skip a call while the last of that path is still out, and say nothing when it
 ## fails: the next poll answers. A call someone waits on (or_else given: a card, a page, a form) is always sent and
 ## always answered: the bridge's reply, or or_else when it fails, is down or restarting. Never silence.
+## The main thread never reads or parses a body (Mac 2026-12-03: "the main thread never calculates"; each /world read
+## held it 300-760 ms): the request reads on its own thread, a worker parses (and, for /world, diffs it against the
+## store), and the main thread is handed the finished result. A poll's path stays busy until that result is applied.
 func _http_get(path: String, cb: Callable, or_else: Variant = null) -> void:
 	var key := path.split("?")[0]
 	var waited := or_else != null
@@ -446,24 +456,50 @@ func _http_get(path: String, cb: Callable, or_else: Variant = null) -> void:
 			return
 		_busy[key] = true
 	var req := HTTPRequest.new()
+	req.use_threads = true
 	add_child(req)
 	req.request_completed.connect(func(_r, code, _h, body):
+		req.queue_free()
+		if code == 200 or (code == 503 and key == "/world"):
+			var st: Node = Awareness.store() if key == "/world" else null
+			_off_main(body, st.snapshot() if st else [], func(data, p: Dictionary):
+				if not waited:
+					_busy[key] = false
+				if data != null:
+					prep = p
+					cb.call(data)
+					prep = {}
+				elif waited:
+					cb.call(or_else))
+			return
+		if waited:
+			cb.call(or_else)
+		else:
+			_busy[key] = false)
+	if req.request(BASE + path) != OK:
+		req.queue_free()
 		if not waited:
 			_busy[key] = false
-		req.queue_free()
-		var data = null
-		if code == 200 or (code == 503 and key == "/world"):
-			var j := JSON.new()
-			var text := (body as PackedByteArray).get_string_from_utf8()
-			if text != "" and j.parse(text) == OK:
-				data = j.data
-		if data != null:
-			cb.call(data)
-		elif waited:
-			cb.call(or_else))
-	if req.request(BASE + path) != OK and waited:
-		req.queue_free()
-		cb.call(or_else)
+		else:
+			cb.call(or_else)
+
+
+## A reply's body parsed on a worker (the Jobs autoload, the game's one way off the main thread); `then(data, prep)` on
+## the main thread with the result (data null: empty or not JSON). With the store's snapshot (a /world), the worker
+## diffs it too (awareness.prepare).
+func _off_main(body: PackedByteArray, snap: Array, then: Callable) -> void:
+	get_node(^"/root/Jobs").run(_parse_job.bind(body, snap), func(r: Array): then.call(r[0], r[1]), "bridge")  # by path: the autoload's name is unknown to tool scripts (-s)
+
+
+static func _parse_job(body: PackedByteArray, snap: Array) -> Array:
+	var text := body.get_string_from_utf8()
+	var j := JSON.new()
+	var data: Variant = j.data if text != "" and j.parse(text) == OK else null
+	var p := {}
+	if data is Dictionary and snap.size() == 3:
+		p = Awareness.prepare(data, snap[1], snap[2])
+		p["gen"] = snap[0]
+	return [data, p]
 
 
 ## The King's grain, gold or rider reached its town: the bridge credits it.
@@ -508,11 +544,18 @@ func minds_witness(body: Dictionary) -> void:
 func _ask_minds(path: String, body: Dictionary, secs: float, cb: Callable) -> void:
 	var req := HTTPRequest.new()
 	req.timeout = secs
+	req.use_threads = true
 	add_child(req)
 	req.request_completed.connect(func(_r, code, _h, bytes):
 		req.queue_free()
-		if cb.is_valid():
-			cb.call(code, JSON.parse_string(bytes.get_string_from_utf8()) if code == 200 else null))
+		if not cb.is_valid():
+			return
+		if code != 200:
+			cb.call(code, null)
+			return
+		_off_main(bytes, [], func(data, _p):  # parsed on a worker (2026-12-03)
+			if cb.is_valid():
+				cb.call(code, data)))
 	var err := req.request(BASE + path) if body.is_empty() else req.request(BASE + path, ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(body))
 	if err != OK:
 		req.queue_free()
@@ -535,13 +578,12 @@ func test_hook(path: String, body: String, cb: Callable) -> void:
 func _post(path: String, body: Dictionary, cb: Callable) -> void:
 	var req := HTTPRequest.new()
 	add_child(req)
+	req.use_threads = true
 	req.request_completed.connect(func(_r, code, _h, resp):
 		req.queue_free()
-		# A bridge restarting answers with nothing (code 0, an empty body): read only what is there, quietly.
-		var j := JSON.new()
-		var text := (resp as PackedByteArray).get_string_from_utf8()
-		var data = j.data if text != "" and j.parse(text) == OK else {}
-		cb.call(code, data if data is Dictionary or data is Array else {}))
+		# A bridge restarting answers with nothing (code 0, an empty body): read only what is there, quietly. Parsed on a
+		# worker (2026-12-03: the main thread never parses).
+		_off_main(resp, [], func(data, _p): cb.call(code, data if data is Dictionary or data is Array else {})))
 	req.request(BASE + path, ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(body))
 
 
