@@ -14,6 +14,7 @@ import * as Lua from "./lua.js";
 import * as Prices from "./prices.js";
 import * as chron from "./chronicles.js";
 import * as kingDeeds from "./ledger.js";
+import * as War from "./war.js";
 export { ECONOMY };
 
 // The same thing bought again within the year costs more: each purchase of a key
@@ -153,15 +154,17 @@ export function purse(ctx, ev) {
 
 // Every house's season by source (Freeciv's "income", realmrules/script.lua realm_books_close): its towns, its
 // mines, the tithe, the Royal Court and the bridge's dealings, and its purse at the books' close, kept as
-// meta.income (id -> sources and purse) for /world's houses. The crown's season for the top bar (lastSeason.net) is its income less the King's own dealings.
+// meta.income (id -> sources and purse) for /world's houses. The crown's season for the top bar (lastSeason.net) is its income less its wars' upkeep; the King's own one-off dealings are left out.
 const SOURCES = ["towns", "mines", "tithe", "court", "dealings"];
 export function income(ctx, ev) {
   ctx.meta.income = Object.fromEntries(String(ev.by ?? "").split(";").filter(Boolean).map((r) => {
     const [id, ...v] = r.split(":").map(Number);
     return [id, { ...Object.fromEntries(SOURCES.map((k, i) => [k, v[i] || 0])), purse: v[SOURCES.length] ?? null }];
   }));
+  // Less what the crown's wars cost each season (war.js upkeep: paid through the dealings, so the books alone never
+  // showed it): a crown whose wars outrun the tithe reads "▼", not "▲30k" over an empty treasury (tools/war_purse_probe.mjs).
   const crown = ctx.meta.income[Number(ev.crown)];
-  if (crown && ctx.lastSeason) ctx.lastSeason.net = crown.towns + crown.mines + crown.tithe + crown.court;
+  if (crown && ctx.lastSeason) ctx.lastSeason.net = crown.towns + crown.mines + crown.tithe + crown.court - War.upkeepNow(ctx).gold;
 }
 
 // Every ten seasons the chronicle tells what the tithe brought and cost.
