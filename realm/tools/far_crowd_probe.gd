@@ -63,6 +63,8 @@ func _run() -> void:
 		town.add_child(p)
 		NpcMind.give(p, "trade", func(_q: Vector3) -> float: return 0.0, i)
 		made.append(p)
+	var armed: Node3D = made[N / 2]
+	preload("res://scripts/weapons.gd").arm(armed, "sword", true)
 	for i in SETTLE:
 		await process_frame
 	var fails: Array[String] = []
@@ -113,10 +115,18 @@ func _run() -> void:
 		fails.append("a townsman walked back past the ring kept his skeleton")
 	# What making one whole and his record again costs the frame it is paced on (anim_lod.gd _reshape); both on one frame
 	# (on the next, the tier makes a whole one standing past the ring his record again by itself).
-	var other: Node3D = made[made.size() / 2]
+	var other := armed
+	var rec: Object = (crowd.get("_rec") as Dictionary).get(other.get_instance_id())
+	var on_bones := (rec.get("parts") as Array).size() - 1 if rec else -1
+	print("FAR CROWD an armed one drawn as his record: %d meshes on his bones (sword, shield)" % on_bones)
+	if on_bones < 2:
+		fails.append("an armed townsman made his record lost what he holds from the crowd (%d on his bones)" % on_bones)
 	var t0 := Time.get_ticks_usec()
 	var ok := People.whole(other)
 	var whole_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var sk := other.find_child("GeneralSkeleton", true, false)
+	if sk == null or sk.get_node_or_null("Weapon") == null or sk.get_node_or_null("Shield") == null:
+		fails.append("an armed townsman made whole again is not armed as he was")
 	t0 = Time.get_ticks_usec()
 	(lod.get("_crowd") as Node).call("hollowed", other)
 	var ok2 := People.hollow(other)

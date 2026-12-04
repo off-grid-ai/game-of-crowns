@@ -1208,6 +1208,9 @@ static func hollow(person: Node3D) -> bool:
 	g._held_for = ""  # what he holds is held again when he is whole (weapons.gd hold_for)
 	person.remove_meta("tool")
 	person.remove_meta("glance")
+	if person.has_meta("weapon"):
+		person.set_meta(&"shield", sk.get_node_or_null("Shield") != null)  # armed again as he was when he is whole
+
 	for c in person.get_children():
 		if c.has_meta("_made_in") and c.name != &"OnScreen" or c == mo or c.name in [&"Anim", &"GlanceAt"]:
 			person.remove_child(c)
@@ -1243,6 +1246,8 @@ static func whole(person: Node3D) -> bool:
 	g.rig_k = 0.0
 	person.remove_meta(&"rig")
 	preload("res://scripts/presence.gd").fit(person)
+	if person.has_meta("weapon"):
+		preload("res://scripts/weapons.gd").arm(person, String(person.get_meta("weapon")), bool(person.get_meta(&"shield", false)))
 	g.sync_held()
 	return true
 

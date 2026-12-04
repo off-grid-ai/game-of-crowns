@@ -121,7 +121,8 @@ func drawn(body: Node3D) -> bool:
 
 
 ## He is about to be made only his record (People.hollow): drawn from his place and his rig from now on, his picture
-## and skeleton let go without letting him go, and what he holds dropped (held again from his gait when he is whole).
+## and skeleton let go without letting him go. What he holds and wears on his bones (a weapon, a shield, the tabard, a
+## belt, the tool of his move) stays drawn as it is, each its own batch on its bone's baked track: those are data now.
 func hollowed(body: Node3D) -> void:
 	var id := body.get_instance_id()
 	var r: Rec = _rec.get(id)
@@ -133,10 +134,6 @@ func hollowed(body: Node3D) -> void:
 		r.rig = preload("res://scripts/people.gd")._local_xf(body, r.skel)
 	r.view = null
 	r.skel = null
-	r.atts.clear()
-	while r.parts.size() > 1:
-		var part: Array = r.parts.pop_back()
-		_take(part[0], part[1])
 
 
 ## Every body's bake asked of the loader at once (anim_lod.gd, as it enters the tree at boot): by the time a town's
