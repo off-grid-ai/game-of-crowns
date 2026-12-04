@@ -39,6 +39,7 @@ func _process(_delta: float) -> void:
 			continue
 		if String(d[1]) == "":
 			_stand_ring(d[0])
+			_whole(d[0].get_parent())  # the ring stood: the place is whole
 			continue
 		var p: Vector3 = d[2]
 		terrain.clear_around(p, 0.55)  # the tree that stood here burned
@@ -52,10 +53,22 @@ func _process(_delta: float) -> void:
 	_waiting.erase(key)
 	var pt := Time.get_ticks_usec()
 	_shown[key] = _place(w[0], w[1], w[2], w[3])
-	var c: Vector3 = terrain.world_pos(w[1], w[2])  # its rubble and walls are in the way (ground.gd)
-	Ground.stands(_shown[key], Rect2(c.x - terrain.TILE, c.z - terrain.TILE, terrain.TILE * 2.0, terrain.TILE * 2.0))
 	_shown[key].set_meta("turn", w[4])
+	if not w[3]:
+		_whole(_shown[key])  # no burnt ring to wait for
 	preload("res://scripts/perf_tools.gd").add("ruin_place", Time.get_ticks_usec() - pt)
+
+
+## A place handed to the ground (ground.gd: its rubble, walls and stumps are in the way) only once it is whole, its
+## burnt ring stood too, so every read of it, the bake's and play's alike, sees the same pieces: handed over before
+## its ring, play read the Stumps empty and the bake read them full, and the bake's outlines never matched (2026-12-04
+## load gate: 601 outlines of the opening's ruins made at load).
+func _whole(place: Node3D) -> void:
+	if not is_instance_valid(place) or not place.is_inside_tree():
+		return
+	var tile: Vector2i = place.get_meta("tile")
+	var c: Vector3 = terrain.world_pos(tile.x, tile.y)
+	Ground.stands(place, Rect2(c.x - terrain.TILE, c.z - terrain.TILE, terrain.TILE * 2.0, terrain.TILE * 2.0))
 
 
 ## The marks as the world reports them: places what they leave, takes away
@@ -100,6 +113,7 @@ func _place(kind: String, tx: int, ty: int, burning: bool) -> Node3D:
 	var at: Vector3 = terrain.world_pos(tx, ty)
 	var node := Node3D.new()
 	node.name = "%s_%d_%d" % [kind, tx, ty]
+	node.set_meta("tile", Vector2i(tx, ty))
 	add_child(node)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(tx, ty))
