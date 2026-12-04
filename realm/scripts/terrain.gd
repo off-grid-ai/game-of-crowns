@@ -1084,7 +1084,7 @@ func _plant() -> void:
 		if forest:
 			var woods: Dictionary = forest.make(made["pines"])
 			Chunks.keep("woods", key, woods["near"])
-			Chunks.keep("woods_far", key, woods["far"], woods["sight"])
+			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)
 		print_verbose("WOODS laid out and kept for this land, %d ms" % (Time.get_ticks_msec() - t0))
 	vegetation.start(key)
 	if forest:

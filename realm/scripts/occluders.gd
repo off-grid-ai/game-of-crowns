@@ -70,3 +70,47 @@ static func _box(out: Array, base: int, xf: Transform3D, c: Vector3, x: Vector3,
 		idx.append_array(PackedInt32Array([first + f[0], first + f[1], first + f[2], first + f[0], first + f[2], first + f[3]]))
 	out[0] = verts
 	out[1] = idx
+
+
+## What a hill hides behind it (culling audit item 2; Unreal's HZB and Godot's own occlusion docs: the land is the
+## biggest occluder there is). At the low oblique a ridge stands between the lens and the woods, towns and camps
+## behind it, and all of them drew. One occluder for the realm chunk `cell` (realm_chunks.gd keep: kept with the far
+## woods' chunk, a layer that always stands): a grid every ground.json occlude.step game units, each corner the
+## lowest ground near it (sampled every half step out to a step round it) sunk occlude.sink under it, so it lies inside
+## the hill everywhere and only hides what truly stands behind one: never a body on the ground, never a town graded
+## up to occlude.sink lower after the woods were kept. `ground` is terrain.gd (height_at; its width and height in
+## tiles of TILE units). In world units: a chunk's root stands at the origin.
+static func land(ground: Node3D, cell: Vector2i, size: float) -> OccluderInstance3D:
+	var k: Dictionary = Data.value("ground", "occlude", {})
+	var step := maxf(float(k.get("step", 4.0)), 0.5)
+	var sink := float(k.get("sink", 2.0))
+	var n := maxi(1, ceili(size / step))
+	var half := step * 0.5
+	var o := Vector2(cell.x * size, cell.y * size)
+	# the ground every half step, out to a step past the chunk's edges
+	var m := n * 2 + 5
+	var hs := PackedFloat32Array()
+	hs.resize(m * m)
+	for j in m:
+		for i in m:
+			hs[j * m + i] = float(ground.height_at(o.x + (i - 2) * half, o.y + (j - 2) * half))
+	var verts := PackedVector3Array()
+	for j in n + 1:
+		for i in n + 1:
+			var low := INF
+			for dj in 5:
+				for di in 5:
+					low = minf(low, hs[(j * 2 + dj) * m + (i * 2 + di)])
+			verts.append(Vector3(o.x + i * step, low - sink, o.y + j * step))
+	var idx := PackedInt32Array()
+	for j in n:
+		for i in n:
+			var a := j * (n + 1) + i
+			idx.append_array(PackedInt32Array([a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1]))
+	var occ := ArrayOccluder3D.new()
+	occ.set_arrays(verts, idx)
+	var oi := OccluderInstance3D.new()
+	oi.name = "Land"
+	oi.occluder = occ
+	oi.set_meta("cell", cell)  # realm_chunks.gd lays it again where the ground is graded (_regrade)
+	return oi

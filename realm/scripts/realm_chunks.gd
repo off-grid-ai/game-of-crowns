@@ -119,8 +119,20 @@ static func unpack(scene: PackedScene, meshes: Callable) -> Node:
 
 ## Keeps a layer: `roots` (cell -> Node3D holding its batches, off the tree) each packed into its chunk's file, then the
 ## index with `extra`. Written at once while baking, on workers otherwise (kept.gd); the roots are freed.
-static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Variant = null) -> void:
+## `land_of` (terrain.gd), when given, makes this the layer that carries the land's occluders (occluders.gd land: hills
+## hide what is behind them): every chunk of the map gets one, a chunk with nothing else on it too, so give it only to a
+## layer that always stands (reach 0: the far woods).
+static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Variant = null, land_of: Node3D = null) -> void:
 	var cells: Array[Vector2i] = []
+	if land_of:
+		var tile := float((land_of.get_script() as Script).get_script_constant_map().get("TILE", 4.0))
+		var last := cell_of(float(land_of.get("width")) * tile - 0.01, float(land_of.get("height")) * tile - 0.01)
+		for x in range(0, last.x + 1):
+			for z in range(0, last.y + 1):
+				var c := Vector2i(x, z)
+				if not roots.has(c):
+					roots[c] = Node3D.new()
+				(roots[c] as Node3D).add_child(Occluders.land(land_of, c, CELL))
 	for cell: Vector2i in roots:
 		var root: Node3D = roots[cell]
 		for n in root.find_children("*", "", true, false):
@@ -131,7 +143,11 @@ static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Varia
 			cells.append(cell)
 		root.free()
 	Kept.flush()  # every chunk written before the index says they are there
-	Kept.keep_bytes(index_of(layer_, land_), var_to_bytes({"cells": cells, "extra": extra_}))
+	Kept.keep_bytes(index_of(layer_, land_), var_to_bytes({"cells": cells, "extra": extra_, "land": land_of != null}))
+
+
+const Occluders := preload("res://scripts/occluders.gd")
+var _land := false  # this layer carries the land's occluders (keep's land_of): every chunk of the map, each with one
 
 
 ## Reads the layer's index (the chunks there are and the owner's extra) and starts streaming.
@@ -144,6 +160,7 @@ func _ready() -> void:
 		return
 	_cells.assign(idx.get("cells", []))
 	extra = idx.get("extra")
+	_land = bool(idx.get("land", false))
 	for c in _cells:
 		_chunks[c] = {"state": IDLE}
 	if ground and ground.has_signal("ground_changed"):
@@ -277,8 +294,13 @@ static func _lay_mine(root: Node, path: String) -> void:
 
 
 ## A chunk packed and written into the game's copy (tools/bake.gd only: headless, nothing drawn, so nothing to sync).
-func _save_baked(root: Node3D, path: String) -> void:
+## Its land occluder made again on the ground as the bake left it (its towns graded), never the ground it was laid on.
+func _save_baked(root: Node3D, path: String, cell: Vector2i) -> void:
 	var out := Node3D.new()
+	if root.get_node_or_null("Land") and ground:
+		var oi := Occluders.land(ground, cell, CELL)
+		out.add_child(oi)
+		oi.owner = out
 	for b in _batches(root):
 		var nb := batch(String(b.get_meta("mesh", "")), (b.xfs as Array).duplicate(), b.get_meta("colors", PackedColorArray()))
 		for prop in ["visibility_range_begin", "visibility_range_end", "visibility_range_begin_margin", "visibility_range_end_margin", "visibility_range_fade_mode", "cast_shadow", "gi_mode"]:
@@ -298,14 +320,14 @@ func _save_baked(root: Node3D, path: String) -> void:
 ## roads have felled their woods): the baked land is the baseline every game starts from, nothing felled in front of
 ## the player. `extra_`, when given, is kept as the layer's new extra.
 func keep_edits(extra_: Variant = null) -> void:
-	for c: Vector2i in _edits:
+	for c: Vector2i in (_cells if _land else _edits.keys()):  # the land's layer: every chunk, its occluder on the graded ground
 		var scene := load(path_of(layer, land, c)) as PackedScene
 		var out: Array = []
 		if scene:
-			_make(scene, _edits[c], out, "")
+			_make(scene, _edits.get(c, []), out, "")
 		if out.is_empty():
 			continue
-		_save_baked(out[0], path_of(layer, land, c))
+		_save_baked(out[0], path_of(layer, land, c), c)
 		(out[0] as Node).free()
 	_edits.clear()
 	Kept.flush()
@@ -442,6 +464,12 @@ func _regraded(area: Rect2) -> void:
 
 
 func _regrade(root: Node, area: Rect2) -> void:
+	var was := root.get_node_or_null("Land") as OccluderInstance3D
+	if was and ground and was.has_meta("cell"):  # the land's occluder laid on the ground as it is now graded
+		var now := Occluders.land(ground, was.get_meta("cell"), CELL)
+		root.remove_child(was)
+		was.queue_free()
+		root.add_child(now)
 	for b in _batches(root):
 		var mm: MultiMesh = b.multimesh
 		for i: int in _settle(b, area):
