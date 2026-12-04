@@ -46,6 +46,10 @@ var _hooked: Node = null
 var _g_was := Vector3.INF  # the wind's push the smoke was last given
 var _shells_was := -1
 var looked := 0  # towns matched to the fact so far (the probe counts them)
+## Houses the fact names burnt, waiting to be charred: "town:home" -> [town id, its root, home]. Charred a few a frame
+## under the one frame budget (ViewTier.spend_ok), once the sheets and the rubble are read (the opening's burnt towns
+## all charred in one frame, 2026-12-04).
+var _to_char := {}
 
 
 static func knobs() -> Dictionary:
@@ -69,6 +73,10 @@ static func apply(m: Node) -> void:
 
 func _ready() -> void:
 	live = self
+	warm()  # the sheets read (or made once) behind the loading card
+	var rb: Dictionary = ((knobs().get("char", {}) as Dictionary).get("rubble", {}))
+	if not rb.is_empty():
+		preload("res://scripts/realistic.gd").ready(String(rb.get("model", "rubble_pile")))  # its read begun
 	add_to_group(&"host_views")  # towns.gd tells this group each town that stands (town_stood)
 
 
@@ -590,6 +598,7 @@ func _process(delta: float) -> void:
 
 
 func _process_timed(delta: float) -> void:
+	_char_some()
 	_tick -= delta
 	if _tick > 0.0:
 		return
@@ -680,9 +689,52 @@ func _match(id: int, root: Node3D) -> void:
 		if _burnt.has(key) and not is_instance_valid(_burnt[key]["shell"]):
 			_burnt.erase(key)  # its town was built anew: charred again below
 		if burnt.has(h):
-			_char(root, key, homes[h])  # charred while the fact says so
-		elif _burnt.has(key):
-			_mend(key)
+			if not _burnt.has(key):
+				_to_char[key] = [id, root, h]  # charred while the fact says so, a few a frame (_char_some)
+		else:
+			_to_char.erase(key)
+			if _burnt.has(key):
+				_mend(key)
+
+
+## The houses waiting to be charred, as many as this frame's budget allows (at least one), once the sheets and the
+## rubble are read. A house whose town stood anew, or that caught or waits its turn in a spread meanwhile, is left.
+func _char_some() -> void:
+	if _to_char.is_empty() or not sheets_ready():
+		return
+	var rb: Dictionary = ((knobs().get("char", {}) as Dictionary).get("rubble", {}))
+	if not rb.is_empty() and not preload("res://scripts/realistic.gd").ready(String(rb.get("model", "rubble_pile"))):
+		return
+	var walked := {}  # a root's instance id -> its kit batches by kind, walked once a frame
+	for key in _to_char.keys():
+		if not ViewTier.spend_ok(&"fire"):
+			return
+		var e: Array = _to_char[key]
+		_to_char.erase(key)
+		var id := int(e[0])
+		var h := int(e[2])
+		var root = e[1]
+		if not is_instance_valid(root) or _root_of(id) != root or _burning.has(key) or _waiting(id, h):
+			continue
+		var homes: Array = (root as Node3D).get_meta("homes", [])
+		if h >= homes.size():
+			continue
+		var rid := (root as Node3D).get_instance_id()
+		if not walked.has(rid):
+			walked[rid] = _batches(root)
+		_char(root, key, homes[h], walked[rid])
+
+
+## A town's kit batches by the kind they draw (towns.gd: a batch's meta kind), the house models a burnt house is found in.
+static func _batches(root: Node3D) -> Dictionary:
+	var out := {}
+	for g in root.get_children():
+		if g is MultiMeshInstance3D and g.has_meta("kind"):
+			var k := String(g.get_meta("kind"))
+			if not out.has(k):
+				out[k] = []
+			(out[k] as Array).append(g)
+	return out
 
 
 ## Whether any house of a town stands charred.
@@ -846,7 +898,8 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 
 ## A house charred: its kit batches' copy of it hidden, a charred shell of the same meshes in its place
 ## (part of the roof gone), a scorch under it. Kept in _burnt until mended.
-func _char(root: Node3D, key: String, h: Array) -> Dictionary:
+func _char(root: Node3D, key: String, h: Array, batches := {}) -> Dictionary:
+	_to_char.erase(key)  # charred now (a house that caught): not again from the queue
 	if _burnt.has(key) and is_instance_valid(_burnt[key]["shell"]):
 		return _burnt[key]
 	_burnt.erase(key)  # its shell went with a town built anew: charred again on this one
@@ -863,9 +916,9 @@ func _char(root: Node3D, key: String, h: Array) -> Dictionary:
 	var hidden := []
 	var box := AABB()
 	if h.size() >= 5:
-		for g in root.get_children():
-			if not (g is MultiMeshInstance3D and String(g.get_meta("kind", "")) == String(h[3])):
-				continue
+		if batches.is_empty():
+			batches = _batches(root)
+		for g in batches.get(String(h[3]), []):
 			if g.has_meta("cell") and g.get_meta("cell") != preload("res://scripts/towns.gd").cell_of(Vector3(h[2])):
 				continue  # another cell's batch of the kind (towns.gd _flush): its copy at that place is another house
 			var mm: MultiMesh = (g as MultiMeshInstance3D).multimesh
@@ -899,7 +952,11 @@ func _char(root: Node3D, key: String, h: Array) -> Dictionary:
 		var at: Vector3 = (h[2] if h.size() >= 3 else Vector3(h[0]) - face * 0.15)
 		box = AABB(at - Vector3(0.12, 0.0, 0.12), Vector3(0.24, 0.3, 0.24))
 	var scorch := Decal.new()
-	scorch.texture_albedo = _scorch()
+	var scorch_ref: WeakRef = weakref(scorch)  # held weakly: textured at once once the sheets are here (sheets_ready)
+	_sheet("scorch", func(t):
+		var sc: Decal = scorch_ref.get_ref()
+		if sc != null:
+			sc.texture_albedo = t)
 	var sz := float(d.get("scorch_size", 1.7)) * maxf(box.size.x, box.size.z)
 	scorch.size = Vector3(sz, 0.3, sz)
 	scorch.rotation.y = r.randf() * TAU
@@ -1066,12 +1123,12 @@ static func _ramp(rows: Array, fallback: Array) -> GradientTexture1D:
 
 ## The soft flames' material: Kenney's six flame tongues as one flipbook, soft-edged where they meet a wall or
 ## a roof (proximity fade), unshaded (they give light, they don't take it); the core added on.
-static func _soft_material(core: bool, aspect: float) -> StandardMaterial3D:
+static func _soft_material(core: bool, _aspect: float) -> StandardMaterial3D:
 	var key := "soft_core" if core else "soft_body"
 	if _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = _strip(["flame_01", "flame_02", "flame_03", "flame_04", "flame_05", "flame_06"], 96, int(96 * aspect), false)
+	_sheet("soft", func(t): m.albedo_texture = t)  # kept, read off the main thread (warm)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if core else BaseMaterial3D.BLEND_MODE_MIX
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1198,7 +1255,7 @@ static func _smoke_material() -> StandardMaterial3D:
 	if _cache.has("smoke"):
 		return _cache["smoke"]
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = _strip(["smoke_04", "smoke_05", "smoke_07", "smoke_08"], 128, 128, false)
+	_sheet("smoke", func(t): m.albedo_texture = t)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.vertex_color_use_as_albedo = true
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
@@ -1223,7 +1280,7 @@ static func _flame_material(small: bool) -> ShaderMaterial:
 	var ck: Dictionary = d.get("colours", {})
 	var m := ShaderMaterial.new()
 	m.shader = FLAME_SHADER
-	m.set_shader_parameter("texture_mask", _strip(["flame_05", "flame_06", "flame_05", "flame_06"], 128, int(128 * float(fk.get("aspect", 1.6))), true))
+	_sheet("mask", func(t): m.set_shader_parameter("texture_mask", t))
 	m.set_shader_parameter("noise_texture", _noise())
 	m.set_shader_parameter("frames", 4)
 	m.set_shader_parameter("texture_scale", float(fk.get("noise_scale", 7.0)) * (3.0 if small else 1.0))
@@ -1275,35 +1332,173 @@ static func _noise() -> Texture2D:
 		_cache["noise"] = t
 	return _cache["noise"]
 
+# --- the fire's own textures: made once off the main thread, kept, then only read (Mac 2026-12-04: the main thread only
+# applies finished results). They were painted on the main thread the first time a house charred: each of ~15 Kenney
+# sprites read back from the GPU (get_image: a render-thread sync and a GPU stall each) and redrawn pixel by pixel, the
+# new chronicle's 1.41 s in one frame. Now kept.gd's way (res://baked/ by tools/bake.gd via bake(), else the player's
+# own copy, else made once on a thread of their own and kept): a run reads them on Jobs' loader threads, and a material
+# takes its texture when it arrives.
 
-## Kenney's sprites (black backgrounds: brightness is the shape) side by side as one flipbook strip, each
-## cropped to its shape and fitted to w x h; the second half mirrored for variety (`mirror`). Alpha from
-## brightness, colour white (the shader or the particle colour gives it).
-static func _strip(names: Array, w: int, h: int, mirror: bool) -> Texture2D:
-	var key := "strip:" + ",".join(names)
-	if _cache.has(key):
-		return _cache[key]
-	var out := Image.create_empty(w * names.size(), h, false, Image.FORMAT_RGBA8)
-	for i in names.size():
-		var tex: Texture2D = load(DIR + String(names[i]) + ".png")
-		var img := tex.get_image()
+const Kept := preload("res://scripts/kept.gd")
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads
+const SHEETS := ["soft", "smoke", "mask", "scorch"]
+static var _tex := {}  # kept name -> its Texture2D, once read or made
+static var _want := {}  # kept name -> [Callable(texture)] waiting for it
+static var _asked := {}  # kept name -> true: read or being made
+static var _maker: Thread  # a thread of its own (never the worker pool: it waits on the render thread, jobs.gd)
+
+
+## What a sheet is made of: [kept name, sprites, width, height, mirror]; the scorch's sprites are its one.
+static func _spec(sheet: String) -> Array:
+	var aspect := float((knobs().get("flames", {}) as Dictionary).get("aspect", 1.6))
+	match sheet:
+		"soft":  # the soft flames' flipbook (_soft_material)
+			return ["soft_%dx%d" % [96, int(96 * aspect)], ["flame_01", "flame_02", "flame_03", "flame_04", "flame_05", "flame_06"], 96, int(96 * aspect), false]
+		"smoke":
+			return ["smoke_128x128", ["smoke_04", "smoke_05", "smoke_07", "smoke_08"], 128, 128, false]
+		"mask":  # the flame shader's mask (_flame_material)
+			return ["mask_%dx%d" % [128, int(128 * aspect)], ["flame_05", "flame_06", "flame_05", "flame_06"], 128, int(128 * aspect), true]
+	return ["scorch_256", ["scorch_03"], 256, 256, false]
+
+
+## `then`(texture) with the sheet's texture: at once if it is here, else when it arrives (main thread).
+static func _sheet(sheet: String, then: Callable) -> void:
+	var name := String(_spec(sheet)[0])
+	if _tex.has(name):
+		then.call(_tex[name])
+		return
+	if not _want.has(name):
+		_want[name] = []
+	(_want[name] as Array).append(then)
+	warm()
+
+
+## Every sheet asked for: a kept one read on Jobs' loader threads, the rest made on a thread of their own (once: kept
+## after). The fire calls it as it comes up, behind the loading card.
+static func warm() -> void:
+	var make := []
+	for sheet in SHEETS:
+		var spec := _spec(sheet)
+		var name := String(spec[0])
+		if _asked.has(name):
+			continue
+		_asked[name] = true
+		var path := Kept.path("fire", name)
+		if Kept.has(path):
+			Loader.load(path, func(t): _arrive(name, t))
+		else:
+			make.append(spec)
+	if make.is_empty():
+		return
+	if _maker != null and _maker.is_alive():
+		for spec in make:
+			_asked.erase(String(spec[0]))  # a maker still out: asked again at the next warm(), never waited on here
+		return
+	if _maker != null:
+		_maker.wait_to_finish()  # finished: let go at once
+	_maker = Thread.new()
+	_maker.start(_make.bind(make), Thread.PRIORITY_LOW)
+
+
+## On the maker's thread: each sheet painted, handed to the main thread.
+static func _make(specs: Array) -> void:
+	for spec in specs:
+		var img := _paint(spec)
+		if img != null:
+			_made.call_deferred(String(spec[0]), img)
+		else:
+			_asked.erase.call_deferred(String(spec[0]))  # a sprite not read: asked again at the next warm()
+	_joined.call_deferred()
+
+
+## The maker's thread let go once its work is handed over (main thread).
+static func _joined() -> void:
+	if _maker != null:
+		_maker.wait_to_finish()
+		_maker = null
+
+
+## A sheet made (main thread): drawn, kept for the next run (written on a worker, kept.gd), handed out.
+static func _made(name: String, img: Image) -> void:
+	var t := ImageTexture.create_from_image(img)
+	Kept.keep(t, Kept.path("fire", name), img)
+	_arrive(name, t)
+
+
+static func _arrive(name: String, t: Texture2D) -> void:
+	_tex[name] = t
+	for then: Callable in _want.get(name, []):
+		then.call(t)
+	_want.erase(name)
+
+
+## Whether every sheet is here (charring waits for them: a scorch is never laid untextured).
+static func sheets_ready() -> bool:
+	for sheet in SHEETS:
+		if not _tex.has(String(_spec(sheet)[0])):
+			return false
+	return true
+
+
+## tools/bake.gd (Kept.baking): every sheet made and kept into the game, so a run only reads them. How many.
+static func bake() -> int:
+	for sheet in SHEETS:
+		var spec := _spec(sheet)
+		var img := _paint(spec)
+		if img == null:
+			return 0
+		Kept.keep(ImageTexture.create_from_image(img), Kept.path("fire", String(spec[0])), img)
+	return SHEETS.size()
+
+
+## A sheet painted (never on the main thread: get_image waits on the renderer). Kenney's sprites (black backgrounds:
+## brightness is the shape) side by side as one flipbook strip, each cropped to its shape and fitted to w x h, the
+## second half mirrored for variety; alpha from brightness, colour white (the shader or the particle colour gives it).
+## The scorch: black, its brightness the soot's reach.
+static var painted_on_main := 0  # sheets painted on the main thread outside a bake (tools/fire_opening_probe.gd: none)
+static func _paint(spec: Array) -> Image:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id() and not Kept.baking:
+		painted_on_main += 1
+	var names: Array = spec[1]
+	var w := int(spec[2])
+	var h := int(spec[3])
+	var src := {}
+	for n in names:
+		if not src.has(n):
+			Loader.request(DIR + String(n) + ".png")
+			src[n] = null
+	for n in src:
+		var tex: Texture2D = Loader.take(DIR + String(n) + ".png")
+		var img: Image = tex.get_image() if tex else null
+		if img == null or img.is_empty():
+			push_warning("FIRE sheet %s: %s not read" % [spec[0], n])
+			return null
 		if img.is_compressed():
 			img.decompress()
 		img.convert(Image.FORMAT_RGBA8)
+		src[n] = img
+	if String(spec[0]).begins_with("scorch"):
+		var s: Image = (src[names[0]] as Image).duplicate()
+		s.resize(w, h)
+		for y in h:
+			for x in w:
+				var v := s.get_pixel(x, y).get_luminance()
+				s.set_pixel(x, y, Color(0.03, 0.025, 0.02, clampf(v * 1.6, 0.0, 0.92)))
+		s.generate_mipmaps()
+		return s
+	var out := Image.create_empty(w * names.size(), h, false, Image.FORMAT_RGBA8)
+	for i in names.size():
+		var img: Image = (src[names[i]] as Image).duplicate()
 		img.resize(128, 128)
-		var used := _bright_rect(img)
-		var part := img.get_region(used)
+		var part := img.get_region(_bright_rect(img))
 		part.resize(w, h)
-		if mirror and i >= names.size() / 2:
+		if bool(spec[4]) and i >= names.size() / 2:
 			part.flip_x()
 		for y in h:
 			for x in w:
-				var v := part.get_pixel(x, y).get_luminance()
-				out.set_pixel(i * w + x, y, Color(1, 1, 1, v))
+				out.set_pixel(i * w + x, y, Color(1, 1, 1, part.get_pixel(x, y).get_luminance()))
 	out.generate_mipmaps()
-	var t := ImageTexture.create_from_image(out)
-	_cache[key] = t
-	return t
+	return out
 
 
 ## Where a black-backed sprite's shape lies (brighter than a trace), a little padded.
@@ -1318,22 +1513,3 @@ static func _bright_rect(img: Image) -> Rect2i:
 	if hi.x <= lo.x or hi.y <= lo.y:
 		return Rect2i(Vector2i.ZERO, img.get_size())
 	return Rect2i(lo - Vector2i(2, 2), hi - lo + Vector2i(5, 5)).intersection(Rect2i(Vector2i.ZERO, img.get_size()))
-
-
-## The scorch under a burnt house: Kenney's scorch, black, its brightness the soot's reach.
-static func _scorch() -> Texture2D:
-	if _cache.has("scorch"):
-		return _cache["scorch"]
-	var img: Image = (load(DIR + "scorch_03.png") as Texture2D).get_image()
-	if img.is_compressed():
-		img.decompress()
-	img.convert(Image.FORMAT_RGBA8)
-	img.resize(256, 256)
-	for y in 256:
-		for x in 256:
-			var v := img.get_pixel(x, y).get_luminance()
-			img.set_pixel(x, y, Color(0.03, 0.025, 0.02, clampf(v * 1.6, 0.0, 0.92)))
-	img.generate_mipmaps()
-	var t := ImageTexture.create_from_image(img)
-	_cache["scorch"] = t
-	return t
