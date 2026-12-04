@@ -3,9 +3,10 @@ extends RefCounted
 ## to Godot's humanoid skeleton and driven by Mixamo moves: outfit, hairstyle,
 ## beard, hair colour, cloth tint and build all vary, so no two look alike.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every body, hair and mask read ahead and held (never load() here)
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
-const SceneCache := preload("res://scripts/scene_cache.gd")  # every body, hair and mask read ahead and held (never load() here)
 const S := Units.M  # same scale as the towns: a 1.8 m person is ~0.22 units
 ## Drawn larger than life, as 01-town draws its people against the houses (people.json readable; look-gap.md:
 ## ours were 1.5-1.7x too small to read): every person, beast, horse and cart, with their stride, pace and room.
@@ -178,14 +179,14 @@ static var _library: AnimationLibrary
 
 
 static func warm() -> void:
-	if _library == null and ResourceLoader.load_threaded_get_status(LIBRARY) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(LIBRARY)
+	if _library == null and Loader.status(LIBRARY) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(LIBRARY)
 
 
 static func library() -> AnimationLibrary:
 	if _library == null:
 		warm()
-		_library = ResourceLoader.load_threaded_get(LIBRARY)
+		_library = Loader.take(LIBRARY)
 		TURNED = _library.get_meta("turned", {})  # the turn clips' measured turns, kept by the bake (_unturn)
 	return _library
 
@@ -1108,11 +1109,11 @@ func _tint(mi: MeshInstance3D, colour: Color, livery := false) -> void:
 
 
 static var _undyed_of := {}
-static var _masked := {}  # [material, mask, colour] -> the dyed copy, shared by everyone wearing it
+## One cloth-dye material per (body material, mask), shared by everyone wearing that body; the dye itself is per man.
+static var _masked := {}
+const CLOTH_DYE := preload("res://scripts/cloth_dye.gdshader")
 
 
-## Dyes a body's cloth through a mask (white: the cloth that takes the dye): the material's detail layer, the
-## colour on the masked texels only (StandardMaterial3D detail_mask), so no shader of our own.
 ## A mask's texture, by its path, found and loaded once (null: none there): each body made asked the disk again
 ## (ResourceLoader.exists reads the .import file; Godot's profiler in play, 2026-11-19: 2-4 ms a frame while towns streamed).
 static var _masks := {}
@@ -1127,36 +1128,69 @@ static func _mask(mask_path: String) -> Texture2D:
 	return _masks[mask_path]
 
 
+## Dyes a body's cloth through a mask (white: the cloth that takes the dye), on the GPU (cloth_dye.gdshader).
+## 2026-12-03, Mac: "everything that can go to the GPU goes there; nothing heavy on the main thread; the look must
+## not drop". This cost 19 ms a frame in play: a StandardMaterial3D, a 4x4 Image and an ImageTexture per colour, so
+## every dye was its own material and the crowd drew unbatched. Now the material is one per (body material, mask),
+## and a man's dye is one per-instance value.
+## people.json cloth.cast_dye (round 3: the crowd read grey-brown, 01-town's in bright cloth): "mix" lays the dye over
+## the cloth at `strength`, keeping that much less of the painted weave, so a red reads red; "mul" (the switch back)
+## multiplies it into the painted cloth, darkening it. `lift` brightens the whole figure, skin and all (Meshy's albedo
+## is painted dark for its own light). A livery (a soldier's house colour) is laid on at livery_strength: round 4's
+## guards, red at 0.72 over pale leather, read pink.
 func _mask_dye(mi: MeshInstance3D, mask_path: String, colour: Color, livery := false) -> void:
 	var mask := _mask(mask_path)
 	if mask == null:
 		return
+	var D: Dictionary = Data.value("people", "cloth.cast_dye", {})
+	var mix := String(D.get("mode", "mul")) == "mix"
 	for s in mi.mesh.get_surface_count():
 		var m := mi.get_active_material(s) as StandardMaterial3D
 		if m == null:
 			continue
-		var key := [m, mask_path, colour, livery]
+		var key := [m, mask_path]
 		if not _masked.has(key):
-			var copy: StandardMaterial3D = m.duplicate()
-			# people.json cloth.cast_dye (round 3: the crowd read grey-brown, 01-town's in bright cloth): "mix" lays
-			# the dye over the cloth at `strength`, keeping that much less of the painted weave, so a red reads red;
-			# "mul" (the switch back) multiplies it into the painted cloth, darkening it. `lift` brightens the whole
-			# figure, skin and all (Meshy's albedo is painted dark for its own light). A livery (a soldier's house
-			# colour) is laid on at livery_strength: round 4's guards, red at 0.72 over pale leather, read pink.
-			var D: Dictionary = Data.value("people", "cloth.cast_dye", {})
-			var mix := String(D.get("mode", "mul")) == "mix"
-			var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
-			img.fill(Color(colour, float(D.get("livery_strength" if livery else "strength", 0.7))) if mix else colour)
-			copy.detail_enabled = true
-			copy.detail_mask = mask
-			copy.detail_albedo = ImageTexture.create_from_image(img)
-			copy.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX if mix else BaseMaterial3D.BLEND_MODE_MUL
-			var lift := float(D.get("lift", 1.0))
-			if lift != 1.0:
-				copy.albedo_color = Color(copy.albedo_color.r * lift, copy.albedo_color.g * lift, copy.albedo_color.b * lift, copy.albedo_color.a)
-			copy.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
-			_masked[key] = copy
+			_masked[key] = _cloth_dye(m, mask, mix, float(D.get("lift", 1.0)))
 		mi.set_surface_override_material(s, _masked[key])
+	# The dye's alpha is how much of it is laid on (mix); a "mul" dye goes on whole, as the old detail layer did.
+	var dye: Color = Color(colour, float(D.get("livery_strength" if livery else "strength", 0.7))) if mix else colour
+	mi.set_instance_shader_parameter("dye", dye)
+	mi.set_meta("dye", dye)  # read back from here (vat_crowd.gd): asking the instance for it waits on the render thread
+
+
+## The shared dye material for one body material and mask: the source StandardMaterial3D's maps and numbers copied
+## into cloth_dye.gdshader's uniforms, so the body is lit as before. The near fade (Realistic.fade_near, which
+## _finish sets on BaseMaterial3Ds only) is in the shader, at the same distances.
+static func _cloth_dye(m: StandardMaterial3D, mask: Texture2D, mix: bool, lift: float) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = CLOTH_DYE
+	var c := m.albedo_color
+	sm.set_shader_parameter("albedo", Color(c.r * lift, c.g * lift, c.b * lift, c.a))
+	sm.set_shader_parameter("texture_albedo", m.albedo_texture)
+	sm.set_shader_parameter("texture_mask", mask)
+	sm.set_shader_parameter("dye_mul", not mix)
+	if m.normal_enabled and m.normal_texture:
+		sm.set_shader_parameter("texture_normal", m.normal_texture)
+		sm.set_shader_parameter("normal_scale", m.normal_scale)
+	else:
+		sm.set_shader_parameter("normal_scale", 0.0)
+	var channel := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333333, 0.333333, 0.333333, 0)]
+	if m.roughness_texture:
+		sm.set_shader_parameter("texture_roughness", m.roughness_texture)
+	sm.set_shader_parameter("roughness_channel", channel[m.roughness_texture_channel])
+	sm.set_shader_parameter("roughness", m.roughness)
+	if m.metallic_texture:
+		sm.set_shader_parameter("texture_metallic", m.metallic_texture)
+	sm.set_shader_parameter("metallic_channel", channel[m.metallic_texture_channel])
+	sm.set_shader_parameter("metallic", m.metallic)
+	sm.set_shader_parameter("specular", m.metallic_specular)
+	sm.set_shader_parameter("uv1_scale", m.uv1_scale)
+	sm.set_shader_parameter("uv1_offset", m.uv1_offset)
+	if m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		sm.set_shader_parameter("alpha_cut", m.alpha_scissor_threshold)
+	sm.set_shader_parameter("fade_gone", NEAR_GONE)
+	sm.set_shader_parameter("fade_solid", NEAR_SOLID)
+	return sm
 
 
 ## A cloth texture with its colour taken out, kept for every soldier that wears it.
@@ -1232,6 +1266,17 @@ static func motion(person: Node) -> AnimationTree:
 	return person.get_node_or_null("Motion") as AnimationTree if person else null
 
 
+## A person the game needs whole wherever he stands (a man the player speaks with, follows or picks): never drawn by
+## the far crowd (vat_crowd.gd, 2026-12-03), his own skeleton and moves at any distance. Off again when that is over.
+static func keep_whole(person: Node, on := true) -> void:
+	if person == null:
+		return
+	if on:
+		person.set_meta("whole", true)
+	else:
+		person.remove_meta("whole")
+
+
 ## The move a person is making now.
 static func clip(person: Node) -> String:
 	var mo := motion(person)
@@ -1252,7 +1297,19 @@ static func once(person: Node3D, anim_name: String, speed := 1.0, hold := true) 
 		return 0.0
 	# The clip's own length, as the player gave it: callers time by length / speed.
 	var rate := speed * float(person.get_meta("tempo", 1.0))
-	return mo.play(anim_name, rate, hold, 0.0) * rate
+	var took: float = mo.play(anim_name, rate, hold, 0.0) * rate
+	_tell_crowd(person, anim_name, rate, true)
+	return took
+
+
+## The far crowd's ear (vat_crowd.gd sets it, 2026-12-03): told the move asked of a person, so a man drawn on the GPU
+## has his state machine looked at only when his move changes, never every frame. (person, move, rate, always)
+static var crowd_hook := Callable()
+
+
+static func _tell_crowd(person: Node3D, anim_name: String, rate: float, always := false) -> void:
+	if crowd_hook.is_valid():
+		crowd_hook.call(person, anim_name, rate, always)
 
 
 ## Whoever wants to know when a clip starts (soundscape.gd: footsteps, hammer
@@ -1288,6 +1345,7 @@ static func repeat(person: Node3D, anim_name: String, speed := 1.0) -> void:
 			person.set_meta("tempo", randf_range(0.85, 1.15))
 		mo.play(anim_name, speed * float(person.get_meta("tempo")), false, -1.0, true)
 		mo.sync_held()
+		_tell_crowd(person, anim_name, speed * float(person.get_meta("tempo")))
 		_started(person, anim_name, speed * float(person.get_meta("tempo")), true)
 
 
@@ -1296,6 +1354,7 @@ static func die(person: Node3D, anim_name: String, speed := 1.0) -> void:
 	var mo := motion(person)
 	if mo:
 		mo.die(anim_name, speed)
+		_tell_crowd(person, anim_name, speed, true)
 
 
 ## A set of moves of its own (a rider's seat), played as "<name>/<move>".
@@ -1347,4 +1406,5 @@ static func play(person: Node3D, anim_name: String, speed := 1.0, phase := -1.0)
 		person.set_meta("tempo", randf_range(0.85, 1.15))
 	mo.play(anim_name, speed * float(person.get_meta("tempo")), false, phase)
 	mo.sync_held()  # the move's tool in hand from its first frame
+	_tell_crowd(person, anim_name, speed * float(person.get_meta("tempo")))
 	_started(person, anim_name, speed * float(person.get_meta("tempo")), not preload("res://scripts/motion.gd").is_once(anim_name))

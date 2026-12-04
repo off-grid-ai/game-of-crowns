@@ -5,9 +5,9 @@ const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost prob
 ##
 ## Bodies (people.gd registers each one's player): Godot animates every skeleton
 ## every frame unless told otherwise, seen or not. Here a person near the camera
-## moves every frame, one further off every third frame (with the time it
+## moves every frame, one further off one frame in STRIDE, one past MID one in STRIDE_FAR (with the time it
 ## skipped, so they keep pace), and one off screen or past sight not at all
-## until they come back into view.
+## until they come back into view. A person's pose is worked out on a worker thread (Lane).
 ## Each time a body moves, its state machine also reads how fast the person is
 ## going (motion.gd), which drives their legs.
 ##
@@ -24,6 +24,11 @@ static var NEAR: float = preload("res://scripts/data.gd").num("people", "lod.nea
 ## casting shadows). Switched only when it changes (_shading), so a crowd costs no calls standing still.
 static var SHADOW_NEAR: float = preload("res://scripts/data.gd").num("people", "lod.shadow_near", 6.0)
 static var STRIDE: int = int(preload("res://scripts/data.gd").num("people", "lod.stride", 3))  # further off, one frame in this many (people.json lod.stride)
+## Past MID a body is a few dozen pixels: it moves one frame in STRIDE_FAR (people.json lod.mid, lod.stride_far), so
+## the crowd across a square costs a fraction of the near ones (2026-12-03, Mac: "use all 32 threads and the GPU,
+## nothing heavy on the main thread"; Kingsmere's process frame averaged 146 ms with hundreds of townsfolk posed).
+static var MID: float = preload("res://scripts/data.gd").num("people", "lod.mid", 10.0)
+static var STRIDE_FAR: int = int(preload("res://scripts/data.gd").num("people", "lod.stride_far", ceili(STRIDE * 1.5)))
 ## Frames between a body's looks at where it stands (people.json lod.recheck): its every() answer is kept that long,
 ## and each frame only that share of the realm's bodies is looked at afresh, so a crowd off screen or past sight costs
 ## nothing a frame (fps round 2026-11-15: 6.5 ms a frame walking every body to find the few that move).
@@ -37,10 +42,29 @@ static func use_graphics(smooth: bool) -> void:
 	NEAR = D.num("people", key + ".near", D.num("people", "lod.near", 6.0))
 	SHADOW_NEAR = D.num("people", key + ".shadow_near", D.num("people", "lod.shadow_near", 6.0))
 	STRIDE = int(D.num("people", key + ".stride", D.num("people", "lod.stride", 3)))
+	MID = D.num("people", key + ".mid", D.num("people", "lod.mid", 10.0))
+	STRIDE_FAR = maxi(STRIDE, int(D.num("people", key + ".stride_far", D.num("people", "lod.stride_far", ceili(STRIDE * 1.5)))))
+	VatCrowd.use_graphics(key)
 	_seen.clear()  # every body looked at afresh under the new reach
 
 
 static var RECHECK: int = maxi(1, int(preload("res://scripts/data.gd").num("people", "lod.recheck", 4)))
+## A still lens (2026-12-04 frame report: the per-body distance pass ran every frame though nothing had moved): while the
+## camera has gone less than STILL_MOVE world units and turned less than STILL_TURN radians since the last pass, and no
+## body was handed over, the distance pass (the share of looks, the shadow reach) is skipped and every() keeps its
+## answers; one share is still looked at every STILL_EVERY frames, so a walker crossing VatCrowd.AT or into sight is
+## caught (people.json lod.still_move, lod.still_turn, lod.still_every).
+static var STILL_MOVE: float = preload("res://scripts/data.gd").num("people", "lod.still_move", 0.05)
+static var STILL_TURN: float = preload("res://scripts/data.gd").num("people", "lod.still_turn", 0.005)
+static var STILL_EVERY: int = maxi(1, int(preload("res://scripts/data.gd").num("people", "lod.still_every", 12)))
+static var _still := false  # this frame's lens is still (_lens_still): every() keeps the answers it has
+static var _roster := 0  # bodies handed over so far (add): a new one ends a still spell
+var _roster_seen := -1
+var _lens := Transform3D()  # where the lens stood at the last distance pass
+var _lens_fov := -1.0
+## Frames the distance pass ran and was skipped: what the probe reads (tools/anim_lod_still_probe.gd).
+static var passes := 0
+static var skipped := 0
 static var DECIDE_S: float = preload("res://scripts/data.gd").num("people", "lod.decide_s", 30.0)  # game seconds between a person's decisions (people.json lod.decide_s)
 ## Milliseconds of a frame the minds may take (people.json lod.mind_budget_ms): minds due past it wait for the next
 ## frame, which starts where this one stopped (round robin), so a crowd arriving at once never holds a frame
@@ -51,6 +75,13 @@ static var MIND_BUDGET_MS: float = preload("res://scripts/data.gd").num("people"
 var _turn := 0  # where in _minds the next frame's thinking starts
 static var _woken := {}  # mind instance id -> WeakRef: minds something just happened to, decided first next frame (wake)
 const People = preload("res://scripts/people.gd")
+## The crowd on the GPU (2026-12-03, Mac: "the RTX PRO 6000 does the work; crowds must be cheap on the CPU without losing
+## the look"; "the main thread never calculates"): past VatCrowd.AT (people.json lod.vat, 6 units) a baked townsman is
+## an instance of his body's batch skinned on the GPU, his skeleton hidden and his state machine still; a skeleton is
+## kept only for the few nearer (or anyone People.keep_whole holds). The old far path (a skeleton posed at a stride
+## past MID) is gone for them. A man in the crowd is handed over on this node's RECHECK looks (_pick) and is never walked
+## here each frame: vat_crowd.gd writes his place in one batch a frame and steps his machine only when his move changes.
+const VatCrowd := preload("res://scripts/vat_crowd.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # on screen and how far out the lens is: the one decider
 const BODY_R := 0.22  # a body's height, its sphere for the screen test (head in view, feet not, still seen)
 
@@ -78,6 +109,10 @@ static func add(player: AnimationMixer, reach := -1.0) -> void:
 	if reach > 0.0:
 		player.set_meta("lod_reach", reach)
 	_players.append(weakref(player))
+	_roster += 1
+	# The meshes its shadow is switched on (_shade), found once here as the body is made, never in a frame's pass.
+	var body := player.get_parent()
+	_meshes[player.get_instance_id()] = body.find_children("*", "GeometryInstance3D", true, false) if body else []
 
 
 ## A person's mind thinks by distance from now on. False (and the mind keeps its
@@ -90,20 +125,30 @@ static func add_mind(mind: BTPlayer) -> bool:
 	return true
 
 
-var _shading := {}  # player instance id -> [casting now, the body's meshes]
+var _shading := {}  # player instance id -> casting now
+static var _meshes := {}  # player instance id -> the body's meshes as it was made (add)
 var _owed := {}  # player instance id -> time it hasn't been given yet
 var _mind_owed := {}  # mind instance id -> time it hasn't been given yet; a new mind starts on its own phase of DECIDE_S
+
+
+var _crowd: VatCrowd  # the crowd's batches (vat_crowd.gd)
+var _whole := {}  # player instance id -> WeakRef: the live bodies with skeletons, the ones walked every frame
 
 
 func _enter_tree() -> void:
 	process_priority = 100  # after the movers: a body is turned and its legs read the ground once it has moved this frame
 	ticking = true
+	if _crowd == null:
+		_crowd = VatCrowd.new()
+		_crowd.name = "FarCrowd"
+		add_child(_crowd)
 
 
 ## Leaving: every mind goes back to its own clock, so nobody freezes.
 func _exit_tree() -> void:
 	ticking = false
 	live.clear()
+	_whole.clear()
 	for w in _minds:
 		var m: BTPlayer = w.get_ref()
 		if m != null:
@@ -140,7 +185,7 @@ static func every(cam: Camera3D, body: Node3D, reach := -1.0) -> int:
 		return 1
 	var key := _key(body, reach)
 	var was: Array = _seen.get(key, [])
-	if not was.is_empty() and Engine.get_process_frames() - int(was[0]) < RECHECK:
+	if not was.is_empty() and (_still or Engine.get_process_frames() - int(was[0]) < RECHECK):
 		return was[1]
 	return _look(cam, body, reach, key)
 
@@ -163,24 +208,30 @@ static func _every(cam: Camera3D, body: Node3D, reach: float) -> int:
 		return 0  # past where a body is drawn, off screen, or the lens out at FAR (view_tier.gd): nothing moves
 	if d < NEAR:
 		return 1
-	return STRIDE
+	return STRIDE if d < MID else STRIDE_FAR
 
 
 ## Each frame a share of the bodies (1 in RECHECK) is looked at afresh: in sight it joins the live ones, out of it
 ## it leaves them. Only the live ones are walked every frame, to move on their frames with the time they are owed.
 func _animate(delta: float, vp: Viewport, cam: Camera3D) -> void:
-	_batch.clear()
-	_batch_dt.clear()
+	_crowd.cast_shadow = VatCrowd.AT < SHADOW_NEAR
 	_pick(delta, vp, cam)
-	_pose()
+	_rest_lanes()
+	_crowd.flush()
 
 
 ## The bodies to move this frame, each turned and its legs read (on the main thread: that reads and sets the scene);
-## their poses go to _batch, worked out by _pose on every core.
+## their poses are handed to their lanes (_queue), worked out on every core at the start of the next frame.
 func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
-	var count := _players.size()
-	var share := mini(count, ceili(float(count) / RECHECK))
 	var frame := Engine.get_process_frames()
+	_still = _lens_still(cam)
+	var looks := not _still or frame % STILL_EVERY == 0
+	if _still:
+		skipped += 1
+	else:
+		passes += 1
+	var count := _players.size()
+	var share := mini(count, ceili(float(count) / RECHECK)) if looks else 0
 	for k in share:
 		if _players.is_empty():
 			break
@@ -198,17 +249,29 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 		var id := p.get_instance_id()
 		if body == null or cam == null or p.get_viewport() != vp:
 			live[id] = w  # a close-up stage's own camera: moved every frame, as before
+			_whole[id] = w
 			continue
 		var reach := float(p.get_meta("lod_reach", -1.0))
 		if _look(cam, body, reach, _key(body, reach)) > 0:
 			live[id] = w
+			# Past VatCrowd.AT: the crowd draws him on the GPU and his tree is never posed or walked here (vat_crowd.gd).
+			if reach <= 0.0 and _crowd.takes(body, p, cam) and _crowd.enter(body, p):
+				_whole.erase(id)
+				_owed.erase(id)
+				continue
+			if _crowd.has(body):
+				_owed[id] = float(_owed.get(id, 0.0)) + _crowd.release(body)  # near again: his tree catches up on the time it stood still
+			_whole[id] = w
 		elif live.has(id):
 			live.erase(id)
+			_whole.erase(id)
 			_owed.erase(id)
-	for id in live.keys():
-		var p: AnimationMixer = live[id].get_ref()
+			_crowd.release(body)  # out of sight: whole again, nothing drawn for him
+	for id in _whole.keys():
+		var p: AnimationMixer = _whole[id].get_ref()
 		if p == null:
 			live.erase(id)
+			_whole.erase(id)
 			_owed.erase(id)
 			_shading.erase(id)
 			continue
@@ -219,47 +282,71 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 		if cam == null or p.get_viewport() != vp:
 			_queue(p, delta)
 			continue
-		var n := every(cam, body, float(p.get_meta("lod_reach", -1.0)))
+		var reach := float(p.get_meta("lod_reach", -1.0))
+		var n := every(cam, body, reach)
 		if n == 0:
 			live.erase(id)
+			_whole.erase(id)
 			_owed.erase(id)
 			continue
-		_shade(id, body, body.global_position.distance_to(cam.global_position) < SHADOW_NEAR)
 		if PerfTools.probing and n != 1:
 			PerfTools.seen_clip(People.clip(body))  # the ring's clips, counted for the VAT bake's list (perf.log)
 		var owed: float = _owed.get(id, 0.0) + delta
-		if n == 1 or (frame + id) % n == 0:  # the same frames moves_now gives the body's mover
+		var turn: bool = n == 1 or (frame + id) % n == 0  # the same frames moves_now gives the body's mover
+		if looks:
+			_shade(id, body.global_position.distance_to(cam.global_position) < SHADOW_NEAR)
+		if turn:
 			_queue(p, owed)
 			_owed.erase(id)
 		else:
 			_owed[id] = owed
 
 
+## Whether the lens is where it stood at the last distance pass (within STILL_MOVE and STILL_TURN, the same zoom) and no
+## body has been handed over since; when it is not, this frame's pass is the new mark.
+func _lens_still(cam: Camera3D) -> bool:
+	if cam == null:
+		return false
+	var xf := cam.global_transform
+	var same := _roster == _roster_seen and absf(cam.fov - _lens_fov) < 0.01 \
+		and xf.origin.distance_squared_to(_lens.origin) < STILL_MOVE * STILL_MOVE \
+		and xf.basis.z.normalized().distance_to(_lens.basis.z.normalized()) < STILL_TURN
+	if not same:
+		_lens = xf
+		_lens_fov = cam.fov
+		_roster_seen = _roster
+	return same
+
+
 ## Once round all the bodies: answers no one has asked for in a while (bodies gone) are dropped, and shading kept only
 ## for the living.
 func _forget(frame: int) -> void:
+	var keep := RECHECK * 8 * (STILL_EVERY if _still else 1)  # a still lens looks a share every STILL_EVERY frames
 	for key in _seen.keys():
-		if frame - int(_seen[key][0]) > RECHECK * 8:
+		if frame - int(_seen[key][0]) > keep:
 			_seen.erase(key)
 	for id in _shading.keys():
 		if not live.has(id) and not is_instance_valid(instance_from_id(id)):
 			_shading.erase(id)
+	for id in _meshes.keys():
+		if not is_instance_valid(instance_from_id(id)):
+			_meshes.erase(id)
 	for id in _mind_look.keys():
 		if frame - int(_mind_look[id][0]) > MIND_LOOK * 8:
 			_mind_look.erase(id)
+	for id in _lanes.keys():
+		if not is_instance_valid(_lanes[id]):
+			_lanes.erase(id)
+			_cold.erase(id)
 
 
-## A body casts a shadow near the lens and none past SHADOW_NEAR; its meshes are found once.
-func _shade(id: int, body: Node3D, near: bool) -> void:
-	var was: Array = _shading.get(id, [])
-	if was.is_empty():
-		was = [null, body.find_children("*", "GeometryInstance3D", true, false)]
-		_shading[id] = was
-	if was[0] == near:
+## A body casts a shadow near the lens and none past SHADOW_NEAR; its meshes were found as it was made (add).
+func _shade(id: int, near: bool) -> void:
+	if _shading.has(id) and bool(_shading[id]) == near:
 		return
-	was[0] = near
+	_shading[id] = near
 	var cast := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for g in was[1]:
+	for g in _meshes.get(id, []):
 		if is_instance_valid(g):
 			(g as GeometryInstance3D).cast_shadow = cast
 
@@ -362,29 +449,97 @@ static func moves_now(body: Node3D) -> bool:
 
 
 ## A body moves by the time it's owed: legs read the ground covered (motion.gd) here on the main thread, then its
-## state machine plays at the pace of its current move. A person's state machine (motion.gd) whose caches are built is
-## posed on the worker pool with the frame's others (_pose); the rest (a horse's, a beast's AnimationPlayer, and any
-## body cold since its caches went) here.
-var _batch: Array[AnimationMixer] = []
-var _batch_dt := PackedFloat64Array()
+## state machine plays at the pace of its current move. A horse's or a beast's AnimationPlayer is posed here; a
+## person's state machine (motion.gd) is handed to its lane (Lane), posed on a worker thread.
 func _queue(p: AnimationMixer, dt: float) -> void:
 	moved += 1
 	if not p.has_method("track"):
 		_advance(p, dt)
 		return
 	p.track(dt)
-	_batch.append(p)
-	_batch_dt.append(dt * float(p.get("speed")))
+	var step := dt * float(p.get("speed"))
+	var id := p.get_instance_id()
+	var had: Variant = _lanes.get(id)  # untyped: a freed lane in a typed variable is a script error, not a null
+	var lane: Lane = had if had != null and is_instance_valid(had) else _lane(p)
+	if _cold.has(id):
+		_cold.erase(id)
+		p.advance(step + lane.dt)  # builds its caches here, where it may look its skeleton up
+		lane.dt = 0.0
+		return
+	lane.dt += step
+	if not lane.is_processing():
+		lane.set_process(true)
+	_ran_now[id] = lane
 
 
-## Every queued pose worked out on the main thread. They went to Godot's WorkerThreadPool (2026-11-19), but an
-## AnimationTree's advance emits signals, which Godot allows only on the main thread: 16,130 "can't call
-## emit_signalp()" errors in one run and the pose never reached the skeleton, so 60-80% of the townsfolk in sight
-## stood in their T-pose (Kingsmere, 2026-11-20).
-func _pose() -> void:
-	for i in _batch.size():
-		_batch[i].advance(_batch_dt[i])
-	_batch.clear()
+## Every person's poses on every core (2026-12-03, Mac: "use all 32 threads and the GPU, nothing heavy on the main
+## thread"). Godot's profiler in Kingsmere: anim_lod._pose 3 ms plus most of a 146 ms frame in the engine posing
+## hundreds of townsfolk's AnimationTrees and skeletons, all on the main thread.
+## Each person's state machine (motion.gd) is its own scene thread group (Node.PROCESS_THREAD_GROUP_SUB_THREAD), and
+## its lane, an internal child, advances it there by the time the main thread worked out (_queue). Godot runs every
+## sub-thread group at once on its WorkerThreadPool, the main thread waiting, so nothing else in the scene moves
+## meanwhile. Inside its own group a tree may emit its signals, which is what sank the plain WorkerThreadPool tried on
+## 2026-11-19 (16,130 "can't call emit_signalp()" errors, the folk in T-pose). The tree writes only its own skeleton's
+## bones; the skeleton queues its update on the main group's locked call queue. Order -1: the groups run before the
+## main group in a frame, so that queue is flushed, and the skin drawn, in the same frame as the pose.
+## Only the state machine is threaded, never the whole town: a person's mover, mind and timers read the navigation
+## and shared tables, which only the main thread may touch.
+## A tree builds its track caches by looking its skeleton up by node path, which only the main thread may do: a tree
+## new to its lane, or whose caches Godot dropped (caches_cleared, a new move or library), is posed once here (_cold).
+class Lane extends Node:
+	var mixer: AnimationMixer
+	var dt := 0.0  # the time owed, set on the main thread, spent on the group's worker
+
+	func _ready() -> void:
+		set_process(dt > 0.0)
+
+	func _process(_delta: float) -> void:
+		if dt <= 0.0 or mixer == null:
+			return
+		var t := dt
+		dt = 0.0
+		mixer.advance(t)
+
+
+var _lanes := {}  # state machine instance id -> its Lane
+static var _cold := {}  # state machine instance id -> true: its caches are built on the main thread before a worker poses it
+var _ran := {}  # lanes given time last frame: those given none this frame stop processing (_rest_lanes)
+var _ran_now := {}
+
+
+func _lane(p: AnimationMixer) -> Lane:
+	var id := p.get_instance_id()
+	if p.process_thread_group != Node.PROCESS_THREAD_GROUP_SUB_THREAD:
+		p.process_thread_group_order = -1
+		p.process_thread_group = Node.PROCESS_THREAD_GROUP_SUB_THREAD
+	var lane := Lane.new()
+	lane.name = "LodLane"
+	lane.mixer = p
+	p.add_child(lane, false, Node.INTERNAL_MODE_BACK)  # internal: never duplicated or kept with a Life (people_store.gd)
+	_lanes[id] = lane
+	_cold[id] = true
+	for sig in [&"caches_cleared", &"animation_list_changed", &"animation_libraries_updated"]:
+		if not p.is_connected(sig, _chill.bind(id)):
+			p.connect(sig, _chill.bind(id))
+	return lane
+
+
+static func _chill(id: int) -> void:
+	_cold[id] = true
+
+
+## A lane given no time this frame stops processing, so a strided or unseen body's group costs the workers nothing.
+## Switched on the main thread only, and only when it changes.
+func _rest_lanes() -> void:
+	for id in _ran:
+		if not _ran_now.has(id):
+			var lane: Variant = _ran[id]
+			if is_instance_valid(lane) and (lane as Lane).dt <= 0.0:
+				(lane as Lane).set_process(false)
+	var was := _ran
+	_ran = _ran_now
+	_ran_now = was
+	_ran_now.clear()
 
 
 static func _advance(p: AnimationMixer, dt: float) -> void:
