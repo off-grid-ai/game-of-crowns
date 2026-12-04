@@ -34,7 +34,11 @@ drawn measurements belong on the GPU screen. The 135-345 ms spikes in those runs
   255 everywhere, so each card draws its black background. The other seven models' atlases cut out properly. Not
   the bake gate and not the shader's scissor (play5 with a discard cut-out: same squares). Fix: rebake them with
   tools/impostor_bake.gd on the GPU screen (gpu_screen.sh, --display-driver wayland), check every albedo has alpha
-  0..255, --import, play. Rebake started 02:2x into the worktree's own copy (old ones kept in /tmp/imp-old).
+  0..255, --import, play. A rebake at 02:25 on the Linux GPU screen (wayland, worktree copy) made all 11 atlases
+  opaque and Godot aborted on exit (134), so the bake itself loses the alpha: PhotoStudio's albedo pass or the
+  SubViewport's transparent_bg on this renderer. The good 7 were the 12-04 15:56 ones; the originals are kept
+  (worktree restored, nothing shipped). Next: find where the albedo pass drops alpha (addons/Imposter
+  albedo_maper / photostudio), fix the bake, rebake all 11, check alpha, --import, play.
 - Found, not fixed: `show council/royal/book` opened nothing visible in the autoplay (panels []), to check by hand.
 - The six gaps in docs/perf/MISSING_FROM_BAKE.md, now built in play again (no holes) and named.
 
