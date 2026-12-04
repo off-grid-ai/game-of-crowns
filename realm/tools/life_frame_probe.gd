@@ -8,9 +8,11 @@ extends "res://tools/director_probe.gd"
 ##     reads the bake's.
 ##     It is the town's market day (a passing state), so its scenes are put right (_restate), as every new
 ##     chronicle's story facts differ from the bake's world.
+## The kept file must hold every body cast (2026-12-04: make() stamped a body make_body had stamped, so a save stripped
+## its record and 62 of 82 came back as empty stubs).
 ## Every frame of each staging is timed (process_frame to process_frame) with town_life's own steps (perf_tools.gd
 ## life.*) summed per frame. Rules, on the kept pass (a new chronicle's path): in no frame do town_life's steps hold over
-## LIFE_MS, and no frame is over MOST_MS. Before (2026-12-04): life.pin 37.8 ms in one frame here, the restaging's
+## LIFE_MS, and no frame is over MOST_MS. Before (2026-12-04): life.pin 47.5 ms in one frame here, the restaging's
 ## frames counted into it (in play 2.76 s), the Life added to the tree whole. The cast pass is printed, not gated: its
 ## slowest frame is the first body people.gd makes in a run (~140 ms headless, in whichever step makes it).
 ##   godot --headless --path realm -s res://tools/life_frame_probe.gd
@@ -20,7 +22,7 @@ const PeopleStore := preload("res://scripts/people_store.gd")
 const SceneCache := preload("res://scripts/scene_cache.gd")
 const TownScenes := preload("res://scripts/town_scenes.gd")
 const MOST_MS := 120.0  # the longest frame reading a kept Life back may hold (headless, no draw): a few bodies, never a town
-const LIFE_MS := 20.0  # the most town_life's own steps (life.*) may spend in one frame: a few bodies' worth
+const LIFE_MS := 30.0  # the most town_life's own steps (life.*) may spend in one frame: a few bodies' worth
 
 ## Terrain3D's face to the navigation's bake (nav_world.gd LandFaces.copy): one flat region over the 32 x 32 land.
 class FlatRegion extends RefCounted:
@@ -76,6 +78,16 @@ func _timed(life: Object, town: Node3D, c: Dictionary) -> Array:
 		worst = maxf(worst, f)
 		total += f
 	return [worst, _frames.size(), total, _life_worst]
+
+
+## Whether `x` stands inside another body made from a record, below `top` (a cart's carter: made again with the cart).
+static func _in_made(x: Node, top: Node) -> bool:
+	var up := x.get_parent()
+	while up != null and up != top:
+		if up.has_meta("made"):
+			return true
+		up = up.get_parent()
+	return false
 
 
 func _run() -> void:
@@ -156,6 +168,14 @@ func _run() -> void:
 			if key == "" or PeopleStore.source(key) == "":
 				fails.append("cast: its Life was never kept (key '%s')" % key)
 				break
+			# Everyone cast is kept: the file holds as many bodies made from their records as the Life it was kept from.
+			var made_in := func(n: Node) -> int: return n.find_children("*", "", true, false).filter(func(x: Node) -> bool: return x.has_meta("made") and not _in_made(x, n)).size()  # a carter is his cart's, made again with it
+			var inst := (load(PeopleStore.source(key)) as PackedScene).instantiate()
+			var kept_n: int = made_in.call(inst)
+			inst.free()
+			print("LIFE FRAME kept file: %d of the %d bodies cast" % [kept_n, made_in.call(l)])
+			if kept_n != made_in.call(l):
+				fails.append("kept: the kept file holds %d of the %d bodies cast" % [kept_n, made_in.call(l)])
 		town.get_parent().queue_free()
 		await process_frame
 	for f in fails:

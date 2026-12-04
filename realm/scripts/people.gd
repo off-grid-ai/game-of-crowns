@@ -699,7 +699,8 @@ func _stamp(p: Node3D, maker: String, args: Array, was: Array) -> Node3D:
 		return p
 	var metas := PackedStringArray()
 	for m in p.get_meta_list():
-		metas.append(String(m))
+		if m != &"made":  # make() stamps a body make_body already stamped: listed, its record went with the metas a save strips (people_store.gd), and the body was packed an empty stub
+			metas.append(String(m))
 	p.set_meta("made", {"by": "res://scripts/people.gd", "fn": maker, "args": args, "seed": was[0], "state": was[1],
 		"recent": was[2], "dress": [was[3], was[4], was[5]], "metas": metas})
 	for c in p.get_children():
