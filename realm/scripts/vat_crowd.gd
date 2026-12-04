@@ -22,7 +22,7 @@ const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own 
 const People := preload("res://scripts/people.gd")
 const Data := preload("res://scripts/data.gd")
 const Clock := preload("res://scripts/world_clock.gd")
-const Motion := preload("res://scripts/motion.gd")
+const Gait := preload("res://scripts/gait.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Bulk := preload("res://scripts/bulk.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's staging pot (spend_ok): entries and steps paced
@@ -56,8 +56,10 @@ class Batch:
 class Rec:
 	var kind := ""
 	var body: Node3D
-	var mo: AnimationMixer
-	var skel: Node3D
+	var g: Gait  # how he moves (gait.gd): his clip, pace and time are read off it, never off a node
+	var view: Node  # his picture (motion.gd), when he has one; null for a townsman who is only his record
+	var skel: Node3D  # his skeleton, when he has one
+	var rig := Transform3D()  # where his skeleton stands in his own frame, for one with none (people.gd meta "rig")
 	var parts: Array = []  # [Batch, copy index]: his body first, then each mesh on his bones
 	var atts: Array[int] = []  # the bone attachments those meshes came from (instance ids), to see when they change
 	var xf := Transform3D()  # where his skeleton stood when last written
@@ -120,9 +122,9 @@ static func warm() -> void:
 		_ready_for(kind)
 
 
-## Whether `body` (a person, `mo` his state machine) is drawn by the crowd at this distance from the lens.
-func takes(body: Node3D, mo: AnimationMixer, cam: Camera3D) -> bool:
-	if not mo.has_method("track") or not mo.active or body.has_meta("whole") or not body.has_meta("body") or not body.is_visible_in_tree():
+## Whether `body` (a person with a gait) is drawn by the crowd at this distance from the lens.
+func takes(body: Node3D, cam: Camera3D) -> bool:
+	if People.gait(body) == null or body.has_meta("whole") or not body.has_meta("body") or not body.is_visible_in_tree():
 		return false
 	var at := AT - (MARGIN if has(body) else 0.0)
 	if body.global_position.distance_squared_to(cam.global_position) < at * at:
@@ -180,34 +182,43 @@ static func _ready_for(kind: String) -> bool:
 ## body's batch and in one for each mesh on his bones. False when he can't be (no skeleton, no bake). While his bake
 ## loads, or once the frame's pot is spent (a town's people arriving at once), he waits hidden (_waiting) and is taken
 ## in on a later frame: never posed whole meanwhile.
-func enter(body: Node3D, mo: AnimationMixer) -> bool:
+func enter(body: Node3D) -> bool:
 	var id := body.get_instance_id()
 	if _rec.has(id) or _waiting.has(id):
 		return true
 	var kind := String(body.get_meta("body"))
 	var skel: Skeleton3D = body.find_child("GeneralSkeleton", true, false)
-	if skel == null:
+	if skel == null and not body.has_meta(&"rig"):
 		return false
 	if not _ready_for(kind) or not ViewTier.spend_ok(&"crowd.enter"):
 		if int((_baked[kind] as Dictionary)["state"]) < 0:
 			return false
-		_waiting[id] = [body, mo, Clock.seconds()]
-		skel.visible = false
+		_waiting[id] = [body, body.get_node_or_null("Motion"), Clock.seconds()]
+		if skel:
+			skel.visible = false
 		return true
-	return _enter_now(body, mo, kind, skel)
+	return _enter_now(body, kind, skel)
 
 
-func _enter_now(body: Node3D, mo: AnimationMixer, kind: String, skel: Skeleton3D) -> bool:
+func _enter_now(body: Node3D, kind: String, skel: Skeleton3D) -> bool:
 	var id := body.get_instance_id()
+	var g := People.gait(body)
 	var k := _body_batch(kind, skel)
-	if k == null:
+	if k == null or g == null:
 		return false
 	var r := Rec.new()
 	r.kind = kind
 	r.body = body
-	r.mo = mo
+	r.g = g
+	r.view = body.get_node_or_null("Motion")
 	r.skel = skel
-	for mi in skel.get_children():
+	r.rig = body.get_meta(&"rig", Transform3D()) if skel == null else Transform3D()
+	var dyed: Variant = body.get_meta(&"dye") if body.has_meta(&"dye") else null  # a townsman with no skeleton keeps his on him
+	if dyed is Color:
+		var c: Color = dyed
+		r.dye = float((c.r8 << 16) | (c.g8 << 8) | c.b8)
+		r.dye_a = c.a
+	for mi in (skel.get_children() if skel else []):
 		if mi is GeometryInstance3D:
 			# The dye as people.gd _mask_dye laid it, from its meta: get_instance_shader_parameter is a RenderingServer
 			# getter, the main thread waiting on the render thread once for every man entering the tier.
@@ -218,20 +229,21 @@ func _enter_now(body: Node3D, mo: AnimationMixer, kind: String, skel: Skeleton3D
 				r.dye_a = c.a
 				break
 	var now := Clock.seconds()
-	r.xf = skel.global_transform
+	r.xf = _xf(r)
 	r.w_pos = r.xf.origin
 	r.w_t = now
 	r.synced = now
-	r.walk = float(mo.call("_leg_pace", "walk"))
-	r.run = float(mo.call("_leg_pace", "run"))
-	r.gait = _gait(r, float(mo.get("_pace")))
+	r.walk = g._leg_pace("walk")
+	r.run = g._leg_pace("run")
+	r.gait = _gait(r, g._pace)
 	r.parts.append([k, _add(k, id)])
 	_rec[id] = r
 	_read(r, now, true)
 	_attachments(r)
 	_write_all(r)
-	skel.visible = false
-	for n in [body, mo]:
+	if skel:
+		skel.visible = false
+	for n in ([body, r.view] if r.view else [body]):
 		if not (n as Node).tree_exiting.is_connected(_gone.bind(id)):
 			(n as Node).tree_exiting.connect(_gone.bind(id), CONNECT_ONE_SHOT)
 	if not body.visibility_changed.is_connected(_hidden.bind(id)):
@@ -279,7 +291,7 @@ func _take_in() -> void:
 	for id in _waiting.keys():
 		var w: Array = _waiting[id]
 		var body: Variant = w[0]
-		if not is_instance_valid(body) or not is_instance_valid(w[1]) or not (body as Node3D).is_inside_tree():
+		if not is_instance_valid(body) or not (body as Node3D).is_inside_tree() or People.gait(body) == null:
 			_waiting.erase(id)
 			continue
 		if not (body as Node3D).is_visible_in_tree():
@@ -296,7 +308,7 @@ func _take_in() -> void:
 			return
 		_waiting.erase(id)
 		var skel := (body as Node3D).find_child("GeneralSkeleton", true, false) as Skeleton3D
-		if skel == null or not _enter_now(body, w[1], kind, skel):
+		if (skel == null and not (body as Node3D).has_meta(&"rig")) or not _enter_now(body, kind, skel):
 			_show(body, w[1])
 			continue
 		var r: Rec = _rec[id]
@@ -320,10 +332,9 @@ func _free(id: int) -> void:
 	var r: Rec = _rec[id]
 	_rec.erase(id)
 	_due.erase(id)
-	if is_instance_valid(r.skel) and not (is_instance_valid(r.mo) and r.mo.has_meta(&"unposed")):
+	if is_instance_valid(r.skel) and not (is_instance_valid(r.view) and r.view.has_meta(&"unposed")):
 		r.skel.visible = true  # one never posed stays hidden until anim_lod poses him (its add, posed)
-	if is_instance_valid(r.mo):
-		r.mo.set("_last", Vector3.INF)  # his legs read the ground afresh, not the whole way since he was last stepped
+	r.g._last = Vector3.INF  # his legs read the ground afresh, not the whole way since he was last stepped
 	for p in r.parts:
 		_take(p[0], p[1])
 
@@ -335,7 +346,7 @@ func _asked(person: Node3D, anim_name: String, rate: float, always: bool) -> voi
 	if r == null:
 		return
 	var key := anim_name if anim_name in People.WALKS else "%s@%.2f" % [anim_name, rate]
-	var again := Motion.is_once(anim_name) and not (r.st.begins_with("once") or r.st.begins_with("hold"))
+	var again := Gait.is_once(anim_name) and not (r.st.begins_with("once") or r.st.begins_with("hold"))
 	if key == r.asked and not again and not always:
 		return
 	r.asked = key
@@ -350,7 +361,7 @@ func flush() -> void:
 	var now := Clock.seconds()
 	for id in _rec:
 		var r: Rec = _rec[id]
-		var xf: Transform3D = r.skel.global_transform
+		var xf := _xf(r)
 		if xf != r.xf:
 			r.xf = xf
 			for p in r.parts:
@@ -367,7 +378,7 @@ func flush() -> void:
 				r.gait = g
 				_due[id] = true
 				if g == 0:
-					r.due = now + Motion.SETTLE + WINDOW  # a move wished while he walked comes back once he has stood
+					r.due = now + Gait.SETTLE + WINDOW  # a move wished while he walked comes back once he has stood
 			elif g > 0 and r.st == "rest":
 				_cadence(r, pace, now)
 		if now >= r.ends or now >= r.due:
@@ -376,7 +387,7 @@ func flush() -> void:
 	# rest are stepped next frame, first (a town's scene changing asks a new move of all its people at once).
 	for id in _due.keys():
 		var r: Rec = _rec.get(id)
-		if r != null and is_instance_valid(r.mo):
+		if r != null and is_instance_valid(r.body):
 			if not ViewTier.spend_ok(&"crowd.step"):
 				break
 			_step(r, now)
@@ -396,9 +407,14 @@ func flush() -> void:
 		Bulk.send(k.mmi, k.buf, k.cap, k.slots.size(), k.box.grow(1.5))
 
 
-## Still, walking or running, as motion.gd current() picks the legs' clip.
+## Where his skeleton stands in the world: his own, or his place times where it would stand in him (one with none).
+static func _xf(r: Rec) -> Transform3D:
+	return r.skel.global_transform if is_instance_valid(r.skel) else r.body.global_transform * r.rig
+
+
+## Still, walking or running, as gait.gd current() picks the legs' clip.
 static func _gait(r: Rec, pace: float) -> int:
-	if pace <= Motion.MOVING:
+	if pace <= Gait.MOVING:
 		return 0
 	return 1 if pace <= (r.walk + r.run) * 0.5 else 2
 
@@ -407,10 +423,10 @@ static func _gait(r: Rec, pace: float) -> int:
 ## the new rate, when it changes by a tenth or more.
 func _cadence(r: Rec, pace: float, now: float) -> void:
 	var speed := maxf(1.0, pace / maxf(r.run, 0.001))
-	if pace > r.walk * 0.12 and pace < r.walk * Motion.STEP_CEIL:
-		speed = maxf(Motion.STEP_FLOOR, pace / maxf(r.walk, 0.001))
-	elif pace >= r.walk * Motion.STEP_CEIL and pace < r.run:
-		speed = maxf(Motion.STEP_FLOOR, pace / maxf(r.run, 0.001))
+	if pace > r.walk * 0.12 and pace < r.walk * Gait.STEP_CEIL:
+		speed = maxf(Gait.STEP_FLOOR, pace / maxf(r.walk, 0.001))
+	elif pace >= r.walk * Gait.STEP_CEIL and pace < r.run:
+		speed = maxf(Gait.STEP_FLOOR, pace / maxf(r.run, 0.001))
 	var fps := float((_baked[r.kind] as Dictionary)["fps"])
 	var want := fps * speed
 	if r.rate <= 0.0 or absf(want - r.rate) < r.rate * 0.1:
@@ -427,13 +443,12 @@ func _step(r: Rec, now: float) -> void:
 	r.synced = now
 	if r.due <= now:
 		r.due = INF
-	# His legs read the pace measured here, not the whole way since he was last stepped.
-	r.mo.set("_last", r.xf.origin - r.vel * owed)
-	r.mo.call("track", owed)
-	r.mo.advance(owed * float(r.mo.get("speed")))
-	r.mo.remove_meta(&"unposed")  # posed now (his skeleton stays hidden while he is in the crowd)
-	r.walk = float(r.mo.call("_leg_pace", "walk"))
-	r.run = float(r.mo.call("_leg_pace", "run"))
+	# His legs read the pace measured here, not the whole way since he was last stepped. Only his gait is stepped: a
+	# picture he has is not posed while he is in the crowd (it is given the time it is owed when he is near again).
+	r.g._last = r.body.global_position - r.vel * owed
+	r.g.track(owed)
+	r.walk = r.g._leg_pace("walk")
+	r.run = r.g._leg_pace("run")
 	_read(r, now, false)
 	_attachments(r)
 	_write_all(r)
@@ -444,11 +459,10 @@ func _step(r: Rec, now: float) -> void:
 func _read(r: Rec, now: float, first: bool) -> void:
 	var b: Dictionary = _baked[r.kind]
 	var table: Dictionary = b["table"]
-	var go: AnimationNodeStateMachinePlayback = r.mo.get("_go")
-	var st := String(go.get_current_node()) if go else ""
-	var clip := String(r.mo.call("held_clip"))
+	var st := r.g._now()
+	var clip := r.g.held_clip()
 	if not table.has(clip):
-		clip = String(r.mo.call("current"))
+		clip = r.g.current()
 	if not table.has(clip):
 		var instead := "Walk" if r.gait > 0 else "Idle"
 		if not _missing.has(clip):
@@ -459,17 +473,17 @@ func _read(r: Rec, now: float, first: bool) -> void:
 			return
 	var row: Array = table[clip]
 	var fps := float(b["fps"])
-	var speed := maxf(float(r.mo.get("speed")), 0.01)
+	var speed := maxf(r.g.speed, 0.01)
 	var once := st.begins_with("once") or st.begins_with("hold") or st == "dead"
 	var rate := -fps * speed if once else fps * speed
 	if first or clip != r.clip or st != r.st:
 		# A new move: a one-off from where the machine has it, a standing loop where his machine stands in it, the legs'
 		# loop at his own point (each townsman out of step with his neighbours, as motion.gd's phase).
 		var into := 0.0
-		if st == "rest" or not go:
+		if st == "rest":
 			into = fposmod(float(r.body.get_instance_id()) * 0.6180339, 1.0) * float(row[3])
 		else:
-			into = go.get_current_play_position()
+			into = r.g.position()
 		if not first:
 			r.prev = r.cur
 			r.pstart = r.start
@@ -495,6 +509,8 @@ func _read(r: Rec, now: float, first: bool) -> void:
 ## their meshes in a batch of its own, following its bone's baked track. Looked at only when his move changes (a tool
 ## comes and goes with the move: Weapons.hold_for, called as his machine steps).
 func _attachments(r: Rec) -> void:
+	if r.skel == null:
+		return
 	var ats: Array[int] = []
 	var nodes: Array[BoneAttachment3D] = []
 	for c in r.skel.get_children():
@@ -660,7 +676,7 @@ func _body_batch(kind: String, skel: Skeleton3D) -> Batch:
 	for s in mesh.get_surface_count():
 		var src: Material = null
 		var name: String = names[s] if s < names.size() else ""
-		var mi := skel.get_node_or_null(NodePath(name.get_slice(":", 0))) as MeshInstance3D
+		var mi := skel.get_node_or_null(NodePath(name.get_slice(":", 0))) as MeshInstance3D if skel else null
 		if mi and mi.mesh:
 			src = mi.get_active_material(int(name.get_slice(":", 1)))
 		mesh.surface_set_material(s, _material(kind, src, -1, Transform3D.IDENTITY, 0.0))

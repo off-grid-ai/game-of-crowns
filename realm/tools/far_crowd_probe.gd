@@ -58,7 +58,7 @@ func _run() -> void:
 		var p: Node3D = maker.make(rng, "peasant" if i % 2 == 0 else "townsfolk")
 		if p == null:
 			continue
-		var a := TAU * float(i) / float(N) * 0.25 - PI * 0.125
+		var a := (float(i) / float(N) - 0.5) * deg_to_rad(50.0)  # all in the lens's view
 		p.position = Vector3(sin(a) * FAR, 0.0, -cos(a) * FAR)
 		town.add_child(p)
 		NpcMind.give(p, "trade", func(_q: Vector3) -> float: return 0.0, i)
@@ -66,11 +66,23 @@ func _run() -> void:
 	for i in SETTLE:
 		await process_frame
 	var fails: Array[String] = []
+	# A townsman in a kit outfit (people.gd _make: only when the one cast body there is would stand beside itself) has no
+	# crowd bake: he stays whole, and is named, not counted.
+	var kits := made.filter(func(p: Node3D) -> bool: return not p.has_meta("body"))
+	made = made.filter(func(p: Node3D) -> bool: return p.has_meta("body"))
+	print("FAR CROWD %d in kit outfits (no bake: whole at any distance)" % kits.size())
 	var banned := {}
 	for p in made:
 		for b in BANNED:
 			banned[b] = int(banned.get(b, 0)) + p.find_children("*", b, true, false).size()
 	var nodes := _count(town) - before
+	for k in kits:
+		nodes -= _count(k)
+	var crowd: Node = lod.get("_crowd")
+	var drawn := made.filter(func(p: Node3D) -> bool: return crowd.has(p)).size()
+	print("FAR CROWD %d of %d drawn by the GPU crowd; not: %s" % [drawn, made.size(), made.filter(func(p: Node3D) -> bool: return not crowd.has(p)).map(func(p: Node3D) -> String: return "%s (%s)" % [p.get_meta("body", "-"), p.position])])
+	if drawn < made.size():
+		fails.append("%d of %d townsmen past the ring are not in the GPU crowd" % [made.size() - drawn, made.size()])
 	print("FAR CROWD %d townsmen at %.1f: %d nodes (%.1f each), %s" % [made.size(), FAR, nodes, float(nodes) / maxf(made.size(), 1), banned])
 	for b in BANNED:
 		if int(banned[b]) > 0:

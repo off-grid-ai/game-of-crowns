@@ -276,7 +276,7 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 		if _look(cam, body, reach, _key(body, reach)) > 0:
 			live[id] = w
 			# Past VatCrowd.AT: the crowd draws him on the GPU and his tree is never posed or walked here (vat_crowd.gd).
-			if reach <= 0.0 and _crowd.takes(body, p, cam) and _crowd.enter(body, p):
+			if reach <= 0.0 and _crowd.takes(body, cam) and _crowd.enter(body):
 				_whole.erase(id)
 				_owed.erase(id)
 				continue
