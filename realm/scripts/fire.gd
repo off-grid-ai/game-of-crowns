@@ -33,6 +33,19 @@ var _spreads := {}  # town id -> {left: [homes still to catch], lit: [homes caug
 var _told := {}  # "town:home" -> true: a house that caught, told to the bridge, until the mirror has it (kindled)
 var _lines := {}  # town id -> {key: the house it works at, folk: [their minds]}: the town's bucket line
 var _tick := 0.0
+## Only the towns whose fire may have changed are matched to the fact, and only while on screen (Mac 2026-12-04: work
+## only on what changed, only within the view; the frame report had every town's houses sorted and shuffled each
+## second). A town is due when its record changed (the store's record_changed: its burnt share, the houses kindled),
+## it stood (raised, or built anew: towns.gd's town_stood), or a fire of its own went out or a spread ended; every
+## town only on a new chronicle. A due town off the screen waits there till it's seen.
+const ViewTier := preload("res://scripts/view_tier.gd")
+const SEEN_R := 6.0  # world units round a town's heart that count as the town being on screen
+var _due := {}  # town id -> true
+var _all := true
+var _hooked: Node = null
+var _g_was := Vector3.INF  # the wind's push the smoke was last given
+var _shells_was := -1
+var looked := 0  # towns matched to the fact so far (the probe counts them)
 
 
 static func knobs() -> Dictionary:
@@ -56,6 +69,30 @@ static func apply(m: Node) -> void:
 
 func _ready() -> void:
 	live = self
+	add_to_group(&"host_views")  # towns.gd tells this group each town that stands (town_stood)
+
+
+## A town stood (raised, or built anew on a sack): its burnt houses are laid on it at the next look it's seen; the
+## shells that went with its old root are let go.
+func town_stood(root: Node3D) -> void:
+	var id := int(root.get_meta("city", -1))
+	if id < 0:
+		return
+	_due[id] = true
+	var head := "%d:" % id
+	for key in _burnt.keys():
+		if String(key).begins_with(head) and not is_instance_valid(_burnt[key]["shell"]):
+			_burnt.erase(key)
+
+
+func _on_record(kind: String, id: int, _now: Dictionary, _was: Dictionary) -> void:
+	if kind == "cities":
+		_due[id] = true
+
+
+## A house's fire out, or a town's spread over: the town is matched to the fact again.
+func _town_of(key: String) -> int:
+	return int(String(key).get_slice(":", 0))
 
 
 func _exit_tree() -> void:
@@ -366,6 +403,7 @@ func _follow_spreads() -> void:
 
 
 func _end_spread(id: int) -> void:
+	_due[id] = true
 	var t = _spreads[id].get("timer")
 	if t != null and is_instance_valid(t):
 		t.queue_free()
@@ -561,36 +599,32 @@ func _process_timed(delta: float) -> void:
 	for key in _burning.keys():
 		if not is_instance_valid(_burning[key]):
 			_burning.erase(key)  # its town was built anew mid-fire
+			_due[_town_of(key)] = true
 	_follow_spreads()
-	for key in _burnt.keys():
-		if not is_instance_valid(_burnt[key]["shell"]):
-			_burnt.erase(key)  # its town was built anew: charred again below
-	for id in main.towns.towns:
+	var st: Node = main.get("awareness")
+	if st != _hooked:
+		_hooked = st
+		_all = true
+		if st:
+			st.record_changed.connect(_on_record)
+			st.cleared.connect(func(): _all = true)
+	if _all:
+		_all = false
+		for id in main.towns.towns:
+			_due[id] = true
+	var growing: Dictionary = main.towns.get("_queue") if main.towns.get("_queue") is Dictionary else {}
+	for id in _due.keys():
+		if not main.towns.towns.has(id):
+			_due.erase(id)  # fallen: its shells went with it
+			continue
 		var root: Node3D = main.towns.towns[id]["node"]
 		if not is_instance_valid(root):
-			continue
-		var homes: Array = root.get_meta("homes", [])
-		if homes.is_empty():
-			continue
-		# Burnt: the houses the fact names (kindled, and those just told it), then, by the town's own order, as
-		# many more as its burnt share counts past them. The rest stand whole (the realm rebuilt them).
-		var named: Array = named_homes(_kindled_of(id), homes)
-		var told: Array = []
-		for key in _told.keys():
-			if String(key).begins_with("%d:" % id):
-				if named.has(int(String(key).get_slice(":", 1))):
-					_told.erase(key)  # the mirror has it now
-				else:
-					told.append(int(String(key).get_slice(":", 1)))
-		var burnt := burnt_homes(named, told, _burnt_share(id), share_order(id, homes))
-		for h in homes.size():
-			var key := "%d:%d" % [id, h]
-			if _waiting(id, h) or _burning.has(key):
-				continue  # its turn to catch hasn't come, or it burns now: as it stands
-			if burnt.has(h):
-				_char(root, key, homes[h])  # charred while the fact says so
-			elif _burnt.has(key):
-				_mend(key)
+			continue  # being built: town_stood says when it stands
+		if not ViewTier.on_screen(root.global_position, SEEN_R):
+			continue  # off the screen: matched once it's seen
+		if not growing.has(id):
+			_due.erase(id)  # a town with new pieces to lay stays due: its houses may be laid anew
+		_match(id, root)
 	# Fewer flames and embers on the far fires (data fire.json lod: full to near, down to far_share by far):
 	# many houses can burn at once. The smoke keeps whole: it's what's seen across the town.
 	var lk: Dictionary = knobs().get("lod", {})
@@ -606,12 +640,58 @@ func _process_timed(delta: float) -> void:
 				p.set_meta("lod", lod)
 				_ratio(p, float(p.get_meta("want")))
 	var g := _drift()
-	var lit: Array = _burning.values() + _burnt.values().map(func(b): return b["shell"])  # the fires and the smouldering shells
+	# The fires burning now each look; the smouldering shells only when the wind moved or a shell came or went.
+	var lit: Array = _burning.values()
+	if g.distance_to(_g_was) > 0.01 or _burnt.size() != _shells_was:
+		_g_was = g
+		_shells_was = _burnt.size()
+		lit += _burnt.values().map(func(b): return b["shell"])
 	for f in lit:
 		if is_instance_valid(f):
 			for p in (f as Node3D).get_children():
 				if p is GPUParticles3D and p.has_meta("drift"):
 					((p as GPUParticles3D).process_material as ParticleProcessMaterial).gravity = g * float(p.get_meta("drift")) + Vector3(0, float(p.get_meta("lift", 0.0)), 0)
+
+
+## One town's burnt houses matched to the fact: the houses the fact names (kindled, and those just told it), then, by
+## the town's own order, as many more as its burnt share counts past them, charred; the rest stand whole (the realm
+## rebuilt them).
+func _match(id: int, root: Node3D) -> void:
+	looked += 1
+	var homes: Array = root.get_meta("homes", [])
+	if homes.is_empty():
+		return
+	var named: Array = named_homes(_kindled_of(id), homes)
+	var told: Array = []
+	for key in _told.keys():
+		if String(key).begins_with("%d:" % id):
+			if named.has(int(String(key).get_slice(":", 1))):
+				_told.erase(key)  # the mirror has it now
+			else:
+				told.append(int(String(key).get_slice(":", 1)))
+	var share := _burnt_share(id)
+	if named.is_empty() and told.is_empty() and share <= 0.0 and not _burnt_in(id):
+		return  # nothing burnt here, nothing to mend: no order to make
+	var burnt := burnt_homes(named, told, share, share_order(id, homes))
+	for h in homes.size():
+		var key := "%d:%d" % [id, h]
+		if _waiting(id, h) or _burning.has(key):
+			continue  # its turn to catch hasn't come, or it burns now: as it stands
+		if _burnt.has(key) and not is_instance_valid(_burnt[key]["shell"]):
+			_burnt.erase(key)  # its town was built anew: charred again below
+		if burnt.has(h):
+			_char(root, key, homes[h])  # charred while the fact says so
+		elif _burnt.has(key):
+			_mend(key)
+
+
+## Whether any house of a town stands charred.
+func _burnt_in(id: int) -> bool:
+	var head := "%d:" % id
+	for key in _burnt:
+		if String(key).begins_with(head):
+			return true
+	return false
 
 
 ## The wind's push on smoke and embers (world units/s² per unit of drift), from the one wind.
@@ -760,6 +840,7 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 	tw.tween_interval(smoke.lifetime)
 	tw.tween_callback(func():
 		_burning.erase(key)
+		_due[_town_of(key)] = true
 		fire.queue_free())
 
 
