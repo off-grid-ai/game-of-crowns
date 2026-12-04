@@ -99,6 +99,7 @@ func _step(parts: Dictionary) -> int:
 	NavWorld._hold()
 	parts["confirm"] = int(parts.get("confirm", 0)) + Time.get_ticks_usec() - t
 	t = Time.get_ticks_usec()
+	NavWorld._collect()
 	NavWorld._watch()
 	parts["watch"] = int(parts.get("watch", 0)) + Time.get_ticks_usec() - t
 	t = Time.get_ticks_usec()
