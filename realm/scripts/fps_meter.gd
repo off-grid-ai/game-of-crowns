@@ -49,6 +49,7 @@ func _process(delta: float) -> void:
 
 
 func _process_timed(delta: float) -> void:
+	_census_step()
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -82,7 +83,10 @@ func _process_timed(delta: float) -> void:
 		# Under a screen that covers the window the realm isn't drawn (world_cover.gd): say so, not what the lens frames.
 		var covered := preload("res://scripts/world_cover.gd").covered()
 		_scene = "the realm isn't drawn (a screen covers it)" if covered else _drawn()
-		_tris = "" if covered else DrawCensus.line(get_viewport().get_camera_3d(), get_parent())
+		if covered:
+			_tris = ""
+		elif _walk == null:
+			_walk = DrawCensus.Walk.new(get_parent())  # walked a slice a frame from _census_step, counted on a worker
 		_log(lines)
 	if _scene != "":
 		lines.append(_scene)
@@ -93,6 +97,30 @@ func _process_timed(delta: float) -> void:
 		lines.append("testing: " + testing)
 	# A card up (ui.cards: a town, a story, the court): the rate alone, so the details never lie over the card.
 	label.text = lines[0] if mode == "rate" or _card_up() else "\n".join(lines)
+
+
+## The census under way: a slice of the walk each frame on the frame's budget; once walked, counted against the lens on
+## a worker (Jobs) and its line shown when it lands.
+var _walk: DrawCensus.Walk = null
+var _counting := false
+func _census_step() -> void:
+	if _walk == null or _counting:
+		return
+	var main := get_parent()
+	if main == null or not _walk.step():
+		return
+	var cam := get_viewport().get_camera_3d()
+	var rows := _walk.rows
+	_walk = null
+	if cam == null:
+		return
+	var planes: Array = cam.get_frustum()
+	var eye := cam.global_position
+	_counting = true
+	get_node("/root/Jobs").run(func() -> String: return DrawCensus.line_of(DrawCensus.Walk.count(rows, planes, eye)),
+		func(l: String) -> void:
+			_counting = false
+			_tris = l, "census")
 
 
 ## Whether one of the interface's cards is on screen (ui.gd cards, the one card slot).

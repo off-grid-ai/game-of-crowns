@@ -59,7 +59,11 @@ static func by_part(cam: Camera3D, main: Node) -> Dictionary:
 
 ## The census as one line, the dearest eight parts (the frame-rate card; the shot harness's budget check).
 static func line(cam: Camera3D, main: Node) -> String:
-	var c := by_part(cam, main)
+	return line_of(by_part(cam, main))
+
+
+## A census (by_part's, or a Walk's counted on a worker) as the card's line.
+static func line_of(c: Dictionary) -> String:
 	if c.is_empty():
 		return ""
 	var by: Dictionary = c["by"]
@@ -79,6 +83,91 @@ static func line(cam: Camera3D, main: Node) -> String:
 	for k in ck.slice(0, 8):
 		co.append("%s %d" % [k, calls[k]])
 	return "triangles: " + ", ".join(out) + "  (of %.1fM, full detail) | calls: " % (int(c["all"]) / 1000000.0) + ", ".join(co) + "  (of %d, no shadows)" % sum
+
+
+## The census for the frame-rate card, walked a slice a frame on the frame's budget (ViewTier.spend_ok) and counted on
+## a worker (Jobs): the whole tree walked and every box tested on one frame was 150-340 ms every two seconds in
+## Kingsmere (Mac's screen, 2026-12-04). The main thread only reads each drawn thing's box, range, triangles and part
+## (step); count() is pure and runs on a worker. A hidden branch is never walked into.
+class Walk extends RefCounted:
+	const Census := preload("res://scripts/draw_census.gd")
+	static var _parts := {}  # a drawn thing's instance id -> its part (Census._part), named once
+	var stack: Array = []
+	var rows: Array = []  # [world box, range begin, range end, triangles, part, calls key, surfaces]
+	var main: Node
+
+	func _init(m: Node) -> void:
+		main = m
+		if _parts.size() > 50000:
+			_parts.clear()  # things long freed: named afresh
+		stack = [m]
+		var bulk := m.get_tree().root.get_node_or_null("Bulk")  # bulk.gd's batches stand under the tree's root
+		if bulk:
+			stack.append(bulk)
+
+	## Walks on while the frame's pot lasts; true once every branch is read.
+	func step() -> bool:
+		while not stack.is_empty() and preload("res://scripts/view_tier.gd").spend_ok(&"census"):
+			for i in 64:
+				if stack.is_empty():
+					break
+				var n: Node = stack.pop_back()
+				if not is_instance_valid(n):
+					continue
+				if n is Node3D and not (n as Node3D).visible:
+					continue
+				if n is GeometryInstance3D:
+					_read(n as GeometryInstance3D)
+				stack.append_array(n.get_children())
+		return stack.is_empty()
+
+	func _read(g: GeometryInstance3D) -> void:
+		var mesh: Mesh = null
+		var count := 1
+		if g is MultiMeshInstance3D:
+			var mm := (g as MultiMeshInstance3D).multimesh
+			if mm == null:
+				return
+			mesh = mm.mesh
+			count = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+		elif g is MeshInstance3D:
+			mesh = (g as MeshInstance3D).mesh
+		if mesh == null or count == 0:
+			return
+		var k: String = _parts.get(g.get_instance_id(), "")
+		if k == "":
+			k = Census._part(g, main)
+			_parts[g.get_instance_id()] = k
+		# A batch's box from its own custom box, else its mesh's: MultiMeshInstance3D.get_aabb asks the render thread.
+		var box: AABB = g.get_aabb() if not g is MultiMeshInstance3D else ((g as MultiMeshInstance3D).multimesh.custom_aabb if (g as MultiMeshInstance3D).multimesh.custom_aabb.has_volume() else mesh.get_aabb())
+		rows.append([g.global_transform * box, g.visibility_range_begin, g.visibility_range_end, Census._tris_of(mesh) * count,
+			k, Census._where(g, main) if g is MeshInstance3D else k, maxi(1, mesh.get_surface_count())])
+
+	## The rows against the lens (its planes and place, read on the main thread when the walk ended): by_part's census.
+	static func count(rows: Array, planes: Array, eye: Vector3) -> Dictionary:
+		var by := {}
+		var calls := {}
+		var all := 0
+		var wide: Array = []
+		for r: Array in rows:
+			var box: AABB = r[0]
+			var d := eye.distance_to(box.get_center())
+			if d < float(r[1]) or (float(r[2]) > 0.0 and d > float(r[2])):
+				continue
+			var inside := true
+			for pl: Plane in planes:
+				if pl.distance_to(box.get_support(-pl.normal)) > 0.0:
+					inside = false
+					break
+			if not inside:
+				continue
+			var t: int = r[3]
+			all += t
+			by[r[4]] = int(by.get(r[4], 0)) + t
+			calls[r[5]] = int(calls.get(r[5], 0)) + int(r[6])
+			if t > Census.WIDE_TRIS and maxf(box.size.x, box.size.z) > Census.WIDE:
+				wide.append("%s %.0f units %.1fM" % [r[4], maxf(box.size.x, box.size.z), t / 1000000.0])
+		return {"by": by, "all": all, "wide": wide, "calls": calls}
 
 
 static var _mesh_tris := {}  # mesh instance id -> its triangles (read once from its index counts)

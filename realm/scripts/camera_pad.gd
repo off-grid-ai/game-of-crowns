@@ -80,7 +80,7 @@ func _reveal_pad(delta: float) -> void:
 	if mode != "always":
 		mode = "never"  # the finesse pass: no camera buttons on screen unless the player asks for them in Settings
 	_pad.visible = mode == "always"  # in the plane's row: hidden, it takes no room beside the map
-	var near := mode == "always" or (mode == "near" and _pad.get_global_rect().grow(140).has_point(ui.get_viewport().get_mouse_position()))
+	var near := mode == "always" or (mode == "near" and _pad.get_global_rect().grow(140).has_point(preload("res://scripts/pointer.gd").at(ui.get_viewport())))
 	_pad.modulate.a = move_toward(_pad.modulate.a, 1.0 if near else 0.0, delta * (6.0 if near else 2.5))
 	_pad.mouse_filter = Control.MOUSE_FILTER_STOP if _pad.modulate.a > 0.3 else Control.MOUSE_FILTER_IGNORE
 	for b in _pad.find_children("*", "Button", true, false):

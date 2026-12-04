@@ -23,6 +23,8 @@ const Awareness := preload("res://scripts/awareness.gd")
 const Data := preload("res://scripts/data.gd")
 const Fields := preload("res://scripts/countryside.gd")  # crops in rows, ploughed soil under a field
 const Real := preload("res://scripts/realistic.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget
+const PerfTools := preload("res://scripts/perf_tools.gd")  # the one way a staged loop waits for the next frame
 const TILE := 4.0
 
 var main: Node  # main.gd: its terrain and towns
@@ -126,6 +128,8 @@ func sync() -> void:
 	for t in want:
 		if not _tiles.has(t):
 			_queue.append(t)
+	_rest = 0.0
+	set_process(not _queue.is_empty())  # the tiles to lay wake the frame's loop; none, it sleeps (2026-12-03)
 
 
 ## The town's fields, its own (town-local, [middle, size, yaw]) as its people and the countryside read them.
@@ -155,7 +159,23 @@ func _process(_delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("land_use", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## The main thread only lays what is ready (Mac 2026-12-03; land_use was 758 ms over 13819 frames in Kingsmere): with
+## nothing queued it sleeps (sync wakes it); while the towns are being raised nothing can be laid, so the queue isn't
+## walked at all; and a walk that found every queued tile still waiting on its town rests WAIT_S before the next.
+const WAIT_S := 0.25
+var _rest := 0.0
 func _process_timed(_delta: float) -> void:
+	if _queue.is_empty():
+		set_process(false)
+		return
+	_rest -= _delta
+	if _rest > 0.0:
+		return
+	if _laying:
+		return  # a tile is being laid a strip at a time (_lay)
+	var towns: Node = main.towns if main else null
+	if towns == null or towns.building():
+		return  # no town stands for laying while one is being raised (_town_node's own rule)
 	var k := int(Data.num("land_use", "tiles_a_frame", 2))
 	var tried := 0
 	var i := 0
@@ -169,6 +189,10 @@ func _process_timed(_delta: float) -> void:
 		_queue.remove_at(i)
 		_lay(t, w, town)
 		tried += 1
+		if _laying:
+			break  # its strips go on over the next frames
+	if tried == 0:
+		_rest = WAIT_S
 
 
 func _town_node(id: int) -> Node3D:
@@ -179,7 +203,10 @@ func _town_node(id: int) -> Node3D:
 	return n if is_instance_valid(n) else null
 
 
-## Draws one tile: its strips (or its pasture, or its fallow), their hedges, a clump of trees at a corner.
+## Draws one tile: its strips (or its pasture, or its fallow), their hedges, a clump of trees at a corner. A strip at a
+## time on the frame's budget (Mac's screen 2026-12-04: one tile was 636 ms of one frame in Kingsmere): past the budget
+## the next strip waits for the next frame, and no other tile starts meanwhile.
+var _laying := false
 func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 	var terrain: Node3D = main.terrain
 	var k: Dictionary = Data.value("land_use", "fields", {})
@@ -209,7 +236,13 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 	var crops: Array = _crops(kind)
 	var crop_at := (t.x + t.y) % crops.size()
 	var corner := Vector3.INF
+	_laying = true
 	for i in n:
+		if i > 0 and not ViewTier.spend_ok(&"land_use"):
+			await PerfTools.next_frame(&"land_use")
+			if not is_instance_valid(node) or not is_instance_valid(town):
+				_laying = false
+				return  # the tile was taken away (its town gone or redrawn) meanwhile
 		var a := ang - half + half * 2.0 * (i + 0.5) / n
 		var out := Vector3(cos(a), 0, sin(a))
 		var yaw := atan2(out.x, out.z)
@@ -238,6 +271,7 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 			_hedge(hedges, c + b * Vector3(0, 0, e * (fsize.y * 0.5 + 0.03)), b * Vector3(1, 0, 0), fsize.x, k, rng)
 		_margin(hedges, c, b, fsize, k, rng)
 		corner = c + b * Vector3(fsize.x * 0.5, 0, fsize.y * 0.5)
+	_laying = false
 	if corner != Vector3.INF and rng.randf() < float(k.get("clump", 0.25)):
 		_clump(hedges, corner, k.get("clump_trees", [3, 7]), rng)
 	_batch(node, hedges, float(k.get("hedge_reach", 30.0)))
@@ -267,7 +301,7 @@ func _crops(kind: String) -> Array:
 ## nothing, a pasture's grass is its own).
 func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: float, crop: Array, kind: String, rng: RandomNumberGenerator) -> void:
 	var terrain: Node3D = main.terrain
-	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/painted_v2/earth.png")
+	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/terrain3d/dirt-paint.png")
 	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
 	var decal: Decal = terrain.paint(node, terrain.tiled(tex, reps.x, reps.y, field_edge()), node.to_local(c), fsize, yaw, Color.WHITE, 1.5, float(Data.num("land_use", "fields.fade", 60.0)))
 	decal.set_meta("reps", reps)

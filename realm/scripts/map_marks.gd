@@ -93,7 +93,7 @@ func _draw_marks() -> void:
 		MapLook.draw_banner(_canvas, e[0], e[1]["house"], int(e[1]["men"]), 1.0, a, String(e[1].get("captain", "")))
 	# Under the pointer, the standard says whose host it is, its men and where it is bound (the nearest standard
 	# whose pole, flag or plate the pointer is on).
-	var mouse := _canvas.get_local_mouse_position()
+	var mouse := _canvas.get_global_transform_with_canvas().affine_inverse() * preload("res://scripts/pointer.gd").at(_canvas.get_viewport())  # get_local_mouse_position, from the cursor's events (pointer.gd)
 	var pole := MapLook.num("marks.banner.pole", 44.0)
 	var fw := MapLook.num("marks.banner.flag_w", 28.0)
 	for i in range(placed.size() - 1, -1, -1):

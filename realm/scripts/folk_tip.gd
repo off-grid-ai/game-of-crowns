@@ -57,13 +57,34 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("folk_tip", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Who stands under the cursor is worked out on a worker thread (Mac 2026-12-03: the main thread never calculates;
+## folk_tip was 490 ms over 13815 frames in Kingsmere, every townsperson projected to the screen on the frame): the
+## frame takes a snapshot (each visible person's feet, the lens, the cursor), a WorkerThreadPool task finds the one
+## whose figure holds the cursor, and the next frame shows what it found.
+var _task := -1  # the look under way on the pool, -1 for none
+var _snap: Array = []  # the people the look under way was handed (its answer is an index into these)
+var _found: Array = [-1]  # written by the task: the index of the nearest figure under the cursor, -1 for none
+
+
 func _process_timed(delta: float) -> void:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return  # still looking: the last answer stands
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		var i := int(_found[0])
+		_show({"a": _snap[i]} if i >= 0 and i < _snap.size() else {})
+		_snap = []
 	_wait -= delta
 	if _wait > 0.0:
 		return
 	_wait = EVERY
-	var who := _under_cursor()
-	if who.is_empty():
+	if not _look_under_cursor():
+		_show({})
+
+
+func _show(who: Dictionary) -> void:
+	if who.is_empty() or not is_instance_valid(who["a"].get("node")):
 		_show_scar()
 		return
 	_scar.visible = false
@@ -111,7 +132,7 @@ func _scar_under_cursor() -> String:
 		return ""
 	if get_viewport().gui_get_hovered_control() != null:  # over the interface
 		return ""
-	var p: Vector3 = main.rig._ground_under(get_viewport().get_mouse_position())
+	var p: Vector3 = main.rig.ground_under_cached(preload("res://scripts/pointer.gd").at(get_viewport()))  # kept while the lens and cursor stay put (2026-12-03)
 	if p == Vector3.INF:
 		return ""
 	var tile := Vector2(p.x, p.z) / float(main.terrain.TILE)
@@ -124,7 +145,7 @@ func _scar_under_cursor() -> String:
 
 func _place_by_cursor() -> void:
 	reset_size()
-	var at := get_viewport().get_mouse_position() + Vector2(16, 18)
+	var at := preload("res://scripts/pointer.gd").at(get_viewport()) + Vector2(16, 18)
 	var room := get_viewport().get_visible_rect().size - size - Vector2(8, 8)
 	position = Vector2(minf(at.x, room.x), minf(at.y, room.y))
 	visible = true
@@ -141,38 +162,67 @@ func _ask(node: Node3D) -> Dictionary:
 			_said = d)
 
 
-## Who stands under the cursor, if the lens is near enough and nothing of the interface is in the way.
-func _under_cursor() -> Dictionary:
+## Who stands under the cursor, if the lens is near enough and nothing of the interface is in the way: the snapshot
+## handed to a pool task (_figure_under); false when there is no one to look for.
+func _look_under_cursor() -> bool:
 	if main == null or main.rig == null or main.villagers == null or main.rig.distance >= NEAR:
-		return {}
+		return false
 	if get_viewport().gui_get_hovered_control() != null:  # over the interface
-		return {}
+		return false
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
-		return {}
-	# The whole figure on screen, feet to head, not a small ring at the waist: at
-	# street level a person stands hundreds of pixels tall (screen review v10: no
-	# tooltip with the cursor on people mid-street). The nearest one whose figure
-	# holds the cursor.
-	var at := get_viewport().get_mouse_position()
-	var best := {}
-	var best_d := INF
+		return false
+	var feet := PackedVector3Array()
+	_snap = []
 	for id in main.villagers.crowds:
 		for a in main.villagers.crowds[id]:
 			var n: Node3D = a.get("node")
 			if n == null or not n.is_visible_in_tree():
 				continue
-			var feet := n.global_position
-			var head := feet + Vector3(0, FIGURE, 0)
-			if cam.is_position_behind(feet) or cam.is_position_behind(head):
-				continue
-			var f := cam.unproject_position(feet)
-			var h := cam.unproject_position(head)
-			var half_w := maxf(10.0, (f.y - h.y) * 0.22)
-			if at.y < h.y - 4.0 or at.y > f.y + 4.0 or absf(at.x - lerpf(h.x, f.x, 0.5)) > half_w:
-				continue
-			var d := cam.global_position.distance_to(feet)
-			if d < best_d:
-				best_d = d
-				best = a
-	return {"a": best} if not best.is_empty() else {}
+			_snap.append(a)
+			feet.append(n.global_position)
+	if _snap.is_empty():
+		return false
+	var xf := cam.global_transform
+	_found = [-1]
+	_task = WorkerThreadPool.add_task(_figure_under.bind(feet, xf, xf.affine_inverse(), cam.get_camera_projection(), cam.near,
+		get_viewport().get_visible_rect().size, preload("res://scripts/pointer.gd").at(get_viewport()), _found), false, "folk_tip under cursor")
+	return true
+
+
+## On a worker: the nearest person whose whole figure on screen, feet to head, holds the cursor (not a small ring at
+## the waist: at street level a person stands hundreds of pixels tall; screen review v10: no tooltip with the cursor
+## on people mid-street). The projection is Camera3D.unproject_position's and is_position_behind's own, done on the
+## lens copied at the snapshot, so nothing of the scene is touched off the main thread.
+static func _figure_under(feet: PackedVector3Array, xf: Transform3D, view: Transform3D, proj: Projection, near: float, screen: Vector2, at: Vector2, out: Array) -> void:
+	var eye := xf.origin
+	var look := -xf.basis.z.normalized()
+	var best := -1
+	var best_d := INF
+	for i in feet.size():
+		var foot := feet[i]
+		var head := foot + Vector3(0, FIGURE, 0)
+		if look.dot(foot - eye) < near or look.dot(head - eye) < near:
+			continue
+		var f := _unproject(foot, view, proj, screen)
+		var h := _unproject(head, view, proj, screen)
+		var half_w := maxf(10.0, (f.y - h.y) * 0.22)
+		if at.y < h.y - 4.0 or at.y > f.y + 4.0 or absf(at.x - lerpf(h.x, f.x, 0.5)) > half_w:
+			continue
+		var d := eye.distance_to(foot)
+		if d < best_d:
+			best_d = d
+			best = i
+	out[0] = best
+
+
+static func _unproject(p: Vector3, view: Transform3D, proj: Projection, screen: Vector2) -> Vector2:
+	var v := view * p
+	var c: Vector4 = proj * Vector4(v.x, v.y, v.z, 1.0)
+	return Vector2((c.x / c.w * 0.5 + 0.5) * screen.x, (-c.y / c.w * 0.5 + 0.5) * screen.y)
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
