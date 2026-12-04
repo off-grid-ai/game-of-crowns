@@ -22,7 +22,7 @@ static func earth(kings := false) -> Color:
 	var k := Data.num("ground", "roads.kingsShade", 0.92) if kings else 1.0
 	return Color(float(t[0]) * k, float(t[1]) * k, float(t[2]) * k)
 const Data := preload("res://scripts/data.gd")
-var GRASS: String = "res://assets/ground/terrain3d/grass-paint.png"  # a verge's grass: the ground's own calmed grass (tools/pack_painted_ground.gd)
+var GRASS: String = "res://assets/ground/terrain3d/grass-paint.png"  # a verge's grass: the ground's own grass (tools/pack_ground.gd)
 
 var terrain: Node3D
 var _signature := ""
@@ -202,6 +202,7 @@ var _done: Array = []  # [kept path, its painting's node]: each road painted her
 var _reads := 0  # kept paintings on their way in
 var _planting := 0  # great roads planting their verges
 var _bush: Mesh
+static var fresh := false  # route and paint every road afresh, kept or not, as the bake does (tools/roads_order_probe.gd)
 static var keeping := false  # note every painting for keep_painted outside the bake too (tools/roads_kept_probe.gd)
 static var painted_read := 0  # roads' paintings read back whole (tools/roads_kept_probe.gd)
 static var painted_live := 0  # stretches painted live
@@ -245,14 +246,39 @@ func _paint_next() -> void:
 	_finish(route, key, node, own, String(job[7]), String(job[5]) == "kings")
 
 
-## A road painted: a great road's verges and stones planted, then its painting noted for the bake to keep.
+## A road painted: its painting noted for the bake to keep; a great road's verges and stones wait until every road
+## asked so far is routed and painted (_plant_due), so what they keep off is the whole network, not what happened to be
+## painted first (Mac: the same world every time).
 func _finish(route: PackedVector3Array, key: String, road: Node3D, own: Node3D, kept: String, kings: bool) -> void:
-	_planting += 1
-	if kings:
-		await _plant_verges(route, key, road, own)
-	_planting -= 1
 	if is_instance_valid(own) and (Kept.baking or keeping):
 		_done.append([kept, own])
+	if kings:
+		_planting += 1
+		_verge_due.append([key, route, road, own])
+		set_process(true)
+
+
+var _verge_due: Array = []  # [key, route, road node, its painting]: great roads waiting to plant their verges
+var _verging := false
+
+
+## Whether nothing is being routed, read or painted: the network stands whole.
+func _painting_idle() -> bool:
+	return _paint_jobs.is_empty() and _reads == 0 and _asks.is_empty() and _routing < 0 and _routed.is_empty()
+
+
+## The waiting great roads' verges and stones planted one road after another, in the order of their keys.
+func _plant_due() -> void:
+	_verging = true
+	var due := _verge_due
+	_verge_due = []
+	due.sort_custom(func(x: Array, y: Array) -> bool: return String(x[0]) < String(y[0]))
+	for v in due:
+		if is_instance_valid(v[2]) and is_instance_valid(v[3]):
+			await _plant_verges(v[1], String(v[0]), v[2], v[3])
+		_planting -= 1
+	_verging = false
+	set_process(true)
 
 
 ## Every road painted here kept whole as it stands (tools/bake.gd, once the opening stands: towns' setts trimmed, verges
@@ -382,14 +408,14 @@ const ViewTier := preload("res://scripts/view_tier.gd")
 ## was baked) nor asking it again; tools/bake.gd keeps the starting realm's and the chronicle's into the game.
 func _ask(from: Vector3, to: Vector3, then: Callable, kept: String) -> void:
 	set_process(true)
-	if Kept.has(kept):
+	if not fresh and Kept.has(kept):
 		var t0 := Time.get_ticks_usec()
 		var way: Variant = bytes_to_var(FileAccess.get_file_as_bytes(kept))
 		PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
 		if way is PackedVector3Array:  # an empty one: the navigation found no way, kept so it isn't asked again
 			if (way as PackedVector3Array).size() >= 2:
 				_lock.lock()
-				_routed.append([then, way, 0])
+				_routed.append([then, way, 0, kept])
 				_lock.unlock()
 			return
 	_asks.append([from, to, then, kept])
@@ -417,26 +443,33 @@ func _process(_delta: float) -> void:
 		# A quarter of the cores at most: a pool filled by asks starved the navigation server's own map sync and the
 		# game hung (mover.gd's asks, one task at a time for that).
 		_routing = WorkerThreadPool.add_group_task(_route_one.bind(batch), batch.size(), clampi(OS.get_processor_count() / 4, 1, batch.size()), false, "roads")
-	_lock.lock()
-	var got := _routed
-	_routed = []
-	_lock.unlock()
+	# Routes taken in a fixed order, never as the workers happen to finish (Mac: the same world every time): only once the
+	# batch out is all back, sorted by where each is kept, so two runs paint and bed every road in the same order.
+	var got: Array = []
+	if _routing < 0:
+		_lock.lock()
+		got = _routed
+		_routed = []
+		_lock.unlock()
+		got.sort_custom(func(x: Array, y: Array) -> bool: return String(x[3]) < String(y[3]))
 	for e: Array in got:  # each only queues its road's stretches (or a track's): cheap
 		PerfTools.add("kings_road.route", int(e[2]))  # timed on the worker
 		if (e[1] as PackedVector3Array).size() >= 2:
 			(e[0] as Callable).call(e[1])
 	while not _paint_jobs.is_empty() and ViewTier.spend_ok(&"roads"):
 		var job: Array = _paint_jobs[0]
-		if int(job[3]) == 0 and job[8] == null and String(job[7]) != "" and not Kept.baking and Kept.has(String(job[7])):
+		if int(job[3]) == 0 and job[8] == null and String(job[7]) != "" and not Kept.baking and not fresh and Kept.has(String(job[7])):
 			_paint_jobs.pop_front()
 			_read_painted(job)  # kept by the bake: read back whole, nothing painted
 			continue
 		var t0 := Time.get_ticks_usec()
 		_paint_next()
 		PerfTools.add("kings_road.paint", Time.get_ticks_usec() - t0)
+	if not _verge_due.is_empty() and not _verging and _painting_idle():
+		_plant_due()
 	if _lanes_ready():
 		_cut_lanes()  # over frames, on the woods' own budget (forest.gd clear_where)
-	if _routing < 0 and _asks.is_empty() and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty() and _reads == 0:
+	if _painting_idle() and _lanes_due.is_empty() and _verge_due.is_empty():
 		set_process(false)
 
 
@@ -448,7 +481,7 @@ func _route_one(i: int, batch: Array) -> void:
 	var way := NavWorld.answer(e[4])  # the server's query alone: safe on any thread
 	Kept.keep_bytes(String(e[3]), var_to_bytes(way))  # kept, a way or none: the next launch reads it back
 	_lock.lock()
-	_routed.append([e[2], way, Time.get_ticks_usec() - t0])
+	_routed.append([e[2], way, Time.get_ticks_usec() - t0, e[3]])
 	_lock.unlock()
 
 
@@ -891,6 +924,12 @@ func _cut_lanes() -> void:
 
 ## Whether every road asked so far stands: routed (or waiting on the navigation for a route never kept), painted, and
 ## its lanes cut (tools/bake.gd waits for it).
+## Whether the realm's roads stand whole: the great roads asked (kings_road) and every road laid (roadside.gd lays out
+## only then, so its sites never depend on how far the painting had got).
+func settled() -> bool:
+	return _kings_sig != "" and laid()
+
+
 func laid() -> bool:
 	return _asks.is_empty() and _routing < 0 and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty() and not _laning and _reads == 0 and _planting == 0
 

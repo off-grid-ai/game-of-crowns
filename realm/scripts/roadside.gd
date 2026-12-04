@@ -33,7 +33,6 @@ const SITE_V := "site-1"  # how a kept site is made: bumped when _raise or what 
 var main: Node
 var _d: Dictionary
 var _sig := ""
-var _settle := 0.0
 var _busy := false
 var _root: Node3D  # every site, rebuilt when the roads change
 var _sites: Array = []  # the plan's sites, each with its "node" once raised
@@ -63,7 +62,7 @@ func _init(owner: Node) -> void:
 
 
 func _ready() -> void:
-	_rng.randomize()
+	_rng.seed = 1066  # the realm's own seed (bridge/chronicles.js): the same travellers' rolls every reign, never the clock
 	_read_rivers()
 
 
@@ -93,27 +92,44 @@ func _segs() -> Array:
 	for owner in _d.get("roads", ["kings", "track:lords", "roads"]):
 		for s in paths.get(owner, []):
 			out.append([s[0], s[1]])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))  # the same order however they were laid
 	return out
 
 
-## Waits for the roads to stop changing and the towns to stand, then lays the roadside out once.
-func _watch(delta: float) -> void:
-	if _busy or main.roads == null or main.towns == null or main.terrain == null or not main.terrain.built:
+## Lays the roadside out once the realm stands whole: every road routed and painted or read back (roads.gd settled),
+## the towns raised and the farms laid out; again only when the roads or the towns change. Never on a timer (Mac: the
+## same world every time: a lay over half-painted roads gave each bake its own sites, 53, 24, 35).
+func _watch(_delta: float) -> void:
+	if _busy:
 		return
+	var sig := _ready_sig()
+	if sig == "" or sig == _sig:
+		return
+	_sig = sig
+	if not sig.begins_with("0:"):
+		_lay()
+
+
+## What the roadside would be laid out for now (its roads and towns), or "" while the realm isn't whole yet.
+func _ready_sig() -> String:
+	if main.roads == null or main.towns == null or main.terrain == null or not main.terrain.built:
+		return ""
+	if not main.roads.settled() or main.towns.building():
+		return ""
+	var cs = main.get("countryside")
+	if cs and not (cs.laid() and String(cs.get("_city_sig")) != ""):
+		return ""
 	var paths: Dictionary = main.roads.get("_paths")
 	var n := 0
 	for owner in _d.get("roads", []):
 		n = n * 31 + paths.get(owner, []).size()
-	var sig := "%d:%d" % [n, main.towns.towns.size()]
-	if sig != _sig:
-		_sig = sig
-		_settle = float(_d.get("settle_sec", 3.0))
-		return
-	if _settle <= 0.0:
-		return
-	_settle -= delta
-	if _settle <= 0.0 and n > 0:
-		_lay()
+	return "%d:%d" % [n, main.towns.towns.size()]
+
+
+## Whether the roadside stands whole for the realm as it is: laid out over the whole network, every site raised or read
+## back and its tracks laid (tools/bake.gd waits for it before the roadside is kept).
+func stood() -> bool:
+	return not _busy and _sig != "" and _ready_sig() == _sig
 
 
 func _towns() -> Array:
@@ -125,6 +141,7 @@ func _towns() -> Array:
 		out.append({"id": id, "at": Vector2(node.position.x, node.position.z),
 			"reach": maxf(float(node.get_meta("reach", 6.0)), float(node.get_meta("edge_r", 0.0))),
 			"castle": node.has_meta("castle_poly"), "seat": bool(node.get_meta("crown_seat", false))})
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return str(x["id"]) < str(y["id"]))
 	return out
 
 
@@ -138,6 +155,7 @@ func _keep_off() -> Array:
 			out.append([Vector2((s["at"] as Vector3).x, (s["at"] as Vector3).z), float(_d.get("farm_room", 1.6))])
 	for at: Vector3 in main.roads.waystones():
 		out.append([Vector2(at.x, at.z), float(_d.get("inn_room", 1.8))])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))
 	return out
 
 
@@ -166,6 +184,7 @@ func _lay() -> void:
 		"on_road": func(v: Vector2, m: float) -> bool: return roads.on_path(Vector3(v.x, 0, v.y), m),
 	}
 	var sites: Array = await Plan.plan(input, _d)
+	print("ROADSIDE laid out: %d sites over %d stretches of road, %d towns" % [sites.size(), (input["segs"] as Array).size(), (input["towns"] as Array).size()])
 	if _root:
 		for n in _root.get_children():
 			Ground.gone(n)
@@ -181,11 +200,17 @@ func _lay() -> void:
 	_cells = {}
 	# Each site raised (or read back) a piece at a time on the one frame budget (ViewTier.spend_ok, _pace), not a clock of
 	# its own.
+	_tracks_due = []
 	for s in sites:
 		await _pace()
 		await _raise(s)
 		_sites.append(s)
 		_file(s)
+	# The hamlets' tracks laid once every site stands, in the sites' order: a track painted while the next site was
+	# raised changed where that site's pieces could stand (on_path), so each run stood its own.
+	for t in _tracks_due:
+		roads.track(t[0], t[1], float(t[2]), "roadside")
+	_tracks_due = []
 	_busy = false
 
 
@@ -257,10 +282,12 @@ func _yaw(s: Dictionary, deg: float) -> float:
 ## soil ploughed, a track, where it stands) is noted (_did) so a read-back site does it again.
 func _raise(s: Dictionary) -> void:
 	var kept := _kept_site(s)
-	if not Kept.baking and Kept.has(kept) and await _read_site(s, kept):
+	if not Kept.baking and not fresh and Kept.has(kept) and await _read_site(s, kept):
 		return
 	PerfTools.built("roadside")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	sites_raised += 1
+	if not Kept.baking and not fresh:  # which one, so a gate's log names it
+		print("ROADSIDE raised live: %s at %s (%s)" % [s["kind"], s["at"], "its kept file would not read" if Kept.has(kept) else "never kept: %s" % kept.get_file()])
 	_did = {"bulk": [], "smoke": [], "fire": [], "ploughs": [], "tracks": []}
 	var did := _did
 	var k := _kind(s)
@@ -311,9 +338,11 @@ func _raise(s: Dictionary) -> void:
 	_note(kept, s, node, did)
 
 
+var _tracks_due: Array = []  # [from, to, width]: the hamlets' tracks, laid once every site stands (_lay)
 var _did := {}  # what the site being raised does beyond its node: {clear, bulk, smoke, fire, sign, stands, ploughs, tracks, empty}
 var _done: Array = []  # [kept path, site, its node (null: nothing stood), what it did]: raised here, for keep_sites
 static var keeping := false  # note every site for keep_sites outside the bake too (tools/roadside_kept_probe.gd)
+static var fresh := false  # raise every site, kept or not, as the bake does (tools/roads_order_probe.gd)
 static var sites_raised := 0  # sites raised (built) here
 static var sites_read := 0  # sites read back whole
 
@@ -434,8 +463,7 @@ func _read_site(s: Dictionary, path: String) -> bool:
 		_bridges.append(s)
 	if did.has("stands"):
 		Ground.stands(node, did["stands"])
-	for t in did.get("tracks", []):
-		main.roads.track(t[0], t[1], float(t[2]), "roadside")
+	_tracks_due.append_array(did.get("tracks", []))
 	sites_read += 1
 	return true
 
@@ -662,7 +690,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		var r: Vector2 = s["road"]
 		var track := [centre, Vector3(r.x, main.terrain.height_at(r.x, r.y), r.y), main.roads.WIDTH * float(k.get("track_width", 0.45))]
 		(_did["tracks"] as Array).append(track)
-		main.roads.track(track[0], track[1], float(track[2]), "roadside")
+		_tracks_due.append(track)
 
 
 ## How high a bridge's deck stands at a world spot, or -INF where there is none: for the walkers'
