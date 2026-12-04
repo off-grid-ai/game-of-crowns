@@ -160,6 +160,7 @@ const HERO_ANIMS := "res://assets/hero/anims/"
 const UAL := "res://assets/anims/AnimationLibrary_Godot_Standard.gltf"
 const UAL_SKIP := ["A_TPose", "Pistol", "Spell", "Swim", "_RM", "Roll"]
 const Motion := preload("res://scripts/motion.gd")
+const Gait := preload("res://scripts/gait.gd")
 const Data := preload("res://scripts/data.gd")
 # Ways a soldier stands ready (all on the shared skeleton), one per man.
 const GUARDS := ["Sword_Idle", "Sword_Idle", "SS_Idle_2", "SS_Block_Idle"]
@@ -1123,6 +1124,7 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 	var mo: AnimationTree = Motion.new()
 	person.add_child(mo)
 	mo.setup(anim, stance)
+	person.set_meta(&"gait", mo.gait)  # how he moves, kept with him: his picture (Motion) only draws it
 	mo.strides = strides_of(String(person.get_meta("body", "")), skeleton)  # this body's own stride (tools/child_stride_probe.gd)
 	preload("res://scripts/anim_lod.gd").add(mo)  # moved by distance, not every frame regardless
 	# Past arm's length of the camera a person is a speck: they fade out and stop
@@ -1367,9 +1369,14 @@ func _bind(skin: Skin, bone: String) -> int:
 	return -1
 
 
-## A person's state machine (motion.gd), or null for a body without one.
+## A person's state machine's picture (motion.gd), or null for a body without one (past the ring: People.gait).
 static func motion(person: Node) -> AnimationTree:
 	return person.get_node_or_null("Motion") as AnimationTree if person else null
+
+
+## How a person moves (gait.gd: the one decider, near or far), or null for a body without one.
+static func gait(person: Node) -> Gait:
+	return person.get_meta(&"gait") as Gait if person and person.has_meta(&"gait") else null
 
 
 ## A person the game needs whole wherever he stands (a man the player speaks with, follows or picks): never drawn by
@@ -1385,7 +1392,7 @@ static func keep_whole(person: Node, on := true) -> void:
 
 ## The move a person is making now.
 static func clip(person: Node) -> String:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		return mo.current()
 	var ap: AnimationPlayer = person.get_node_or_null("Anim") if person else null
@@ -1395,7 +1402,7 @@ static func clip(person: Node) -> String:
 ## Plays a move once and holds its last frame (a guard raised, a fall). Returns
 ## the move's length at normal pace.
 static func once(person: Node3D, anim_name: String, speed := 1.0, hold := true) -> float:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo == null:
 		return 0.5
 	if mo.dead():
@@ -1445,7 +1452,7 @@ static func _started(person: Node3D, anim_name: String, rate: float, looping: bo
 
 ## A one-off move practised over and over (a drill): loops instead of returning to rest.
 static func repeat(person: Node3D, anim_name: String, speed := 1.0) -> void:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo and not mo.dead():
 		if not person.has_meta("tempo"):
 			person.set_meta("tempo", randf_range(0.85, 1.15))
@@ -1457,7 +1464,7 @@ static func repeat(person: Node3D, anim_name: String, speed := 1.0) -> void:
 
 ## A person dies: the machine goes to Dead, which nothing leaves.
 static func die(person: Node3D, anim_name: String, speed := 1.0) -> void:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		mo.die(anim_name, speed)
 		_tell_crowd(person, anim_name, speed, true)
@@ -1468,7 +1475,7 @@ static func add_moves(person: Node3D, lib_name: String, lib: AnimationLibrary) -
 	var ap: AnimationPlayer = person.get_node_or_null("Anim")
 	if ap and not ap.has_animation_library(lib_name):
 		ap.add_animation_library(lib_name, lib)
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		mo.add_moves(lib_name, lib)
 
@@ -1482,6 +1489,7 @@ static func release(person: Node3D) -> void:
 		mo.active = false
 		mo.queue_free()
 		mo.name = "MotionReleased"
+	person.remove_meta(&"gait")  # nothing decides his moves now: the stage does
 	var ap: AnimationPlayer = person.get_node_or_null("Anim")
 	if ap:
 		ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
@@ -1490,7 +1498,7 @@ static func release(person: Node3D) -> void:
 static func play(person: Node3D, anim_name: String, speed := 1.0, phase := -1.0) -> void:
 	# The dead stay down: their machine is in Dead, which nothing leaves. Asking
 	# is flagged in the log (CHECK lines), so a film run shows the caller.
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo and mo.dead():
 		print("CHECK dead man asked to play %s" % anim_name)
 		return
