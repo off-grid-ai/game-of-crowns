@@ -12,7 +12,15 @@ Where things stand, so any agent can take over. Newest first, short. The full hi
 - Mac tests the game himself. Launch it for him (`./realm.sh open`, one Godot only); never run test games beside
   his. When his game freezes, copy his `godot.log` first, then `kill -SEGV` it for the GDScript backtrace.
 
-## Now (2026-11-17): the game has its purpose
+## Now (2026-12-04): the world is cooked once and restored at load
+- **World load (docs/perf/WORLD_LOAD_DESIGN.md, realm/scripts/world_store.gd).** The bake builds every world piece;
+  a chronicle restores them; only a realm change edits (WorldStore.edited); the reign's own state (banners, hosts at
+  rest) is WorldStore.played_on; anything built in play that the bake should have had is WorldStore.built and fails
+  tools/load_builds_probe.sh. Commits e847d2f7, 94b5daa6, fbd720e9, 17ffb9b7, a53c5227 (kept v26). Load probe PASS (lb9): main
+  thread at load 102 s -> 17 s, navigation rebuilt for the realm 897 chunk layers -> 0 (19 round hosts at rest), outlines built 407 -> 0, Lives all restored. Left: delete the
+  dead build-on-miss paths (each now only reports), the bake's lives slices that sit 180 s at start (restarted, they
+  pass), the 110 s until the opening view is steady (not this work: the realm's streaming).
+
 - **The game, decided (Mac 2026-11-17, GAME_DESIGN.md "The game"):** win all seven great houses (total domination),
   by war (beat a house; a minor house of the King's choosing wards its land, and a bad pick costs him) or by
   alliance (fight its wars, be generous; generosity can read as weakness). A new King starts with no friends and
