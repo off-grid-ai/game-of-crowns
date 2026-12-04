@@ -576,11 +576,22 @@ static func sign_over(label: Label3D, holder: Node3D) -> void:
 			top = maxf(top, box.end.y)
 	if top > -INF:
 		label.position.y = maxf(label.position.y, top + knob("clarity.labels.over", 0.25))
-	label.add_to_group("site_signs")
+	_signs_new.append(label)  # filed by where it stands once it is in the world (_file_signs)
 
 
 ## Every site sign near the lens hidden while a building stands between it and the lens, shown again when clear
-## (every clarity.labels.every seconds): never cut by a roof.
+## (at most every clarity.labels.every seconds): never cut by a roof. Looked at only when the lens moved, a sign came
+## or the buildings the sight line sees changed, and only the signs in the cells round the lens (Mac 2026-12-04: work
+## only on what changed, only within the view; the frame report had every sign in range ray-cast four times a second).
+const SIGN_CELL := 16.0  # world units a side of the signs' cells
+static var _signs_new: Array = []  # signs made (sign_over), not yet filed
+var _sign_cells := {}  # Vector2i -> [Label3D]
+var _sign_far := 0.0  # the farthest any filed sign is drawn from
+var _signs_filed := 0  # bumped as each sign is filed
+var _bodies_gen := 0  # bumped as a town's lens bodies are built or dropped
+var _signs_key: Array = []  # what the signs were last looked at by
+var sign_looks := 0  # looks made (the probe counts them)
+var signs_cast := 0  # sight lines cast by them
 var _signs_check := 0.0
 func _hide_signs() -> void:
 	_bodies_check -= get_process_delta_time()
@@ -591,17 +602,56 @@ func _hide_signs() -> void:
 	if _signs_check > 0.0 or not is_inside_tree():
 		return
 	_signs_check = knob("clarity.labels.every", 0.25)
+	_file_signs()
+	var key := [cam.global_transform, _signs_filed, _bodies_gen]
+	if key == _signs_key:
+		return
+	_signs_key = key
+	sign_looks += 1
 	var space := get_world_3d().direct_space_state
 	var eye := cam.global_position
-	for l in get_tree().get_nodes_in_group("site_signs"):
+	var r := _sign_far + 1.0
+	var lo := Vector2i(floori((eye.x - r) / SIGN_CELL), floori((eye.z - r) / SIGN_CELL))
+	var hi := Vector2i(floori((eye.x + r) / SIGN_CELL), floori((eye.z + r) / SIGN_CELL))
+	for x in range(lo.x, hi.x + 1):
+		for z in range(lo.y, hi.y + 1):
+			var cell: Variant = _sign_cells.get(Vector2i(x, z))
+			if cell == null:
+				continue
+			for l in (cell as Array).duplicate():
+				if not is_instance_valid(l):
+					(cell as Array).erase(l)  # its site went
+					continue
+				var sign := l as Label3D
+				if not sign.is_inside_tree():
+					continue
+				var at := sign.global_position
+				var far := sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0
+				if eye.distance_to(at) > far + 1.0:
+					continue
+				signs_cast += 1
+				sign.visible = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at, LENS_LAYER)).is_empty()
+
+
+## The signs made since the last look that stand in the world now, into the cell they stand in.
+func _file_signs() -> void:
+	if _signs_new.is_empty():
+		return
+	for l in _signs_new.duplicate():
+		if not is_instance_valid(l):
+			_signs_new.erase(l)
+			continue
 		var sign := l as Label3D
-		if sign == null or not sign.is_inside_tree():
-			continue
+		if not sign.is_inside_tree():
+			continue  # its site isn't in the world yet
+		_signs_new.erase(l)
 		var at := sign.global_position
-		var far := sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0
-		if eye.distance_to(at) > far + 1.0:
-			continue
-		sign.visible = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at, LENS_LAYER)).is_empty()
+		var c := Vector2i(floori(at.x / SIGN_CELL), floori(at.z / SIGN_CELL))
+		if not _sign_cells.has(c):
+			_sign_cells[c] = []
+		(_sign_cells[c] as Array).append(sign)
+		_sign_far = maxf(_sign_far, sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0)
+		_signs_filed += 1
 
 
 ## The towns' buildings and walls near the view as bodies on LENS_LAYER, for the signs' sight line (_hide_signs).
@@ -663,6 +713,7 @@ func _lens_bodies() -> void:
 			_prism(holder, w[0], float(w[1]) + 0.12)
 		root.add_child(holder)
 		_bodies[id] = [holder, sig]
+		_bodies_gen += 1
 
 
 ## The land's finest detail centred on what the lens looks at, not on the lens (Terrain3D clipmap_target): at the
@@ -689,6 +740,7 @@ func _drop_bodies(id: Variant) -> void:
 		if h.get_parent():
 			h.get_parent().remove_child(h)
 		h.queue_free()
+		_bodies_gen += 1
 	_bodies.erase(id)
 
 
