@@ -27,8 +27,7 @@ var roads: Node3D
 var towns: Node3D  # the towns, for their squares, lanes and doors (found beside us if unset)
 var land_use: Node3D  # the towns' worked fields (land_use.gd): no tufts on them
 const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated things
-var _bush: Mesh
-var _hedge: Mesh  # the hedgerows' bush as they draw it (bulk.gd lighter)
+var _hedge: Mesh  # the hedgerows' bush as they draw it: its lighter level (bulk.gd lighter_plain), a kept mesh (_farm_meshes)
 var _fruit: Array = []  # orchard trees: the catalogue's orchard_tree (the nature set's oaks, data/assets.json), grown small
 const FIELDS := ["field-wheat", "field-green", "field-fallow"]  # the kinds of field a farmstead ploughs (field_ground paints each)
 
@@ -42,6 +41,7 @@ var _busy := false
 
 
 func _ready() -> void:
+	warm_farm_meshes()  # the hedge and orchard meshes read on the loader threads while the loading card is up
 	# The crops follow the seasons: a cheap look at the calendar now and then
 	# rather than every frame.
 	var t := Timer.new()
@@ -80,12 +80,8 @@ func laid() -> bool:
 func _update(cities: Array) -> void:
 	if towns == null:
 		towns = get_parent().get("towns")
-	if _bush == null:
-		# The hedgerows' bush: the painted ground's fuller hedge (catalogue hedge_painted).
-		_bush = preload("res://scripts/house_builder.gd").new().bake_path(Real.path_of("hedge_painted"))
-		_hedge = Bulk.lighter(_bush)
-		for i in Real.variants("orchard_tree").size():
-			_fruit.append(preload("res://scripts/house_builder.gd").new().bake_path(Real.path_of("orchard_tree", i)))
+	if _hedge == null:
+		await _farm_meshes()
 	var realm := _realm_now()
 	if realm != _realm:
 		# A new realm: survey its open land once for where farms can stand.
@@ -150,6 +146,114 @@ func _update(cities: Array) -> void:
 			return
 	_city_sig = city_sig
 	await _grass(cities)
+
+
+## The farms' own models: [model path, kept path, drawn lighter], the hedgerows' bush first (the painted ground's
+## fuller hedge, catalogue hedge_painted, drawn at its lighter level: bulk.gd), then each orchard tree.
+static func farm_models() -> Array:
+	var hedge := Real.path_of("hedge_painted")
+	var out := [[hedge, _farm_kept(hedge, true), true]]
+	for i in Real.variants("orchard_tree").size():
+		var tree := Real.path_of("orchard_tree", i)
+		out.append([tree, _farm_kept(tree, false), false])
+	return out
+
+
+## A farm model's kept mesh (kept.gd models), named by its model and the share it is drawn at (ground.json bulk.lighter).
+static func _farm_kept(model: String, light: bool) -> String:
+	return Kept.path("models", "farm_" + str([model, Bulk.share(model) if light else -1.0]).md5_text().substr(0, 16))
+
+
+## Every kept farm mesh asked of Jobs' loader threads (the countryside made at boot, under the loading card).
+static func warm_farm_meshes() -> void:
+	for m: Array in farm_models():
+		if Kept.has(m[1]):
+			preload("res://scripts/jobs.gd").request(m[1])
+
+
+const HouseBuilder := preload("res://scripts/house_builder.gd")  # a farm model's pieces gathered and its levels made (_make_farm)
+const FarmLoader := preload("res://scripts/jobs.gd")  # the farm meshes read on Jobs' loader threads (_take)
+var mesh_steps_ms: Array = []  # the main thread's ms between frames while the farm meshes came (tools/farm_mesh_probe.gd)
+var mesh_made := 0  # how many were made here rather than read kept (the probe)
+var _step_at := 0
+
+
+## The hedge and the orchard trees as kept meshes with their detail levels (kept.gd, kept_mesh.gd): taken from the loader
+## threads as they arrive (asked at boot: warm_farm_meshes), the main thread polling a frame at a time and never
+## waiting (2026-12-04 frame report: 268 ms at the King's road step, house_builder bake_path's gather and its wait for
+## the levels, in one frame). Where none is kept (the bake, tools/bake.gd, or a first run) each is made once (_make_farm).
+func _farm_meshes() -> void:
+	_step_at = Time.get_ticks_usec()
+	var got: Array = []
+	for m: Array in farm_models():
+		got.append(await _farm_mesh(m[0], m[1], m[2]))
+	_hedge = got[0]
+	_fruit = got.slice(1).filter(func(x: Variant) -> bool: return x != null)
+	mesh_steps_ms.append((Time.get_ticks_usec() - _step_at) / 1000.0)
+
+
+func _farm_mesh(model: String, kept: String, light: bool) -> Mesh:
+	if Kept.has(kept):
+		var read: Variant = await _take(kept)
+		if read is Mesh:
+			return read
+		if kept.begins_with(Kept.USER):
+			DirAccess.remove_absolute(kept)  # unreadable: made again
+	return await _make_farm(model, kept, light)
+
+
+## Made once and kept: the model read on a loader thread, its pieces gathered into one mesh (house_builder.gd
+## _bake_cpu), indexed and given its detail levels and lighter level on a worker (Jobs.run: _lods_of, bulk.gd
+## lighter_plain), handed to the renderer and written from its plain arrays (Kept.keep).
+func _make_farm(model: String, kept: String, light: bool) -> Mesh:
+	if model == "" or not ResourceLoader.exists(model):
+		return null
+	preload("res://scripts/jobs.gd").request(model)
+	var scene: Variant = await _take(model)  # held through the gather, so its load() finds it read
+	if scene == null:
+		return null
+	var gathered: ImporterMesh = HouseBuilder.new()._bake_cpu([[model, Transform3D()]])
+	var surfs: Array = []
+	for s in gathered.get_surface_count():
+		surfs.append([gathered.get_surface_arrays(s).duplicate(), gathered.get_surface_material(s)])
+	var out: Array = [null, false]
+	var named := model if light else ""
+	var work := func() -> ImporterMesh:
+		var im := HouseBuilder._lods_of(surfs)
+		return Bulk.lighter_plain(im, named) if named != "" else im
+	var landed := func(im: Variant) -> void:
+		out[0] = im
+		out[1] = true
+	get_node("/root/Jobs").run(work, landed, "farm_mesh")  # the Jobs autoload: its payload held until reaped there
+	while not out[1]:
+		await _tick(&"countryside:farm_mesh")
+	var plain: ImporterMesh = out[0]
+	if plain == null:
+		return null
+	var mesh := plain.get_mesh()
+	mesh.set_meta("path", model)
+	MeshCpu.keep(mesh, plain)  # measured from the plain arrays (nav_ground), never read back
+	Kept.keep(mesh, kept, plain)
+	mesh_made += 1
+	return mesh
+
+
+## A read asked of Jobs' loader threads, polled a frame at a time (asked again if another took it first: kept.gd poll).
+func _take(path: String) -> Variant:
+	while true:
+		var st := FarmLoader.status(path)
+		if st == ResourceLoader.THREAD_LOAD_LOADED or st == ResourceLoader.THREAD_LOAD_FAILED:
+			return FarmLoader.take(path)
+		if st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			FarmLoader.request(path)
+		await _tick(&"countryside:farm_read")
+	return null
+
+
+func _tick(who: StringName) -> void:
+	mesh_steps_ms.append((Time.get_ticks_usec() - _step_at) / 1000.0)
+	await PerfTools.next_frame(who)
+	_step_at = Time.get_ticks_usec()
 
 
 ## Every tile of open grass or plain that holds a farmstead, decided by the
@@ -913,25 +1017,22 @@ func _grass(cities: Array) -> void:
 		var p: Vector3 = terrain.world_pos(float(r[0]["x"]), float(r[0]["y"]))
 		var key := "town:%d:%d:%d" % [int(r[0]["id"]), r[1].get_instance_id(), roads.paths_near(p, 5.5) if roads else 0]
 		places[key] = [p, 5.5, r[1], null, "town:%d" % int(r[0]["id"])]
-	var keys_slice := Time.get_ticks_msec()
 	for patch in _patches.values():
 		for s in patch["steads"]:
 			var p: Vector3 = s["at"]
 			var at := "farm:%d:%d" % [roundi(p.x * 10.0), roundi(p.z * 10.0)]
 			places["%s:%d" % [at, roads.paths_near(p, 3.0) if roads else 0]] = [p, 3.0, null, s, at]
-		if Time.get_ticks_msec() - keys_slice > 8:  # every farm's road count asked: paced like the growing below
+		if not ViewTier.spend_ok(&"countryside"):  # every farm's road count asked: on the one frame budget, as the growing below
 			await PerfTools.next_frame(&"countryside:grass_keys")
 			if _grass_root == null or not is_instance_valid(_grass_root):
 				_grass_sig = ""
 				return
-			keys_slice = Time.get_ticks_msec()
 	for key in _grass_nodes.keys():
 		if not places.has(key):
 			for n in _grass_nodes[key]:
 				if is_instance_valid(n):
 					n.queue_free()
 			_grass_nodes.erase(key)
-	var slice := Time.get_ticks_msec()
 	for key in places:
 		if _grass_nodes.has(key):
 			continue
@@ -940,12 +1041,11 @@ func _grass(cities: Array) -> void:
 			_grass_sig = ""  # rebuilt while the grass grew: next report
 			continue
 		_grass_nodes[key] = _grow(place[4], place[0], place[1], _bare_ground(place[0], place[1], place[2], place[3]))
-		if Time.get_ticks_msec() - slice > 8:
+		if not ViewTier.spend_ok(&"countryside"):  # the one frame budget (ViewTier), never a clock of its own
 			await PerfTools.next_frame(&"countryside:805")
 			if _grass_root == null or not is_instance_valid(_grass_root):
 				_grass_sig = ""
 				return
-			slice = Time.get_ticks_msec()
 
 
 const BARE := 0.1  # the grain, in game units, of the ground kept bare of grass

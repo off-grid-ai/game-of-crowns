@@ -171,14 +171,45 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 ## made the finest of a copy that keeps the coarser ones after it; one per mesh, kept here. Anything else as it is.
 static var _light := {}  # mesh instance id -> its lighter copy
 static var LIGHTER: Dictionary = preload("res://scripts/data.gd").value("ground", "bulk.lighter", {})
-static func lighter(mesh: Mesh) -> Mesh:
-	if not (mesh is ArrayMesh) or LIGHTER.is_empty():
-		return mesh
-	var path := String(mesh.get_meta("path", "")) + " " + mesh.resource_path + " " + mesh.resource_name
+
+
+## The share of its triangles a plant named by `path` (its model's path, its name) is drawn with: -1 for whole.
+static func share(path: String) -> float:
 	var keep := -1.0
 	for word in LIGHTER:
 		if path.contains(String(word)):
 			keep = float(LIGHTER[word])
+	return keep
+
+
+## lighter() made from a bake's plain arrays (an ImporterMesh with its detail levels: house_builder.gd _lods_of): the
+## same level picked, read from the arrays the maker holds, never the renderer's copy. Plain data only, so it runs on a
+## worker and its result is kept in a file (countryside.gd's hedge, kept.gd): nothing picked on the main thread in play.
+static func lighter_plain(im: ImporterMesh, path: String) -> ImporterMesh:
+	var keep := share(path)
+	if im == null or keep <= 0.0 or keep >= 1.0:
+		return im
+	var out := ImporterMesh.new()
+	for s in im.get_surface_count():
+		var arrays := im.get_surface_arrays(s)
+		var base: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var levels := im.get_surface_lod_count(s)
+		var pick := levels - 1  # none that light: its coarsest
+		for j in levels:
+			if im.get_surface_lod_indices(s, j).size() <= int(base.size() * keep):
+				pick = j
+				break
+		var after := {}
+		if not base.is_empty() and pick >= 0:
+			arrays[Mesh.ARRAY_INDEX] = im.get_surface_lod_indices(s, pick)
+			for j in range(pick + 1, levels):
+				after[im.get_surface_lod_size(s, j)] = im.get_surface_lod_indices(s, j)
+		out.add_surface(im.get_surface_primitive_type(s), arrays, [], after, im.get_surface_material(s), im.get_surface_name(s))
+	return out
+static func lighter(mesh: Mesh) -> Mesh:
+	if not (mesh is ArrayMesh) or LIGHTER.is_empty():
+		return mesh
+	var keep := share(String(mesh.get_meta("path", "")) + " " + mesh.resource_path + " " + mesh.resource_name)
 	if keep <= 0.0 or keep >= 1.0:
 		return mesh
 	var id := mesh.get_instance_id()
