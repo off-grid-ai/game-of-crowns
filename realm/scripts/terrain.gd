@@ -49,6 +49,7 @@ func build(map: Dictionary) -> void:
 	_noise.seed = 7
 	_noise.frequency = 0.08
 	_land_key = str(hash([width, height, terrain, land.get_size() if land else Vector2i.ZERO]))
+	_lay_town_ground()  # the starting towns' levelled plots, baked (town_ground.gd): drawn with the land, never replayed
 	# Built in stages with a frame between each, so the window keeps answering
 	# the system while the realm forms (no spinning cursor).
 	built = false
@@ -346,6 +347,29 @@ func _ungraded_at(wx: float, wz: float) -> float:
 	var top := lerpf(_ungraded[z0 * w + x0], _ungraded[z0 * w + x0 + 1], x - x0)
 	var bottom := lerpf(_ungraded[(z0 + 1) * w + x0], _ungraded[(z0 + 1) * w + x0 + 1], x - x0)
 	return lerpf(top, bottom, z - z0)
+
+
+## The heights the starting realm's towns levelled (flatten), as the bake kept them (town_ground.gd), laid into the land
+## before it is drawn, with how strongly each pixel was levelled: a town read back over them levels nothing again, and
+## one raised later measures on the land before any levelling, as it would have.
+func _lay_town_ground() -> void:
+	var d: Dictionary = TownGround.of(_land_key)
+	if d.is_empty() or land == null or land.get_width() != int(d["w"]) or land.get_height() != int(d["h"]):
+		return
+	var hs := land.get_data().to_float32_array()
+	_ungraded = hs.duplicate()
+	_graded_k = PackedFloat32Array()
+	_graded_k.resize(hs.size())
+	var idx: PackedInt32Array = d["h_idx"]
+	var val: PackedFloat32Array = d["h_val"]
+	var k: PackedFloat32Array = d["h_k"]
+	for j in idx.size():
+		hs[idx[j]] = val[j]
+		_graded_k[idx[j]] = k[j]
+	land = Image.create_from_data(land.get_width(), land.get_height(), false, Image.FORMAT_RF, hs.to_byte_array())
+
+
+const TownGround := preload("res://scripts/town_ground.gd")
 
 
 ## Pushes graded ground to Terrain3D once a town is laid out.

@@ -150,10 +150,11 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		land.vertex_spacing = 1.0 / terrain.land_per_unit
 		# The ground's layers come from 1.2 million samples: worked out once for this land (on a background thread) and
 		# kept (kept.gd 'land': the bake's copy ships), so a launch reads them back (build once, load only).
-		var Kept := preload("res://scripts/kept.gd")
-		var at := Kept.path("land", "control_" + String(terrain.land_key()).md5_text().substr(0, 16), "bin")
+		# The starting towns' worn ground laid over them as the bake kept it (town_ground.gd), never painted again.
+		var at := control_path(terrain)
+		var key := String(terrain.land_key())
 		var out := [null]
-		var task := WorkerThreadPool.add_task(func(): out[0] = _control_kept(at, terrain))
+		var task := WorkerThreadPool.add_task(func(): out[0] = preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain)))
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"land3d:140")
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -208,6 +209,11 @@ static var _snow_band: Array = Data.value("ground", "peaks.snow", [6.2, 7.8])
 static var _bank_layer: int = maxi(0, LAYERS.find(String(Data.value("ground", "rivers.bank.layer", "dirt"))))
 static var _bank_k: float = Data.num("ground", "rivers.bank.strength", 0.0)
 static var _beach_layer: int = maxi(0, LAYERS.find(String(Data.value("ground", "beach.layer", "sand"))))
+
+
+## Where the land's own ground layers are kept (before any town wore them: town_ground.gd keeps those beside them).
+static func control_path(terrain: Node3D) -> String:
+	return preload("res://scripts/kept.gd").path("land", "control_" + String(terrain.land_key()).md5_text().substr(0, 16), "bin")
 
 
 ## The ground for an eroded heightmap: sand at the waterline and below and snow on the high peaks from the land

@@ -52,8 +52,14 @@ func sync(_houses_by_owner: Dictionary) -> void:
 		return
 	_walked = true
 	var seen := {}
+	var realm_roads = get_parent().get("roads") if get_parent() else null
 	for c in _cities:
 		seen[int(c["id"])] = true
+		# A baked town's setts told to the roads before they are painted (its "roads" mark is in the baked ground, never
+		# replayed: imprint), so a road ends at its square as it did when the town laid it.
+		if realm_roads and realm_roads.has_method("clear_in"):
+			for d in TownGround.discs(terrain.land_key(), TownStore.at_of(c)):
+				realm_roads.clear_in.callv(d)
 		_city(int(c["id"]), c)
 	for id in towns.keys():
 		if not seen.has(id):
@@ -1198,19 +1204,44 @@ func _mark(op: String, args: Array) -> void:
 
 ## A town's marks on the world (world), made again for a town read back from disk, a few a step on the frame's pot
 ## (_pace: a big town's hundreds of marks, its fires and its colours were one frame, resume.towns ~2 s in 10 s of play);
-## the ground is redrawn as a raised town's is (_raise's grading step).
-func imprint(root: Node3D) -> void:
-	for e in root.get_meta("imprint", []):
+## the ground is redrawn as a raised town's is (_raise's grading step). Only the marks the bake did not lay: the
+## starting towns' are in the baked ground and woods (town_ground.gd, keep_ground), so a town at tile `at` read back as
+## baked replays none, and one grown in a reign only what it added.
+func imprint(root: Node3D, at := Vector2i(-1, -1)) -> void:
+	var marks: Array = root.get_meta("imprint", [])
+	for e in marks.slice(TownGround.laid(terrain.land_key(), at, marks)):
 		_mark(String(e[0]), e[1])
 		PerfTools.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		await _pace()
+
+
+## The bake's (tools/bake.gd, the starting realm, once its towns stand): the ground they levelled and wore kept for this
+## land, with every standing town's marks by its tile (town_ground.gd). What was kept, said.
+func keep_ground() -> String:
+	var by_tile := {}
+	for id in towns:
+		var t: Dictionary = towns[id]
+		if is_instance_valid(t["node"]):
+			var at := TownStore.at_of(t["data"])
+			by_tile["%d_%d" % [at.x, at.y]] = ((t["node"] as Node).get_meta("imprint", []) as Array).duplicate(true)
+	var l3: Node3D = terrain.land3d
+	var data = l3.land.data if l3 and l3.get("land") else null
+	var raw: Image = l3._control_kept(l3.control_path(terrain), terrain) if data else null
+	var now: Image = null
+	if data and raw:
+		now = data.layered_to_image(Terrain3DRegion.TYPE_CONTROL)
+		now = now.get_region(Rect2i(Vector2i.ZERO, raw.get_size())) if now and now.get_width() >= raw.get_width() and now.get_height() >= raw.get_height() else null
+	return TownGround.keep(terrain.land_key(), terrain.land, terrain.get("_graded_k"), raw, now, by_tile)
+
+
+const TownGround := preload("res://scripts/town_ground.gd")  # the starting towns' marks, baked into the ground
 
 
 ## A town read back from its file made ready to stand, off the tree, step by step on the pot: its marks on the world,
 ## its flames and smoke (never kept in the file: _kindle) and whoever holds it now (the file is kept by its shape alone).
 func _readied(node: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_step_at = Time.get_ticks_usec()  # the read waited frames; this frame's step starts now
-	await imprint(node)
+	await imprint(node, TownStore.at_of(c))
 	relight(node)
 	await _pace()
 	_reown(node, c, house)
