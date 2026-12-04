@@ -45,6 +45,10 @@ drawn measurements belong on the GPU screen. The 135-345 ms spikes in those runs
   the Mac (pines, bush) came out opaque, all 11 on the busier Linux GPU. Test: in impostor_bake.gd, after each
   model, read its albedo png's alpha and stop if it is all 255; then make the dilate wait for its own draw
   (render_target_update_mode ONCE, then await frame_post_draw until it has drawn).
+  Tested 02:27: dilate waiting 4 drawn frames, rebake on Linux: still all 11 opaque, so not (only) that race.
+  Reverted. Next to look at: the capture itself (photostudio.gd bake_texture: view_port.get_texture().get_image()
+  before dilate; is its alpha already 255?) and the bake viewport's transparent_bg under Linux Vulkan; the Mac bake
+  got 7 of 11 right, so try the bake on the Mac (arch -arm64 godot ... -s res://tools/impostor_bake.gd).
 - Found, not fixed: `show council/royal/book` opened nothing visible in the autoplay (panels []), to check by hand.
 - The six gaps in docs/perf/MISSING_FROM_BAKE.md, now built in play again (no holes) and named.
 
