@@ -99,7 +99,7 @@ func make() -> Dictionary:
 					big = maxf(big, t.basis.get_scale().x)
 				mmi.set_meta("lod_bias", minf(big * Bulk._lod_k, 1.0))
 			else:
-				mmi.set_meta("lod_bias", float((Data.value("forest", "cover_lod_bias", {}) as Dictionary).get(role, 1.0)))  # under 1: each patch takes its coarser detail levels sooner (fps)
+				mmi.set_meta("lod_bias", float((Data.value("forest", "cover_lod_bias" if preload("res://scripts/batch.gd").SMOOTH else "cover_lod_bias_rich", {}) as Dictionary).get(role, 1.0)))  # under 1: each patch takes its coarser detail levels sooner (Smooth's fps; Beautiful and Finest draw it whole)
 			var cell := Chunks.cell_of((c.x + 0.5) * VEG_PATCH, (c.y + 0.5) * VEG_PATCH)
 			if not roots.has(cell):
 				roots[cell] = Node3D.new()
