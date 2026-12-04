@@ -94,6 +94,8 @@ func _run() -> void:
 		print("LOAD BUILDS world edits (%s): %d before the opening view stood, %d after (the reign playing)" % [piece, early, int(WorldStore.edits[piece]) - early])
 		if early > 0:
 			fails_inv.append("%s edited %d times before the opening view stood" % [piece, early])
+	for piece in WorldStore.played:  # the reign's passing state (a host at rest, a banner at its favour): never a fail
+		print("LOAD BUILDS reign's own (%s): %d (hosts at rest, banners, tools: never the bake's)" % [piece, int(WorldStore.played[piece])])
 	var names := counts.keys()
 	names.sort()
 	var fails: Array = fails_inv

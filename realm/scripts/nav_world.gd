@@ -596,6 +596,7 @@ static func _open_round(at: Vector3, reach: float) -> void:
 			var c := Vector2i(cx, cz)
 			_open[c] = maxf(float(_open.get(c, -1.0)), until)
 			_dirty[c] = true
+			_held_cells.erase(c)  # the realm changed it: an edit, whatever stands on it
 
 
 ## A town changed, rose or fell after the first /world: an edit (world_store.gd). Its ground opened to change.
@@ -639,12 +640,16 @@ static func _on_synced() -> void:
 
 
 ## Every chunk under `r` (world XZ, a unit round it) judged again.
+static var _held_cells := {}  # chunks opened by held ground (_dirty_rect); a realm edit there (_open_round) takes it back
+
+
 static func _dirty_rect(r: Rect2) -> void:
 	var chunk := _chunk_size()
 	var g := r.grow(1.0)
 	for cz in range(floori(g.position.y / chunk), floori(g.end.y / chunk) + 1):
 		for cx in range(floori(g.position.x / chunk), floori(g.end.x / chunk) + 1):
 			_dirty[Vector2i(cx, cz)] = true
+			_held_cells[Vector2i(cx, cz)] = true  # rebuilt round held ground: WorldStore.played_on, not an edit
 
 
 ## What changed since the last frame, by cell, into the chunks to judge: ground.gd's cells whose shapes changed (its
@@ -937,6 +942,8 @@ static func _dispatch() -> void:
 			_edited += 1
 			if _from_pack and String(ch["sig"]) == "":
 				WorldStore.built("nav", "%s %s not in the pack" % [kind, c])  # the pack lacks it: a stale bake
+			elif _from_pack and _held_cells.has(c):
+				WorldStore.played_on("nav")  # a host at rest carved out (_hold): play, not the world
 			elif _from_pack:
 				WorldStore.edited("nav")  # the realm changed it
 		if kind == &"walk":

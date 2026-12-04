@@ -707,6 +707,7 @@ func _lens_bodies() -> void:
 		var sig: int = b[5]
 		var holder := Node3D.new()
 		holder.name = "LensBodies"
+		holder.set_meta("not_world", true)  # the lens's own bodies, never a world piece (ground.gd reads none)
 		for i in fps.size():
 			_prism(holder, fps[i], height_of(fps[i], tops, i) + 0.12)
 		for w in walls:

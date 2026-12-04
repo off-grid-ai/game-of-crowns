@@ -817,7 +817,7 @@ static func _stamp(rec: Dictionary, budgeted := false, near: Rect2 = Rect2()) ->
 		rec["yards"] = _yards(sig[1], sig[2])
 		var steps: Array = []
 		for c in [root] + root.get_children():
-			if c != life:
+			if c != life and not c.has_meta("not_world"):
 				steps.append([c, "town", c != root, "." if c == root else String(c.name)])
 		if life:
 			steps.append([life, "life", false, ""])
@@ -832,6 +832,8 @@ static func _stamp(rec: Dictionary, budgeted := false, near: Rect2 = Rect2()) ->
 			if not is_instance_valid(c) or not (c as Node).is_inside_tree():
 				continue
 			var up := (c as Node).get_parent()
+			if (c as Node).has_meta("not_world"):
+				continue  # the camera's own bodies (camera_rig.gd LensBodies): not the world's
 			if up == root and c != life:
 				steps.append([c, "town", true, ""])
 			elif life and up == life:
@@ -901,7 +903,9 @@ static func _reading(rec: Dictionary, root: Node3D, budgeted: bool, near: Rect2 
 				item["key"] = key if miss else ""
 				batch.append([e, item])
 				continue
-			if miss:
+			if miss and c != root and c.owner == null:
+				WorldStore.played_on("outlines")  # set on the restored town in play (its particles relit, a banner): not its file's
+			elif miss:
 				_built += 1
 				WorldStore.built("outlines", "not in its town file: %s" % key)
 				got[key] = NavGround.piece(c, root, terrain, c != root)
@@ -1063,12 +1067,12 @@ static func _snap_piece(rec: Dictionary, root: Node3D, n: Node, what: String, de
 		return item
 	if Kept.baking:
 		item["bake"] = [key, local, n.get_child_count()]
-	elif what == "life" and n.owner == null:
-		WorldStore.edited("outlines")  # set down in the Life by the reign after it was restored (_restate): an edit
+	elif n != root and n.owner == null and (what != "life" or deep):  # not from its file (a root's pieces are owned by it)
+		WorldStore.played_on("outlines")  # set on a restored town or Life by the reign (_restate, banners, sounds): its own
 	else:
 		var why := "no key" if baked.is_empty() else ("moved" if not (baked[0] as Transform3D).is_equal_approx(local) else "children %d -> %d" % [int(baked[1]), n.get_child_count()])
 		WorldStore.built("outlines", "%s: %s" % [why, key])
-	_built += 1
+		_built += 1  # outlines_built: a piece the bake should have had, never the reign's own
 	if count:
 		_reads += 1
 		item["counted"] = true

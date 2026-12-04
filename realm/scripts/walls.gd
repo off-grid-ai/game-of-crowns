@@ -360,15 +360,43 @@ static func section_of(p: Vector2, sections: int) -> int:
 	return int(floor(ang / (TAU / sections))) % sections
 
 
-## A town's wall as towns.gd planned it: the kit curtain, one piece a damage section (each stretch's bays in that
-## section, in the line's order), its towers and gatehouses; whole until the damage fact says otherwise.
-func _build(id: int, root: Node3D, plan: Dictionary) -> void:
+## A town's wall as towns.gd planned it (meta town_wall): the kit curtain, one piece a damage section (each stretch's
+## bays in that section, in the line's order), its towers, their arms and its gatehouses, set on the town's root as part
+## of its layout (meta _layout). Made where the town is built (towns.gd, the bake for every town of the opening), so it
+## is kept in the town's file and a chronicle restores it (docs/perf/WORLD_LOAD_DESIGN.md): never built at load.
+static func lay(towns: Node, root: Node3D, house: Dictionary) -> void:
+	if not root.has_meta("town_wall") or root.get_node_or_null("TownWall") != null:
+		return
+	var plan: Dictionary = root.get_meta("town_wall")
 	var Builder := preload("res://scripts/castle_builder.gd")
 	var builder = Builder.new()
 	var storeys := int(plan.get("storeys", 2))
-	var seed := int(plan.get("seed", id))
+	var seed := int(plan.get("seed", 0))
+	var fade: float = towns._reach("castle", 220.0)
+	var holder := Node3D.new()
+	holder.name = "TownWall"  # one piece of the layout: its kits under it (town_store.gd keeps what is owned)
+	holder.set_meta("_layout", true)
+	root.add_child(holder)
+	var by := _by_section(plan)
+	for s in by:
+		_kit(towns, holder, "Section%d" % s, builder.town_wall(by[s], [], storeys, seed), fade)
+	if not (plan.get("towers", []) as Array).is_empty():
+		_kit(towns, holder, "Towers", builder.town_wall([], plan["towers"], storeys, seed), fade)
+		_arms(towns, holder, plan["towers"], storeys, fade, house)
+	var i := 0
+	for g in plan.get("gates", []):
+		var q: Vector2 = g[0]
+		var n: Vector2 = g[1]
+		var gm := _kit(towns, holder, "Gate%d" % i, builder.town_gate(storeys, int(q.x * 100.0)), fade)
+		var at := root.global_position if root.is_inside_tree() else root.position  # laid before the town joins the tree (towns.gd)
+		gm.position = Vector3(q.x, towns._ground_y(at, Vector3(q.x, 0, q.y)) - 0.02, q.y)
+		gm.rotation.y = atan2(n.x, n.y)
+		i += 1
+
+
+## The plan's bays by the damage section they face.
+static func _by_section(plan: Dictionary) -> Dictionary:
 	var sections := int(Data.num("walls", "ring.sections", 8))
-	var fade: float = main.towns._reach("castle", 220.0)
 	var by := {}
 	for b in plan.get("bays", []):
 		var p: Vector3 = (b[0] as Vector3) * S
@@ -376,53 +404,63 @@ func _build(id: int, root: Node3D, plan: Dictionary) -> void:
 		if not by.has(s):
 			by[s] = []
 		(by[s] as Array).append(b)
+	return by
+
+
+## A walled town's wall taken in hand: the kits its town was built with (lay), restored with it from its file.
+func _build(id: int, root: Node3D, plan: Dictionary) -> void:
+	var holder := root.get_node_or_null("TownWall")
+	if holder == null:
+		# A town file from before walls were kept with their towns: a stale bake (tools/bake.sh), laid here and named.
+		preload("res://scripts/world_store.gd").built("walls", String(root.name), root)
+		var house: Dictionary = main.awareness.houses_by_id().get(int(root.get_meta("owner", -1)), {}) if main.awareness else {}
+		lay(main.towns, root, house)
+		holder = root.get_node("TownWall")
+	var by := _by_section(plan)
 	var kits := {}
 	for s in by:
-		kits[s] = _kit(root, "TownWall%d" % s, builder.town_wall(by[s], [], storeys, seed), fade)
-	if not (plan.get("towers", []) as Array).is_empty():
-		_kit(root, "TownWallTowers", builder.town_wall([], plan["towers"], storeys, seed), fade)
-		_arms(root, plan["towers"], storeys, fade)
+		if holder.get_node_or_null("Section%d" % s):
+			kits[s] = holder.get_node("Section%d" % s)
 	var gates := []  # [the gate's middle on the ground, its way out], on the town's root
+	var i := 0
 	for g in plan.get("gates", []):
-		var q: Vector2 = g[0]
-		var n: Vector2 = g[1]
-		var gm := _kit(root, "TownGate", builder.town_gate(storeys, int(q.x * 100.0)), fade)
-		gm.position = Vector3(q.x, main.towns._ground_y(root.global_position, Vector3(q.x, 0, q.y)) - 0.02, q.y)
-		gm.rotation.y = atan2(n.x, n.y)
-		gates.append([gm.position, Vector3(n.x, 0, n.y)])
-	_town_walls[id] = {"root": root, "center": root.global_position, "kits": kits, "bays": by, "stones": {}, "storeys": storeys, "seed": seed, "gates": gates}
+		var gm := holder.get_node_or_null("Gate%d" % i) as Node3D
+		i += 1
+		if gm:
+			var n: Vector2 = g[1]
+			gates.append([gm.position, Vector3(n.x, 0, n.y)])
+	_town_walls[id] = {"root": root, "center": root.global_position, "kits": kits, "bays": by, "stones": {}, "storeys": int(plan.get("storeys", 2)), "seed": int(plan.get("seed", id)), "gates": gates}
 
 
 ## The holder's arms down each wall tower's outer face, over the cloth it is painted with (01-town: the red eagle on
 ## every tower), placed as the castle's are (castle.json arms.tower, castle_life.gd), each tower turned out to the
 ## country (castle_builder.gd tower_out).
-func _arms(root: Node3D, towers: Array, storeys: int, fade: float) -> void:
+static func _arms(towns: Node, holder: Node3D, towers: Array, storeys: int, fade: float, house: Dictionary) -> void:
 	const Builder := preload("res://scripts/castle_builder.gd")
 	const Life := preload("res://scripts/castle_life.gd")
 	const Heraldry := preload("res://scripts/heraldry.gd")
-	var house: Dictionary = main.awareness.houses_by_id().get(int(root.get_meta("owner", -1)), {}) if main.awareness else {}
 	var mat := Heraldry.hung(house, Heraldry.colour(house, Color(0.6, 0.15, 0.15)))
 	var k: Dictionary = (Data.value("castle", "arms", {}) as Dictionary).get("tower", {})
 	var arms := Node3D.new()
-	arms.name = "TownWallArms"
+	arms.name = "Arms"
 	arms.scale = Vector3.ONE * S
-	root.add_child(arms)
+	holder.add_child(arms)
 	for t: Vector3 in towers:
 		var yaw := Builder.tower_out(t)
 		var h: Array = Life._on_piece(Builder.tower_xform(t, storeys + 2, "round", yaw), k, 1.0)
 		var m := Life.hang(arms, h[1], mat)
 		m.transform = Transform3D(Basis(Vector3.UP, yaw), h[0])
-		main.towns._fade_beyond(m, fade)
+		towns._fade_beyond(m, fade)
 
 
 ## A piece of the kit wall on its town, at our scale, faded out past its reach as the town's buildings are.
-func _kit(root: Node3D, name_: String, mesh: Mesh, fade: float) -> MeshInstance3D:
+static func _kit(towns: Node, holder: Node3D, name_: String, mesh: Mesh, fade: float) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = name_
 	mi.mesh = mesh
 	mi.scale = Vector3.ONE * S
-	root.add_child(mi)
-	main.towns._fade_beyond(mi, fade)
+	holder.add_child(mi)
+	towns._fade_beyond(mi, fade)
 	return mi
 
 

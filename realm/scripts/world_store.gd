@@ -19,6 +19,7 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 
 static var builds := {}  # piece -> [count, the first few reasons]: built instead of restored
 static var edits := {}  # piece -> count built because the realm changed
+static var played := {}  # piece -> count rebuilt for the reign's passing state (a host at rest, a banner at its favour)
 static var _lock := Mutex.new()  # built() and edited() are called from workers too
 static var _checked := false
 
@@ -61,6 +62,18 @@ static func made(piece: String, restoring: bool, why := "", root: Node = null) -
 		built(piece, why, root)
 	else:
 		edited(piece)
+
+
+## A piece rebuilt for the reign's passing state, never the world itself, so the bake has none of it: a host at rest
+## carved out of the maps (Godot's rule for what stays put: nav_world.gd _hold), what a reign sets on a restored town or
+## Life (its banners at the house's favour, a tool taken up, a sound: nodes the file did not bring, owner null). Any
+## thread.
+static func played_on(piece: String) -> void:
+	if Kept.baking:
+		return
+	_lock.lock()
+	played[piece] = int(played.get(piece, 0)) + 1
+	_lock.unlock()
 
 
 ## A world piece built again because the realm changed it (a town grew, a road was laid). Any thread.

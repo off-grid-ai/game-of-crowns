@@ -70,6 +70,11 @@ Rules, each one checked by a probe or `rules_check.sh`:
 7. **One inventory.** `WorldStore` lists every piece and how it came in (restored / edited / built). The load probe
    reads that list and fails on any "built" at the opening. This replaces the scattered `missed`, `why_packed`,
    `PerfTools.built` counters.
+8. **The reign's own is not the world.** What a reign sets on a restored piece (its banners at the house's favour, a
+   tool taken up, a sound) and what stands a while and moves on (a host at rest, carved out of the maps by Godot's
+   rule for what stays put) were never the bake's. Such a node has no owner from the piece's file, so the piece tells
+   it apart without guessing and says `WorldStore.played_on()`: counted and listed, never a fail. Anything the bake
+   should have had (a town's wall, a horse's model) is cooked into the piece's file instead.
 
 This fits what we decided already: the opening world is fixed (every chronicle opens on the same pre-built world),
 one owner per fact, main thread only applies.

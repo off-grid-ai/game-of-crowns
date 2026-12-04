@@ -183,9 +183,14 @@ static func _inner(s: Script) -> bool:
 	return p == "" or p.contains("::") or not ResourceLoader.exists(p) or load(p) != s
 
 
-## Each node the Life packs, owned by it; a node made from a file (a prop's model) packed as a link to it.
+## Each node the Life packs, owned by it; a node made from a file (a prop's model) packed as a link to it. A scripted
+## node's own insides (a horse's model, owned by the horse: horse.gd _init makes it again) are its own, never packed:
+## packed too, a restored horse stood two models (2026-12-04 load probe: children 1 -> 2 on every kept horse).
 static func _owned(n: Node, life: Node, out: Array) -> Array:
 	for c in n.get_children():
+		var o := c.owner
+		if o != null and o != life and life.is_ancestor_of(o) and o.get_script() != null:
+			continue
 		c.owner = life
 		out.append(c)
 		if c.scene_file_path == "":

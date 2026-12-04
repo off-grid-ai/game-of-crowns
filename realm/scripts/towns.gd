@@ -448,6 +448,7 @@ func _raise(best: int, job: Dictionary) -> void:
 		var why := "town %s" % job["c"].get("name", job["c"].get("id", ""))
 		WorldStore.made("town", restoring, why)
 		node = await _build_town(job["c"], job["house"])
+		preload("res://scripts/walls.gd").lay(self, node, job["house"])  # its wall, part of its layout: kept in its file
 		WorldStore.made("towns", restoring, why, node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live
 		WorldStore.made("town_layout", restoring, why, node)
 		await _occlude(node)
@@ -1447,7 +1448,7 @@ func _holds_wall(root: Node3D) -> bool:
 	return (dmg.get("walls", []) as Array).any(func(w: Variant) -> bool: return w is Dictionary and float((w as Dictionary).get("wear", 0.0)) > 0.0)
 
 
-## The town's stone wall round its edge, in place of the palisade: planned here (meta town_wall), built by walls.gd (towns.json town_wall; 01-town: the town wall in
+## The town's stone wall round its edge, in place of the palisade: planned here (meta town_wall), laid with the town (walls.gd lay) (towns.json town_wall; 01-town: the town wall in
 ## the distance, its towers with red cones and its arched gate): the castle's curtain in 2 m bays along the edge's
 ## outline, a round tower at each turn of it (round 9: towers every 36 m crowded it), a gatehouse (castle_builder.gd
 ## town_gate) where each main road runs out, and a gap where a lane does; never over water or into the castle.
