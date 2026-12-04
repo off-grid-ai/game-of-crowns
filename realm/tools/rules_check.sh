@@ -147,4 +147,32 @@ for f in scripts/army*.gd scripts/field_cells.gd scripts/troop*.gd scripts/fight
   [[ $f == scripts/troops.gd ]] && continue
   grep -nE '"role"\] *[!=]=|"role"\] in |"role", *"[a-z]*"\) *[!=]=' $f | sed "s#^#$f:#;s#\$#   <- ask-the-troop#" | grep . && fail=1
 done
+#   walk-in-frame: no frame or timer walks the scene to find its work (Mac 2026-12-04: "only incremental updates: work
+#   only on what changed, and only within the view"). Inside a _process, _physics_process or _process_timed body, or a
+#   lambda a timer's timeout runs (the lines indented under it), and inside the script's own _functions those call: no
+#   get_nodes_in_group, no find_children. What it needs is handed over as it is made (a list, a cell grid, a signal) and
+#   changes come as events (the store's record_changed, a dirty set).
+check_walk_in_frame() {
+  local rule="walk-in-frame"
+  for f in $srcs; do
+    local hits=$(awk 'function ind(x){match(x, /^\t*/); return RLENGTH}
+      {b[FNR]=$0}
+      END{
+        for(l=1;l<=FNR;l++) if(b[l] ~ /^\t*(static )?func _(physics_process|process|process_timed)\(/ || b[l] ~ /timeout\.connect\(func/){
+          for(i=l+1;i<=FNR&&(b[i] ~ /^[ \t]*$/ || ind(b[i])>ind(b[l]));i++){c=b[i]; sub(/#.*/, "", c); s=c
+            while(match(s, /(^|[^A-Za-z0-9_.])_[a-z][a-z0-9_]*\(/)){n=substr(s, RSTART, RLENGTH); sub(/^[^_]*/, "", n); sub(/\($/, "", n); called[n]=1; s=substr(s, RSTART+RLENGTH)}
+            if(c ~ /get_nodes_in_group\(|find_children\(/) print FILENAME":"i": "b[i]}}
+        for(l=1;l<=FNR;l++) if(match(b[l], /^\t*(static )?func _[a-z][a-z0-9_]*\(/)){n=b[l]; sub(/^\t*(static )?func /, "", n); sub(/\(.*/, "", n)
+          if(!(n in called) || n ~ /^_(physics_process|process|process_timed)$/) continue
+          for(i=l+1;i<=FNR&&(b[i] ~ /^[ \t]*$/ || ind(b[i])>ind(b[l]));i++){c=b[i]; sub(/#.*/, "", c); if(c ~ /get_nodes_in_group\(|find_children\(/) print FILENAME":"i": "b[i]"   (in "n")"}}
+      }' $f | sort -u)
+    if [[ -n $hits ]]; then
+      grep -qx "$f:$rule" $known 2>/dev/null && continue
+      print -r -- "$hits" | sed "s#\$#   <- $rule#"; fail=1
+    elif grep -qx "$f:$rule" $known 2>/dev/null; then
+      echo "$f:$rule   <- fixed: take it off $known"; fail=1
+    fi
+  done
+}
+check_walk_in_frame
 exit $fail

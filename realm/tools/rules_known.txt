@@ -17,3 +17,9 @@ scripts/countryside.gd:one-drawer
 scripts/host_command.gd:one-drawer
 scripts/ruins.gd:one-drawer
 scripts/stone_wall.gd:one-drawer
+scripts/checks.gd:walk-in-frame
+scripts/fps_meter.gd:walk-in-frame
+scripts/scheme_marks.gd:walk-in-frame
+scripts/towns.gd:walk-in-frame
+scripts/villagers.gd:walk-in-frame
+scripts/wear.gd:walk-in-frame
