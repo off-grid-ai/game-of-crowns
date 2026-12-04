@@ -1,4 +1,5 @@
 extends Node3D
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const PerfTools := preload("res://scripts/perf_tools.gd")
 const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock: stops while paused
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget every staged loop draws on
@@ -359,10 +360,10 @@ func _raise(key: String, farms: Array, sig: String) -> void:
 
 ## A kept patch read back: on Godot's loader threads, then made a node on a worker (off the tree). Null if unreadable.
 func _read(path: String) -> Node3D:
-	ResourceLoader.load_threaded_request(path, "PackedScene")
-	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	Loader.request(path, "PackedScene")
+	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"countryside:read")
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+	var scene := Loader.take(path) as PackedScene
 	if scene == null:
 		if path.begins_with(Kept.USER):
 			DirAccess.remove_absolute(path)  # unreadable: laid out again
@@ -695,7 +696,7 @@ static var _crop_meshes := {}
 ## A kind of field's painted ground (data/countryside.json field_ground; the painted earth for a kind it doesn't name).
 static func field_ground(field: String) -> String:
 	var path := String((preload("res://scripts/data.gd").value("countryside", "field_ground", {}) as Dictionary).get(field, ""))
-	return path if path != "" and ResourceLoader.exists(path) else "res://assets/ground/painted_v2/earth.png"
+	return path if path != "" and ResourceLoader.exists(path) else "res://assets/ground/terrain3d/dirt-paint.png"
 
 
 ## What a field grows, by the colour painted under it: gold fields wheat or
