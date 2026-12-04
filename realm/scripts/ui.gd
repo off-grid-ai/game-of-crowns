@@ -713,8 +713,22 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("ui", Time.get_ticks_usec() - pt)
 
 
+## The main thread only applies (Mac 2026-12-03; ui was 888 ms over 13816 frames in Kingsmere): the camera pad is
+## looked at only while it fades or what it reads changed, and the cards are laid out again only when what they are
+## laid out by changed (which are up, their sizes, the window, the strip), else at most LAYOUT_HZ times a second for
+## a card whose words changed inside it.
+const LAYOUT_EVERY := 0.1
+var _pad_sig: Array = []
+var _layout_sig: Array = []
+var _layout_in := 0.0
 func _process_timed(delta: float) -> void:
-	_reveal_pad(delta)
+	var pad := _pad
+	var pad_sig: Array = [String(preload("res://scripts/settings.gd").get_value("camera_pad")), _epilogue_hid.is_empty(),
+		pad.modulate.a, pad.visible, pad.mouse_filter] if pad else []
+	if pad == null or pad_sig != _pad_sig or pad.modulate.a != (1.0 if pad_sig[0] == "always" else 0.0):
+		_reveal_pad(delta)
+		if pad:
+			_pad_sig = [pad_sig[0], pad_sig[1], pad.modulate.a, pad.visible, pad.mouse_filter]
 	# One card at a time: the side drawers step aside while the court or the digest
 	# is up, and come back where they were once it closes.
 	var holding := (_court_panel and _court_panel.visible) or (_digest_panel and _digest_panel.visible)
@@ -737,6 +751,14 @@ func _process_timed(delta: float) -> void:
 		for p in [_court_panel, _digest_panel]:
 			if p and is_instance_valid(p) and p.visible:
 				p.visible = false
+	_layout_in -= delta
+	var sig: Array = [get_viewport().get_visible_rect().size, plane.room()]
+	for c in [_houses_panel, _chron_panel, _court_panel, _house_panel, _form_panel, _ledger_panel, _digest_panel, _town_panel]:
+		sig.append([c.visible, c.size, c.position] if c and is_instance_valid(c) else null)
+	if sig == _layout_sig and _layout_in > 0.0:
+		return
+	_layout_sig = sig
+	_layout_in = LAYOUT_EVERY
 	# The bar is in the control plane along the foot (control_plane.gd): the top of the screen is the cards'. The houses
 	# table hangs from the top-left, the cards from the top centre (under the notices); the town card stands on the
 	# strip at the left; none reaches into the strip.
@@ -1109,12 +1131,14 @@ func act_gate(act: Dictionary) -> Dictionary:
 	var orders := takes_seal(act)
 	var price := int(act.get("cost", (act.get("weighs", {}) as Dictionary).get("cost", 0) if act.get("weighs") is Dictionary else 0))
 	var out := {"suffix": ("  ·  " + String(Data.value("court", "seal_word", "1 seal"))) if orders and seals < 99 else "", "enabled": true, "why": ""}
+	# Every reason it can't be given, in words (Mac is colour-blind: a greyed button with no reason reads as broken).
+	var why := PackedStringArray()
 	if price > purse:
-		out["enabled"] = false
-		out["why"] = String(act.get("short", "The treasury holds too little for this."))
-	elif orders and seals < 1:
-		out["enabled"] = false
-		out["why"] = String(Data.value("court", "no_seal", "No royal seal is left: the next comes with the season."))
+		why.append(String(Data.value("court", "no_purse", "Needs {cost}; the treasury holds {purse}.")).format({"cost": crowns(price), "purse": crowns(purse)}))
+	if orders and seals < 1:
+		why.append(String(Data.value("court", "no_seal", "No royal seal is left: the next comes with the season.")))
+	out["enabled"] = why.is_empty()
+	out["why"] = "\n".join(why)  # one reason a line (chronicle_panel.gd _gate_line says each once per card)
 	return out
 
 
