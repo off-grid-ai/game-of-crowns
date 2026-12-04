@@ -80,7 +80,7 @@ func sync() -> void:
 		if not want.has(key):
 			var node: Node3D = _edges[key]
 			_edges.erase(key)
-			_painted = _painted.filter(func(p: Array) -> bool: return p[4] != node and is_instance_valid(p[4]))
+			_unpaint(node)
 			if is_instance_valid(node):
 				node.queue_free()
 			_forget_road("roads", "net:" + key)
@@ -96,9 +96,8 @@ func sync() -> void:
 		var a: Vector2i = want[key][0]
 		var b: Vector2i = want[key][1]
 		var edge := key
-		_paint_jobs.append(["net:" + key, node, PackedVector3Array([terrain.world_pos(a.x, a.y), terrain.world_pos(b.x, b.y)]), 0, WIDTH, "roads",
-			func() -> Variant: return _edges.get(edge)])
-		set_process(true)
+		_job("net:" + key, node, PackedVector3Array([terrain.world_pos(a.x, a.y), terrain.world_pos(b.x, b.y)]), WIDTH, "roads",
+			func() -> Variant: return _edges.get(edge))
 
 
 var _edges := {}  # Freeciv's network: edge key ("x,y>x,y" tiles) -> its node of painted stretches
@@ -157,12 +156,12 @@ func kings_road() -> void:
 		var owner: String = w[4]
 		_ask(w[1], w[2], func(route: PackedVector3Array) -> void:
 			if (_ways.get(key, {}) as Dictionary).get("node") == node:
-				_paint_jobs.append([key, node, route, 0, width, owner, func() -> Variant: return (_ways.get(key, {}) as Dictionary).get("node")]), _kept_route([key, String(w[0])]))
+				_job(key, node, route, width, owner, func() -> Variant: return (_ways.get(key, {}) as Dictionary).get("node")), _kept_route([key, String(w[0])]))
 
 
 var _ways := {}  # road key -> {sig: its ends, node: its painted stretches and verges, owner: its _paths owner, stones}
 var _ways_root: Node3D
-var _paint_jobs: Array = []  # [road key, node, route, next stretch, width, owner, now: the node its road is drawn under now]: painted a stretch at a time
+var _paint_jobs: Array = []  # [road key, node, route, next stretch, width, owner, now: the node its road is drawn under now, kept: where its painting is kept, its own node once begun]: painted a stretch at a time, or read back
 
 
 ## A road no longer wanted (a town changed hands, a seat moved): its stretches, verges and stones go, and its bed.
@@ -175,13 +174,48 @@ func _drop(key: String) -> void:
 	for stone in w["stones"]:
 		if is_instance_valid(stone):
 			stone.queue_free()
-	_painted = _painted.filter(func(p: Array) -> bool: return p[4] != node and is_instance_valid(p[4]))
+	_unpaint(node)
 	if is_instance_valid(node):
 		node.queue_free()  # its decals, and its verges with it (bulk.gd: a node owner's copies go when it leaves)
 	_forget_road(String(w["owner"]), key)
 
 
-## One stretch of a road's route painted (the frame's budget asks each): its verges and stones once all are.
+## A road's route (or a track's) queued to be painted under `node`, a stretch at a time on the frame's budget, or its
+## painting read back whole where the bake kept it (Mac 2026-12-04: "bake all of it, nothing built at load"). `now`
+## says which node its road is drawn under now (a road redrawn meanwhile drops the job).
+func _job(key: String, node: Node3D, route: PackedVector3Array, width: float, owner: String, now: Callable) -> void:
+	_paint_jobs.append([key, node, route, 0, width, owner, now, _kept_painting(key, owner, width, route), null])
+	set_process(true)
+
+
+## Where a road's painting is kept: by its key, its owner, its width, its very route (bytes) and the land, so a road
+## routed or laid any other way is never read back.
+func _kept_painting(key: String, owner: String, width: float, route: PackedVector3Array) -> String:
+	return Kept.path("painted", var_to_bytes([PAINT_V, key, owner, width, route, _land_key()]).hex_encode().md5_text(), "scn")
+
+
+const PAINT_V := "painted-1"  # how a kept painting is made: bumped when _paint_run, _segment or the verges change
+const Chunks := preload("res://scripts/realm_chunks.gd")  # a kept painting packed and read back (pack_kept)
+const Loader := preload("res://scripts/jobs.gd")  # kept files read on Jobs' loader threads
+const SNUG := 0.01  # a kept stretch already trimmed at a town's setts ends this close to its disc: left as it is
+var _done: Array = []  # [kept path, its painting's node]: each road painted here, for keep_painted (tools/bake.gd)
+var _reads := 0  # kept paintings on their way in
+var _planting := 0  # great roads planting their verges
+var _bush: Mesh
+static var keeping := false  # note every painting for keep_painted outside the bake too (tools/roads_kept_probe.gd)
+static var painted_read := 0  # roads' paintings read back whole (tools/roads_kept_probe.gd)
+static var painted_live := 0  # stretches painted live
+
+
+## A road's records of painted stretches let go with its node (`node` and every painting under it).
+func _unpaint(node: Variant) -> void:
+	var nv := is_instance_valid(node)
+	_painted = _painted.filter(func(p: Array) -> bool: return is_instance_valid(p[4]) and (not nv or (p[4] != node and not (node as Node).is_ancestor_of(p[4]))))
+
+
+## One stretch of a road's route painted (the frame's budget asks each): its verges and stones once all are. Each job
+## paints under a node of its own (its painting: decals, waystones; its beds, verges and stretches noted on it), so the
+## bake keeps it whole (keep_painted) and a launch reads it back (_read_painted).
 func _paint_next() -> void:
 	var job: Array = _paint_jobs[0]
 	var key: String = job[0]
@@ -192,15 +226,142 @@ func _paint_next() -> void:
 		_paint_jobs.pop_front()
 		return
 	var node: Node3D = held
+	if job[8] == null:
+		var own := Node3D.new()
+		own.name = "Painted"
+		own.set_meta("beds", [])  # [from, to, half width, a ford]: every stretch's bed, in order
+		node.add_child(own)
+		job[8] = own
+	var own: Node3D = job[8]
 	var route: PackedVector3Array = job[2]
 	var i: int = job[3]
 	if i < route.size() - 1:
-		_segment(route[i], route[i + 1], node, float(job[4]), String(job[5]), key)
+		PerfTools.built("roads")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		painted_live += 1
+		_segment(route[i], route[i + 1], own, float(job[4]), String(job[5]), key)
 		job[3] = i + 1
 		return
 	_paint_jobs.pop_front()
-	if String(job[5]) == "kings":
-		_plant_verges(route, key, node)
+	_finish(route, key, node, own, String(job[7]), String(job[5]) == "kings")
+
+
+## A road painted: a great road's verges and stones planted, then its painting noted for the bake to keep.
+func _finish(route: PackedVector3Array, key: String, road: Node3D, own: Node3D, kept: String, kings: bool) -> void:
+	_planting += 1
+	if kings:
+		await _plant_verges(route, key, road, own)
+	_planting -= 1
+	if is_instance_valid(own) and (Kept.baking or keeping):
+		_done.append([kept, own])
+
+
+## Every road painted here kept whole as it stands (tools/bake.gd, once the opening stands: towns' setts trimmed, verges
+## planted), each into its kept painting: its decals and waystones packed, its beds, stretches and verges noted on it.
+## A launch then reads each back (_read_painted) and paints none. How many were kept.
+func keep_painted() -> int:
+	var n := 0
+	var seen := {}
+	for d in _done:
+		var own: Variant = d[1]
+		var path := String(d[0])
+		if not is_instance_valid(own) or not (own as Node).is_inside_tree() or seen.has(path):
+			continue
+		seen[path] = true
+		var root: Node3D = own
+		var names := {}  # decal -> its name in the file
+		var i := 0
+		for c in root.get_children():
+			if c.is_queued_for_deletion():
+				c.owner = null
+				continue
+			c.name = "n%d" % i
+			i += 1
+			names[c] = String(c.name)
+			for g in [c] + c.find_children("*", "", true, false):
+				g.owner = root
+		var stretches: Array = []  # [from, to, width, owner, [its decals' names]]
+		for st in _painted:
+			if is_instance_valid(st[4]) and st[4] == root:
+				stretches.append([st[0], st[1], st[2], st[3], (st[5] as Array).filter(func(x) -> bool: return is_instance_valid(x) and names.has(x)).map(func(x) -> String: return String(names[x]))])
+		root.set_meta("stretches", stretches)
+		var scene := Chunks.pack_kept(root)
+		if scene:
+			Kept.keep(scene, path)
+			n += 1
+	return n
+
+
+## A road's painting read back whole (its job's kept file): on Jobs' loader threads, made a node on a worker, then put
+## under its road with its beds laid, its stretches noted for the towns' setts and its verges handed to the drawer,
+## on the frame's budget. Nothing is painted; a file that won't read sends the job back to be painted.
+func _read_painted(job: Array) -> void:
+	_reads += 1
+	var t0 := Time.get_ticks_usec()
+	var path := String(job[7])
+	Loader.request(path, "PackedScene")
+	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await PerfTools.next_frame(&"roads:read")
+	var scene := Loader.take(path) as PackedScene
+	if scene == null and Kept.has(path):
+		scene = ResourceLoader.load(path, "PackedScene") as PackedScene  # the same file asked by another road: cached
+	var out := []
+	if scene:
+		var task := WorkerThreadPool.add_task(func() -> void: out.append(scene.instantiate()), false, "painted " + path.get_file())
+		while not WorkerThreadPool.is_task_completed(task):
+			await PerfTools.next_frame(&"roads:read")
+		WorkerThreadPool.wait_for_task_completion(task)
+	var own: Node3D = out[0] as Node3D if not out.is_empty() else null
+	var held: Variant = job[1]
+	var wanted: bool = is_instance_valid(held) and (job[6] as Callable).call() == held
+	if own == null or not wanted:
+		if own:
+			own.free()
+		elif wanted:
+			job[7] = ""  # unreadable: painted afresh
+			_paint_jobs.append(job)
+			set_process(true)
+		_reads -= 1
+		return
+	var road: Node3D = held
+	road.add_child(own)
+	var owner := String(job[5])
+	var key := String(job[0])
+	var stones: Array = (_ways.get(key, {}) as Dictionary).get("stones", [])
+	for c in own.get_children():
+		if c is MeshInstance3D:
+			stones.append(c)  # its waystones go with its road
+	for b in own.get_meta("beds", []):
+		_remember(owner, b[0], b[1], float(b[2]), key)
+		if bool(b[3]):
+			terrain.ford(b[0], b[1], float(b[2]))
+	var fresh := _painted.size()
+	var decals: Array = []
+	for st in own.get_meta("stretches", []):
+		var ds: Array = []
+		for nm in st[4]:
+			var d := own.get_node_or_null(NodePath(String(nm)))
+			if d:
+				ds.append(d)
+		decals.append_array(ds)
+		_painted.append([st[0], st[1], st[2], st[3], own, ds])
+	(terrain.get("_painted") as Array).append_array(decals)  # under winter's snow with the rest (terrain.gd paint_snow)
+	for d in _stone_discs:  # a town paved since the bake (or never in it): trimmed as a live road is
+		if _reaches(d, fresh, SNUG):
+			clear_in(d[0], float(d[1]), false, fresh)
+	PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
+	var verges: Array = own.get_meta("verges", [])
+	if not verges.is_empty():
+		if _bush == null:
+			_bush = preload("res://scripts/house_builder.gd").new().bake_path(BUSH)
+		for xf in verges:
+			if not ViewTier.spend_ok(&"roads"):
+				await PerfTools.next_frame(&"roads:verges")
+				if not is_instance_valid(own) or not own.is_inside_tree():
+					break
+			Bulk.add(_bush, xf, road, 60.0)
+	painted_read += 1
+	_reads -= 1
+	set_process(true)
 
 
 # --- routes, asked off the main thread ----------------------------------------------------------------------------
@@ -265,13 +426,17 @@ func _process(_delta: float) -> void:
 		if (e[1] as PackedVector3Array).size() >= 2:
 			(e[0] as Callable).call(e[1])
 	while not _paint_jobs.is_empty() and ViewTier.spend_ok(&"roads"):
+		var job: Array = _paint_jobs[0]
+		if int(job[3]) == 0 and job[8] == null and String(job[7]) != "" and not Kept.baking and Kept.has(String(job[7])):
+			_paint_jobs.pop_front()
+			_read_painted(job)  # kept by the bake: read back whole, nothing painted
+			continue
 		var t0 := Time.get_ticks_usec()
 		_paint_next()
-		PerfTools.built("roads")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		PerfTools.add("kings_road.paint", Time.get_ticks_usec() - t0)
 	if _lanes_ready():
 		_cut_lanes()  # over frames, on the woods' own budget (forest.gd clear_where)
-	if _routing < 0 and _asks.is_empty() and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty():
+	if _routing < 0 and _asks.is_empty() and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty() and _reads == 0:
 		set_process(false)
 
 
@@ -293,7 +458,7 @@ func _route_one(i: int, batch: Array) -> void:
 const Real = preload("res://scripts/realistic.gd")
 
 
-func _roadside(route: PackedVector3Array, key: String) -> Array:
+func _roadside(route: PackedVector3Array, key: String, own: Node3D) -> Array:
 	var spots: Array = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(route[0].x * 31.0 + route[route.size() - 1].z * 17.0)
@@ -303,6 +468,8 @@ func _roadside(route: PackedVector3Array, key: String) -> Array:
 			await PerfTools.next_frame(&"roads:verges")
 			if not _ways.has(key):
 				return []  # the road went meanwhile
+			if not is_instance_valid(own):
+				return []
 		var a: Vector3 = route[i]
 		var b: Vector3 = route[i + 1]
 		var seg := Vector2(b.x - a.x, b.z - a.z)
@@ -323,8 +490,18 @@ func _roadside(route: PackedVector3Array, key: String) -> Array:
 		walked += len
 		# The wayside inns are roadside.gd's (data/roadside.json): one owner, one sign each.
 		if rng.randf() < 0.08:
-			_waystone(p_side(b, side, 0.38), rng, key)
+			_waystone(p_side(b, side, 0.38), rng, key, own)
 	return spots
+
+
+## Where every waystone of the great roads stands (roadside.gd keeps its sites off them).
+func waystones() -> Array:
+	var out: Array = []
+	for w in _ways.values():
+		for st in w["stones"]:
+			if is_instance_valid(st):
+				out.append((st as Node3D).position)
+	return out
 
 
 func p_side(p: Vector3, side: Vector3, d: float) -> Vector3:
@@ -332,7 +509,7 @@ func p_side(p: Vector3, side: Vector3, d: float) -> Vector3:
 
 
 ## A milestone of grey stone by the verge.
-func _waystone(at: Vector3, rng: RandomNumberGenerator, key: String) -> void:
+func _waystone(at: Vector3, rng: RandomNumberGenerator, key: String, own: Node3D) -> void:
 	if not terrain.is_land(at.x, at.z):
 		return
 	var st := MeshInstance3D.new()
@@ -345,7 +522,7 @@ func _waystone(at: Vector3, rng: RandomNumberGenerator, key: String) -> void:
 	st.material_override = m
 	st.position = Vector3(at.x, terrain.height_at(at.x, at.z) + 0.045, at.z)
 	st.rotation = Vector3(rng.randf_range(-0.08, 0.08), rng.randf() * TAU, rng.randf_range(-0.08, 0.08))
-	_kings.add_child(st)
+	own.add_child(st)  # kept with its road's painting
 	((_ways.get(key, {}) as Dictionary).get("stones", []) as Array).append(st)  # it goes with its road
 
 
@@ -355,8 +532,9 @@ func _waystone(at: Vector3, rng: RandomNumberGenerator, key: String) -> void:
 ## never within a town's reach or on a road's bed.
 ## A great road's verges and waystones, a piece at a time on the frame's budget (live12: kings_road.paint 551 ms in one
 ## frame, a whole road's verge laid as its last stretch was painted).
-func _plant_verges(route: PackedVector3Array, key: String, road: Node3D) -> void:
-	var spots: Array = await _roadside(route, key)
+## Each bush's place noted on the road's painting (`own`, meta verges): the bake keeps them, a launch hands them back.
+func _plant_verges(route: PackedVector3Array, key: String, road: Node3D, own: Node3D) -> void:
+	var spots: Array = await _roadside(route, key, own)
 	if spots.is_empty() or not is_instance_valid(road):
 		return
 	var towns = get_parent().get("towns")
@@ -380,8 +558,12 @@ func _plant_verges(route: PackedVector3Array, key: String, road: Node3D) -> void
 			town = town or Vector2(q.x, q.z).distance_to(pl[0]) < pl[1]
 		if not town and not on_path(q, 0.05):
 			kept.append(Vector3(q.x, terrain.height_at(q.x, q.z), q.z))
-	var builder = preload("res://scripts/house_builder.gd").new()
-	var bushes := [builder.bake_path(BUSH)]  # the nature set's bush (data/forest.json cover.bush), one batch
+	if _bush == null:
+		_bush = preload("res://scripts/house_builder.gd").new().bake_path(BUSH)  # the nature set's bush (data/forest.json cover.bush)
+	if not is_instance_valid(own):
+		return
+	var verges: Array = []
+	own.set_meta("verges", verges)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	# Through the one drawer of repeated things (bulk.gd, a batch a cell of the land, culled a cell at a time): one batch
@@ -392,7 +574,9 @@ func _plant_verges(route: PackedVector3Array, key: String, road: Node3D) -> void
 			if not is_instance_valid(road) or not road.is_inside_tree():
 				return
 		var k := Units.M * rng.randf_range(0.5, 1.0)  # 0.8-1.7 m: nt_bush is 1.69 m at scale 1
-		Bulk.add(bushes[0], Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.8, 1.3), k)), p - Vector3(0, 0.02, 0)), road, 60.0)  # go with the road's node
+		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.8, 1.3), k)), p - Vector3(0, 0.02, 0))
+		verges.append(xf)
+		Bulk.add(_bush, xf, road, 60.0)  # go with the road's node
 
 
 ## A road or track along the land between two points. Tracks have a layer of
@@ -425,7 +609,7 @@ func track(a: Vector3, b: Vector3, width := WIDTH * 0.7, key := "") -> void:
 	# Painted a stretch at a time on the frame's budget with the roads (_paint_jobs), once its route is back.
 	_ask(a, b, func(route: PackedVector3Array) -> void:
 		if is_instance_valid(layer) and _track_keys.get(key) == layer:
-			_paint_jobs.append(["", layer, route, 0, width, "track:" + key, func() -> Variant: return _track_keys.get(key)]), _kept_route(["track:" + key, "%.2f,%.2f>%.2f,%.2f" % [a.x, a.z, b.x, b.z]]))
+			_job("", layer, route, width, "track:" + key, func() -> Variant: return _track_keys.get(key)), _kept_route(["track:" + key, "%.2f,%.2f>%.2f,%.2f" % [a.x, a.z, b.x, b.z]]))
 
 
 ## Where every road and track runs, so grass and the like can keep off them:
@@ -648,7 +832,7 @@ static func _spot(q: Vector2) -> Vector2i:
 func _lanes_ready() -> bool:
 	if _lanes_due.is_empty() or _laning or _kings_sig == "" or not _asks.is_empty() or _routing >= 0:
 		return false
-	if not _routed.is_empty() or not _paint_jobs.is_empty():
+	if not _routed.is_empty() or not _paint_jobs.is_empty() or _reads > 0:
 		return false
 	var forest: Variant = terrain.get("forest")
 	if forest == null or not (forest as Object).has_method("clear_where"):
@@ -708,7 +892,7 @@ func _cut_lanes() -> void:
 ## Whether every road asked so far stands: routed (or waiting on the navigation for a route never kept), painted, and
 ## its lanes cut (tools/bake.gd waits for it).
 func laid() -> bool:
-	return _asks.is_empty() and _routing < 0 and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty() and not _laning
+	return _asks.is_empty() and _routing < 0 and _routed.is_empty() and _paint_jobs.is_empty() and _lanes_due.is_empty() and not _laning and _reads == 0 and _planting == 0
 
 
 func trunk_sig() -> int:
@@ -745,8 +929,10 @@ func _segment(a: Vector3, b: Vector3, parent: Node3D = null, width := WIDTH, own
 			if not sea:
 				_remember(owner, p, q, width * 0.5, road)
 				terrain.ford(p, q, width * 0.5)
+				_bed(parent, p, q, width * 0.5, true)
 			continue
 		_remember(owner, p, q, width * 0.5, road)
+		_bed(parent, p, q, width * 0.5, false)
 		_painted.append([p, q, width, owner, parent if parent else self, _paint_run(p, q, width, owner, parent)])
 	# Every earlier stretch was trimmed when it was painted or when its disc was laid: rescanning them all for every
 	# segment was segments x towns x stretches (11:01 load, 2 fps for minutes in kings_road; SEGV trace clear_in).
@@ -755,15 +941,22 @@ func _segment(a: Vector3, b: Vector3, parent: Node3D = null, width := WIDTH, own
 			clear_in(d[0], float(d[1]), false, fresh)
 
 
+## A stretch's bed noted on the painting it is drawn under (meta beds), so a painting read back lays it again.
+func _bed(own: Node3D, p: Vector3, q: Vector3, half: float, ford: bool) -> void:
+	if own and own.has_meta("beds"):
+		(own.get_meta("beds") as Array).append([p, q, half, ford])
+
+
 ## Whether any stretch from `from` on reaches into town disc `d` ([centre, r]) with its verge: only then is it trimmed.
-func _reaches(d: Array, from: int) -> bool:
+## `snug`: one that ends within that of the disc's edge doesn't (a kept stretch trimmed there already).
+func _reaches(d: Array, from: int, snug := 0.0) -> bool:
 	var verge := Data.num("ground", "roads.verge", 2.4) * 0.5
 	var c: Vector2 = d[0]
 	for i in range(from, _painted.size()):
 		var st: Array = _painted[i]
 		var p: Vector3 = st[0]
 		var q: Vector3 = st[1]
-		if Geometry2D.get_closest_point_to_segment(c, Vector2(p.x, p.z), Vector2(q.x, q.z)).distance_to(c) < float(d[1]) + float(st[2]) * verge:
+		if Geometry2D.get_closest_point_to_segment(c, Vector2(p.x, p.z), Vector2(q.x, q.z)).distance_to(c) < float(d[1]) + float(st[2]) * verge - snug:
 			return true
 	return false
 
@@ -826,7 +1019,7 @@ func clear_in(centre: Vector2, r: float, remember := true, from := 0) -> void:
 		var a := Vector2(p.x, p.z)
 		var b := Vector2(q.x, q.z)
 		var reach := r + float(st[2]) * verge  # the verge's half-width as well
-		if Geometry2D.get_closest_point_to_segment(centre, a, b).distance_to(centre) >= reach:
+		if Geometry2D.get_closest_point_to_segment(centre, a, b).distance_to(centre) >= reach - SNUG:  # one trimmed here already stands
 			kept.append(st)
 			continue
 		for d in st[5]:
