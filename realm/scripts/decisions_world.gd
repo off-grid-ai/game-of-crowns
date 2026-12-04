@@ -58,6 +58,146 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("decisions_world", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Only the towns whose readings changed are read again (Mac 2026-12-04: work only on what changed; the frame report had
+## every city's scope read on any sync). A town is looked at again when its record changed (the store's record_changed:
+## its mood, its garrison, its holder, its seat), its holder's favour moved (players) or a levy came or went at it
+## (scenes, turn); every town only on a new chronicle or new bands. With nothing changed and nothing waiting to rise,
+## a look does nothing.
+static var DEMO: PackedStringArray = _demo_args()
+static func _demo_args() -> PackedStringArray:
+	var out := PackedStringArray()
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with("--decisions-demo="):
+			out.append(String(a))
+	return out
+var _hooked: Node = null
+var _all := true  # every town read again at the next look
+var _todo := {}  # town id -> true: read again at the next look (kept while the town isn't raised yet)
+var _city := {}  # town id -> its record, as record_changed last sent it
+var _towns_of := {}  # holder id -> {town id: true}
+var _fav := {}  # holder id -> the favour its towns were last read with
+var _musters := {}  # town id -> true: a levy at it this season or last
+var _want_of := {}  # town id -> {"town:kind": [town id, kind, level]}: what it wanted when last read
+var _raise_q := {}  # "town:kind" -> [town id, kind, level]: wanted, not standing yet
+var _demo_at := -1
+var reads := 0  # towns read so far (the probe counts them)
+
+
+func _hook(st: Node) -> void:
+	_hooked = st
+	_all = true
+	st.record_changed.connect(_on_record)
+	st.synced.connect(_on_synced)
+	st.cleared.connect(func(): _all = true)
+
+
+func _on_record(kind: String, id: int, now: Dictionary, was: Dictionary) -> void:
+	if kind != "cities":
+		return
+	_todo[id] = true
+	(_towns_of.get(int(was.get("owner", -1)), {}) as Dictionary).erase(id)
+	if now.is_empty():
+		_city.erase(id)
+		return
+	_city[id] = now
+	if not _towns_of.has(int(now.get("owner", -1))):
+		_towns_of[int(now.get("owner", -1))] = {}
+	_towns_of[int(now.get("owner", -1))][id] = true
+
+
+## What a /world changed besides the towns' own records: a holder's favour (its towns only), the levies (the towns
+## that gained or lost one), the bands (every town). A store without a dirty set says everything changed.
+func _on_synced() -> void:
+	var d: Variant = _hooked.get("dirty")
+	var any := not (d is Dictionary)
+	if any or (d as Dictionary).has("bands"):
+		_all = true
+		return
+	if (d as Dictionary).has("players"):
+		for p in _hooked.rec("players", []):
+			var pid := int(p.get("id", -1))
+			var f: Variant = p.get("favour")
+			if _fav.get(pid) != f:
+				_fav[pid] = f
+				_todo.merge(_towns_of.get(pid, {}))
+	if (d as Dictionary).has("scenes") or (d as Dictionary).has("turn"):
+		var now := _muster_towns()
+		for id in now:
+			if not _musters.has(id):
+				_todo[id] = true
+		for id in _musters:
+			if not now.has(id):
+				_todo[id] = true
+		_musters = now
+
+
+func _muster_towns() -> Dictionary:
+	var turn := int(_hooked.rec("turn", 0))
+	var out := {}
+	for sc in _hooked.rec("scenes", []):
+		if sc is Dictionary and String(sc.get("kind", "")) == "muster" and int(sc.get("turn", turn)) >= turn - 1:
+			out[int(sc.get("city", -2))] = true
+	return out
+
+
+## Every town afresh: a new chronicle, new bands, the first look.
+func _read_all() -> void:
+	_all = false
+	_city.clear()
+	_towns_of.clear()
+	for c in _hooked.rec("cities", []):
+		var id := int(c.get("id", -1))
+		_city[id] = c
+		if not _towns_of.has(int(c.get("owner", -1))):
+			_towns_of[int(c.get("owner", -1))] = {}
+		_towns_of[int(c.get("owner", -1))][id] = true
+		_todo[id] = true
+	for p in _hooked.rec("players", []):
+		_fav[int(p.get("id", -1))] = p.get("favour")
+	_musters = _muster_towns()
+	for id in _want_of.keys():
+		if not _city.has(id):
+			_todo[id] = true  # gone: its marks are lowered
+	# A test aid for one batched render (off in play): --decisions-demo=unrest,unrest2,feast,levy,garrison
+	# raises those marks at --city's town (else the King's seat), whatever the realm says.
+	_demo_at = -1
+	if not DEMO.is_empty():
+		_demo_at = int(_hooked.rec("seatId", -1))
+		for c in _city.values():
+			if String(c.get("name", "")) == String(main._shot.get("city", "")) or String(c.get("title", "")) == String(main._shot.get("city", "")):
+				_demo_at = int(c.get("id", -1))
+
+
+## What one town wants standing, read off its scope (awareness.gd town()).
+func _read_town(id: int, c: Dictionary) -> Dictionary:
+	reads += 1
+	var want := {}
+	if c.is_empty():
+		return want
+	var bands: Dictionary = Awareness.bands
+	var bb: Blackboard = _hooked.town(id)
+	var house: Dictionary = main._houses.get(int(c.get("owner", -1)), {})
+	# Unrest: a great house's own seat, by its favour band (the bridge's reading).
+	if bool(c.get("capital", false)) and not house.is_empty() and not house.get("crown", false) and not house.get("wild", false) and not bands.is_empty():
+		var favour := float(bb.get_var(&"favour", 100.0, false))
+		var level := 2 if favour < float(bands.get("cooling", 25)) else (1 if favour < float(bands.get("steady", 35)) else 0)
+		if level > 0:
+			want["%d:unrest" % id] = [id, "unrest", level]
+	if String(bb.get_var(&"mood", "", false)) == "feast":
+		want["%d:feast" % id] = [id, "feast", 1]
+	if bool(bb.get_var(&"levy", false, false)):
+		want["%d:levy" % id] = [id, "levy", 1]
+	if int(bb.get_var(&"garrison", 0, false)) > 0:  # the bridge's own reading (garrison.js): it survives a restart
+		want["%d:garrison" % id] = [id, "garrison", 1]
+	if id == _demo_at:
+		for a in DEMO:
+			for kind in String(a).trim_prefix("--decisions-demo=").split(","):
+				var k := "unrest" if kind == "unrest2" else String(kind)
+				if k in ["unrest", "feast", "levy", "garrison"]:
+					want["%d:%s" % [id, k]] = [id, k, 2 if kind == "unrest2" else 1]
+	return want
+
+
 func _process_timed(delta: float) -> void:
 	_t += delta
 	if _t < float(CFG.get("every", 1.0)):
@@ -65,55 +205,44 @@ func _process_timed(delta: float) -> void:
 	_t = 0.0
 	if main.awareness == null or main.towns == null or main.terrain == null or main.scenes == null:
 		return
-	var want := {}  # "town:kind" -> [town id, kind, level]
-	var bands: Dictionary = Awareness.bands
-	for c in main.awareness.rec("cities", []):
-		var id := int(c.get("id", -1))
-		if not (main.towns.towns as Dictionary).has(id):
-			continue  # not raised yet
-		var bb: Blackboard = main.awareness.town(id)
-		var house: Dictionary = main._houses.get(int(c.get("owner", -1)), {})
-		# Unrest: a great house's own seat, by its favour band (the bridge's reading).
-		if bool(c.get("capital", false)) and not house.is_empty() and not house.get("crown", false) and not house.get("wild", false) and not bands.is_empty():
-			var favour := float(bb.get_var(&"favour", 100.0, false))
-			var level := 2 if favour < float(bands.get("cooling", 25)) else (1 if favour < float(bands.get("steady", 35)) else 0)
-			if level > 0:
-				want["%d:unrest" % id] = [id, "unrest", level]
-		if String(bb.get_var(&"mood", "", false)) == "feast":
-			want["%d:feast" % id] = [id, "feast", 1]
-		if bool(bb.get_var(&"levy", false, false)):
-			want["%d:levy" % id] = [id, "levy", 1]
-		if int(bb.get_var(&"garrison", 0, false)) > 0:  # the bridge's own reading (garrison.js): it survives a restart
-			want["%d:garrison" % id] = [id, "garrison", 1]
-	# A test aid for one batched render (off in play): --decisions-demo=unrest,unrest2,feast,levy,garrison
-	# raises those marks at --city's town (else the King's seat), whatever the realm says.
-	for a in OS.get_cmdline_user_args():
-		if not String(a).begins_with("--decisions-demo="):
-			continue
-		var at_id := int(main.awareness.rec("seatId", -1))
-		for c in main.awareness.rec("cities", []):
-			if String(c.get("name", "")) == String(main._shot.get("city", "")) or String(c.get("title", "")) == String(main._shot.get("city", "")):
-				at_id = int(c.get("id", -1))
-		for kind in String(a).trim_prefix("--decisions-demo=").split(","):
-			var level := 2 if kind == "unrest2" else 1
-			var k := "unrest" if kind == "unrest2" else String(kind)
-			if k in ["unrest", "feast", "levy", "garrison"] and (main.towns.towns as Dictionary).has(at_id):
-				want["%d:%s" % [at_id, k]] = [at_id, k, level]
-	# What's no longer true goes; what's new, or changed its level, is raised.
-	for key in _marks.keys():
-		var w = want.get(key)
-		if w == null or int(w[2]) != int(_marks[key]["sig"]):
-			_lower(key)
+	if _hooked != main.awareness:
+		_hook(main.awareness)
+	if _all:
+		_read_all()
+	if _todo.is_empty() and _raise_q.is_empty():
+		return
+	var raised_towns: Dictionary = main.towns.towns
+	for id in _todo.keys():
+		if not raised_towns.has(id) and _city.has(id):
+			continue  # not raised yet: read once it is
+		_todo.erase(id)
+		var want := _read_town(id, _city.get(id, {}))
+		# What's no longer true goes; what's new, or changed its level, is raised.
+		var was: Dictionary = _want_of.get(id, {})
+		for key in was:
+			var w = want.get(key)
+			if w == null or int(w[2]) != int(was[key][2]):
+				_raise_q.erase(key)
+				if _marks.has(key):
+					_lower(key)
+		for key in want:
+			if not _marks.has(key):
+				_raise_q[key] = want[key]
+		if want.is_empty():
+			_want_of.erase(id)
+		else:
+			_want_of[id] = want
 	# One mark a frame at least, more while the frame's budget lasts; the rest the next frame (a start raised every
 	# town's marks in one tick: 229-244 ms, 2026-11-20).
 	var raised := 0
-	for key in want:
-		if not _marks.has(key):
-			if raised > 0 and not ViewTier.spend_ok(&"decisions"):
-				_t = float(CFG.get("every", 1.0))  # looked over again next frame
-				break
-			_raise(key, want[key])
-			raised += 1
+	for key in _raise_q.keys():
+		if (raised > 0 and not ViewTier.spend_ok(&"decisions")):
+			_t = float(CFG.get("every", 1.0))  # looked over again next frame
+			break
+		_raise(key, _raise_q[key])
+		raised += 1
+		if _marks.has(key):
+			_raise_q.erase(key)  # else its town's node isn't there yet: tried again next second, as before
 
 
 # --- raising and lowering a mark -------------------------------------------------------------------
