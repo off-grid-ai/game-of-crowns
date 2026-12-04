@@ -111,9 +111,11 @@ class Walk extends RefCounted:
 			for i in 64:
 				if stack.is_empty():
 					break
-				var n: Node = stack.pop_back()
-				if not is_instance_valid(n):
+				# Read untyped first: a node freed since it was stacked errors on a typed read before any check can run.
+				var held: Variant = stack.pop_back()
+				if not is_instance_valid(held):
 					continue
+				var n: Node = held
 				if n is Node3D and not (n as Node3D).visible:
 					continue
 				if n is GeometryInstance3D:
