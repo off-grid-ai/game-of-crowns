@@ -39,6 +39,12 @@ drawn measurements belong on the GPU screen. The 135-345 ms spikes in those runs
   SubViewport's transparent_bg on this renderer. The good 7 were the 12-04 15:56 ones; the originals are kept
   (worktree restored, nothing shipped). Next: find where the albedo pass drops alpha (addons/Imposter
   albedo_maper / photostudio), fix the bake, rebake all 11, check alpha, --import, play.
+  Lead (02:28, read, not yet tested): the albedo's alpha comes back from dilatate.gd's DilateViewport, read after
+  `await RenderingServer.frame_post_draw` with the viewport's size, texture and material set that same frame. A read
+  before the viewport has drawn its new contents is a race, and would match the pattern: the first models baked on
+  the Mac (pines, bush) came out opaque, all 11 on the busier Linux GPU. Test: in impostor_bake.gd, after each
+  model, read its albedo png's alpha and stop if it is all 255; then make the dilate wait for its own draw
+  (render_target_update_mode ONCE, then await frame_post_draw until it has drawn).
 - Found, not fixed: `show council/royal/book` opened nothing visible in the autoplay (panels []), to check by hand.
 - The six gaps in docs/perf/MISSING_FROM_BAKE.md, now built in play again (no holes) and named.
 
