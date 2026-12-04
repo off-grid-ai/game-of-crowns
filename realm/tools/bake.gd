@@ -89,6 +89,7 @@ func _run() -> void:
 			made += 1
 	print("BAKE models: %d merged in %.0f s" % [made, (Time.get_ticks_msec() - t0) / 1000.0])
 	print("BAKE troops: %d soldiers kept" % preload("res://scripts/army_visual.gd").bake())
+	print("BAKE fire: %d sheets kept" % preload("res://scripts/fire.gd").bake())  # its flipbooks painted once, so an exported build ships them (fire.gd bake)
 	await _land(map)
 	print("BAKE land: its chunks laid out and kept, %.0f s in" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	var raised := _apart((world["cities"] as Array).size(), "towns", "BAKE slice:")
