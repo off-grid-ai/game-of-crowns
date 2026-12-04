@@ -5,6 +5,10 @@ extends RefCounted
 
 var v: Node  # villagers.gd: the bodies and their towns
 
+## Someone of town `id` came home or went out (note): who_is_home there has changed. Hearths set that town's chimneys
+## again on it, never every town on a timer (frame report 2026-12-04).
+signal home_changed(id: int)
+
 
 func _init(owner: Node) -> void:
 	v = owner
@@ -39,14 +43,28 @@ func who_is(n: Node) -> Dictionary:
 func who_is_home(id: int, reach := 0.3) -> Dictionary:
 	var out := {}
 	for a in v.crowds.get(id, []):
-		if not a["placed"] or not PackedVector2Array(a["route"]).is_empty():
-			continue
-		var n: Node3D = a["node"]
-		var h: Vector3 = a["home"]
-		var inside: bool = a["block"] == "night" and not n.visible
-		if inside or Vector2(n.position.x - h.x, n.position.z - h.z).length() < reach:
+		if is_home(a, reach):
+			var h: Vector3 = a["home"]
 			out[h] = int(out.get(h, 0)) + 1
 	return out
+
+
+## One villager home (who_is_home's rule): set down, not walking, and gone in for the night or at their own door.
+static func is_home(a: Dictionary, reach := 0.3) -> bool:
+	if not a["placed"] or not PackedVector2Array(a["route"]).is_empty():
+		return false
+	var n: Node3D = a["node"]
+	var h: Vector3 = a["home"]
+	return (a["block"] == "night" and not n.visible) or Vector2(n.position.x - h.x, n.position.z - h.z).length() < reach
+
+
+## A villager's step done (villagers.gd): if they came home or went out since the last, their town hears it once
+## (home_changed). A few lookups a step; nobody walks the crowds to find out.
+func note(a: Dictionary) -> void:
+	var now := is_home(a)
+	if a.get("at_home") != now:
+		a["at_home"] = now
+		home_changed.emit(int(a["town"]))
 
 
 ## The town's lit feast fire: [where (town-local), how far its reach goes],

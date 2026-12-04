@@ -21,10 +21,8 @@ func _process(_delta: float) -> bool:
 	_done = true
 	var was := WeatherFx.wind
 	WeatherFx.wind = Vector4(0.0, 0.0, -1.0, 1.0)  # due north, a storm: unlike any fallback
-	var h: Node = Hearths.new(null)  # never added: no _ready, no data read
-	var smoke := GPUParticles3D.new()
-	smoke.process_material = ParticleProcessMaterial.new()
-	h.get("_styled").append(weakref(smoke))
+	var h: Node = Hearths.new(null)  # never added: no _ready
+	var smoke := Hearths.chimney()  # a copy of the one styled thread: its process material is every chimney's
 	h.call("_drift")
 	var g: Vector3 = (smoke.process_material as ParticleProcessMaterial).gravity
 	_check(g.z < -0.01 and absf(g.x) < 0.001, "smoke leans %s, not with WeatherFx.wind (north)" % g)

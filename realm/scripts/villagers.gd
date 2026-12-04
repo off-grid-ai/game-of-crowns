@@ -128,6 +128,7 @@ func _process_timed(delta: float) -> void:
 			a["owed"] = 0.0
 			_hold_load(a)
 			_step(a, minf(owed, 0.5), t)
+			registry.note(a)  # came home or went out: their town's hearths hear it (village_registry home_changed)
 
 
 ## v3 (motion.gd `errand_load`): the body carries what this walk carries. The walk's

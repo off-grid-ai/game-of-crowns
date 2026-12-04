@@ -2948,8 +2948,8 @@ func _smoke(root: Node3D, pos: Vector3, door := Vector3.INF) -> void:
 
 
 func _make_smoke(root: Node3D, pos: Vector3, door := Vector3.INF) -> void:
-	# A thread of chimney smoke on the GPU (particles.gd chimney: built once, copied): a town has a dozen hearths.
-	var gpu := preload("res://scripts/particles.gd").chimney({}, smoke_material())
+	# A thread of chimney smoke on the GPU (hearths.gd chimney: styled once, copied, one shared look): a town has a dozen hearths.
+	var gpu := preload("res://scripts/hearths.gd").chimney()
 	gpu.position = pos
 	if door != Vector3.INF:
 		gpu.set_meta("door", door)  # town-local doorstep of the house it rises from
