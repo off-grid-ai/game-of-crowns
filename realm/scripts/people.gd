@@ -1111,22 +1111,14 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 			var mat := m.get_active_material(i) as BaseMaterial3D
 			if mat and mat.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER:
 				Realistic.fade_near(mat, NEAR_GONE, NEAR_SOLID)
-	person.add_to_group("people")  # everyone who stands on the ground, for the ground check
-	load("res://scripts/mover.gd").stands(person)  # in the town walkers' way where they stand (mover.gd)
-	var anim := AnimationPlayer.new()
-	anim.name = "Anim"
-	person.add_child(anim)
-	anim.add_animation_library("", library())
-	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	# Every move goes through the person's state machine (motion.gd); the player
-	# only holds the moves.
-	var stance := "Sword_Idle" if role in SWORDED else ("Bow_Idle" if role == "archer" else "Idle")
-	var mo: AnimationTree = Motion.new()
-	person.add_child(mo)
-	mo.setup(anim, stance)
-	person.set_meta(&"gait", mo.gait)  # how he moves, kept with him: his picture (Motion) only draws it
-	mo.strides = strides_of(String(person.get_meta("body", "")), skeleton)  # this body's own stride (tools/child_stride_probe.gd)
-	preload("res://scripts/anim_lod.gd").add(mo)  # moved by distance, not every frame regardless
+	var mo: AnimationTree = null
+	if not _insides:
+		person.add_to_group("people")  # everyone who stands on the ground, for the ground check
+		load("res://scripts/mover.gd").stands(person)  # in the town walkers' way where they stand (mover.gd)
+		# Every move goes through the person's gait (gait.gd); his state machine (motion.gd) draws it.
+		var stance := "Sword_Idle" if role in SWORDED else ("Bow_Idle" if role == "archer" else "Idle")
+		mo = _picture(person, null, stance)
+		mo.strides = strides_of(String(person.get_meta("body", "")), skeleton)  # this body's own stride (tools/child_stride_probe.gd)
 	# Past arm's length of the camera a person is a speck: they fade out and stop
 	# costing draws, so a crowd only costs what's near.
 	for mi in skeleton.get_children():
@@ -1156,7 +1148,8 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 		# Each soldier has his own way of standing ready, so a company at ease
 		# isn't one pose copied down the ranks.
 		person.set_meta("guard", GUARDS[randi() % GUARDS.size()])
-		mo.set_ready(String(person.get_meta("guard")))
+		if mo:
+			mo.set_ready(String(person.get_meta("guard")))
 	# Who this person is, not just how they look: the character layer reads this.
 	var names: Array = MALE_NAMES if gender == "male" else FEMALE_NAMES
 	person.set_meta("identity", {
@@ -1165,9 +1158,93 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 		"years": {"child": rng.randi_range(6, 13), "young": rng.randi_range(15, 22), "adult": rng.randi_range(23, 50), "elder": rng.randi_range(55, 78)}[age],
 		"build": build, "role": role,
 	})
-	preload("res://scripts/presence.gd").fit(person)  # a glance for whoever comes near (presence.gd)
-	preload("res://scripts/on_screen.gd").attach(person)  # off screen it does nothing (on_screen.gd)
+	if not _insides:
+		preload("res://scripts/presence.gd").fit(person)  # a glance for whoever comes near (presence.gd)
+		preload("res://scripts/on_screen.gd").attach(person)  # off screen it does nothing (on_screen.gd)
 	return person
+
+
+## His moves' player and their picture (motion.gd) on a person, drawing `g` (his own gait, when he is made whole again)
+## or a new gait in `stance`; handed to anim_lod.gd to be moved by distance.
+static func _picture(person: Node3D, g: Gait, stance: String) -> AnimationTree:
+	var anim := AnimationPlayer.new()
+	anim.name = "Anim"
+	person.add_child(anim)
+	anim.add_animation_library("", library())
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var mo: AnimationTree = Motion.new()
+	person.add_child(mo)
+	mo.setup(anim, stance, g)
+	person.set_meta(&"gait", mo.gait)  # how he moves, kept with him: his picture (Motion) only draws it
+	preload("res://scripts/anim_lod.gd").add(mo)  # moved by distance, not every frame regardless
+	return mo
+
+
+## While a body's insides are made again for a townsman who is only his record (whole): no player, picture, glance or
+## place among the people is given to the made copy; the townsman has his own.
+static var _insides := false
+
+
+## A townsman past the ring made only his record (anim_lod.gd, once the GPU crowd draws him; Mac 2026-12-04: "crowds
+## on the GPU, nothing built on the main thread"): his skeleton, meshes, player, picture and glance freed; he keeps his
+## node, his metas, his gait (gait.gd: how he moves goes on as data), where his skeleton stood in him (meta rig) and his
+## cloth's dye (meta dye), for the crowd to draw him by. False when he can't be (held whole, no record, no skeleton).
+static func hollow(person: Node3D) -> bool:
+	var mo := motion(person)
+	var g := gait(person)
+	if mo == null or g == null or not person.has_meta("made") or person.has_meta("whole"):
+		return false
+	var sk := person.find_child("GeneralSkeleton", true, false) as Node3D
+	if sk == null:
+		return false
+	var rig := _local_xf(person, sk)
+	person.set_meta(&"rig", rig)
+	for mi in sk.get_children():
+		if mi is GeometryInstance3D and mi.has_meta(&"dye"):
+			person.set_meta(&"dye", mi.get_meta(&"dye"))
+			break
+	g.rig_k = rig.basis.z.length()
+	g.view = null
+	g._held_for = ""  # what he holds is held again when he is whole (weapons.gd hold_for)
+	person.remove_meta("tool")
+	person.remove_meta("glance")
+	for c in person.get_children():
+		if c.has_meta("_made_in") and c.name != &"OnScreen" or c == mo or c.name in [&"Anim", &"GlanceAt"]:
+			person.remove_child(c)
+			c.free()
+	return true
+
+
+## A townsman who is only his record (hollow) made whole as he comes inside the ring: his body made again from his
+## record (the same look, people_store.gd's dice), its insides put in him, and his picture drawing his own gait from
+## where it stands. False when he can't be.
+static func whole(person: Node3D) -> bool:
+	var rec: Dictionary = person.get_meta("made", {})
+	var g := gait(person)
+	if rec.is_empty() or g == null or motion(person) != null:
+		return false
+	var dress := [_town_rank, _town_house, _town_mourning]  # the record's dress is its own: the town's is put back
+	_insides = true
+	var made: Node3D = (load("res://scripts/people.gd") as GDScript).new().made_again(rec)
+	_insides = false
+	dress_for(String(dress[0]), dress[1], bool(dress[2]))
+	if made == null:
+		return false
+	var owned := made.find_children("*", "", true, true)  # what the body's file and its maker owned (the skeleton, its meshes)
+	for n in owned:
+		n.owner = null  # owned again by him once they are in him
+	for c in made.get_children():
+		made.remove_child(c)
+		person.add_child(c)
+	for n in owned:
+		n.owner = person  # the moves find the skeleton by its unique name in its owner
+	made.free()
+	_picture(person, g, String(g.legs["stand"]))
+	g.rig_k = 0.0
+	person.remove_meta(&"rig")
+	preload("res://scripts/presence.gd").fit(person)
+	g.sync_held()
+	return true
 
 
 ## Body shape by bone scale: the same models read as stout or thin, child or elder.
@@ -1386,6 +1463,8 @@ static func keep_whole(person: Node, on := true) -> void:
 		return
 	if on:
 		person.set_meta("whole", true)
+		if motion(person) == null and gait(person) != null:
+			whole(person as Node3D)  # only his record past the ring: his body now, not on the tier's next look
 	else:
 		person.remove_meta("whole")
 
@@ -1483,6 +1562,8 @@ static func add_moves(person: Node3D, lib_name: String, lib: AnimationLibrary) -
 ## For a close-up stage that drives the player itself (a portrait, the hero
 ## view): the state machine steps aside.
 static func release(person: Node3D) -> void:
+	if motion(person) == null and gait(person) != null:
+		whole(person)  # only his record past the ring: the stage needs his body
 	var mo := motion(person)
 	if mo:
 		preload("res://scripts/anim_lod.gd").posed(mo)  # the stage poses him from here: his skeleton shown

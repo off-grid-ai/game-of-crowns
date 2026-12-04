@@ -115,6 +115,30 @@ func has(body: Node3D) -> bool:
 	return body != null and (_rec.has(body.get_instance_id()) or _waiting.has(body.get_instance_id()))
 
 
+## Drawn now (taken in, not waiting for his bake or the pot).
+func drawn(body: Node3D) -> bool:
+	return body != null and _rec.has(body.get_instance_id())
+
+
+## He is about to be made only his record (People.hollow): drawn from his place and his rig from now on, his picture
+## and skeleton let go without letting him go, and what he holds dropped (held again from his gait when he is whole).
+func hollowed(body: Node3D) -> void:
+	var id := body.get_instance_id()
+	var r: Rec = _rec.get(id)
+	if r == null:
+		return
+	if is_instance_valid(r.view) and r.view.tree_exiting.is_connected(_gone.bind(id)):
+		r.view.tree_exiting.disconnect(_gone.bind(id))
+	if is_instance_valid(r.skel):
+		r.rig = preload("res://scripts/people.gd")._local_xf(body, r.skel)
+	r.view = null
+	r.skel = null
+	r.atts.clear()
+	while r.parts.size() > 1:
+		var part: Array = r.parts.pop_back()
+		_take(part[0], part[1])
+
+
 ## Every body's bake asked of the loader at once (anim_lod.gd, as it enters the tree at boot): by the time a town's
 ## people arrive their bakes are in, and none of them is posed whole while his loads.
 static func warm() -> void:

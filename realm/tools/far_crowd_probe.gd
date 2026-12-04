@@ -15,9 +15,9 @@ const AnimLOD := preload("res://scripts/anim_lod.gd")
 const NpcMind := preload("res://scripts/npc_mind.gd")
 const N := 40
 const FAR := 12.0  # world units from the lens: past lod.vat (7.5) and inside SEEN_TO (18)
-const SETTLE := 30
+const SETTLE := 120  # frames: the crowd takes a few in a frame on the staging pot, and makes them their records as paced
 const NODES_EACH := 3  # the townsman's root, his Mover and his OnScreen notifier at most
-const WHOLE_FRAMES := 30
+const WHOLE_FRAMES := 60  # a still lens looks at a share of the townsmen every lod.still_every frames: RECHECK x 12 = 48 at most
 const BANNED := ["Skeleton3D", "AnimationPlayer", "AnimationTree", "Timer", "BTPlayer"]
 
 
@@ -98,7 +98,7 @@ func _run() -> void:
 		if near.find_children("*", "Skeleton3D", true, false).size() > 0 and near.get_node_or_null("Motion") != null:
 			whole = f
 			break
-	print("FAR CROWD near one whole after %d frames" % whole)
+	print("FAR CROWD near one whole after %d frames (gait %s, motion %s, made %s)" % [whole, People.gait(near) != null, People.motion(near) != null, near.has_meta("made")])
 	if whole < 0:
 		fails.append("a townsman walked inside the ring was not made whole in %d frames" % WHOLE_FRAMES)
 	near.position = Vector3(0, 0, -FAR)
@@ -111,6 +111,19 @@ func _run() -> void:
 	print("FAR CROWD walked back out, let go after %d frames" % gone)
 	if gone < 0:
 		fails.append("a townsman walked back past the ring kept his skeleton")
+	# What making one whole and his record again costs the frame it is paced on (anim_lod.gd _reshape); both on one frame
+	# (on the next, the tier makes a whole one standing past the ring his record again by itself).
+	var other: Node3D = made[made.size() / 2]
+	var t0 := Time.get_ticks_usec()
+	var ok := People.whole(other)
+	var whole_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	t0 = Time.get_ticks_usec()
+	(lod.get("_crowd") as Node).call("hollowed", other)
+	var ok2 := People.hollow(other)
+	var hollow_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	print("FAR CROWD made whole in %.1f ms (%s), his record again in %.1f ms (%s)" % [whole_ms, ok, hollow_ms, ok2])
+	if not ok or not ok2:
+		fails.append("People.whole / hollow refused a townsman past the ring")
 	for f in fails:
 		print("FAR CROWD FAIL " + f)
 	print("FAR CROWD %s" % ("PASS" if fails.is_empty() else "FAIL"))

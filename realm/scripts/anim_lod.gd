@@ -152,6 +152,19 @@ var _mind_owed := {}  # mind instance id -> time it hasn't been given yet; a new
 
 var _crowd: VatCrowd  # the crowd's batches (vat_crowd.gd)
 var _whole := {}  # player instance id -> WeakRef: the live bodies with skeletons, the ones walked every frame
+## Townsmen who are only their record (People.hollow; Mac 2026-12-04: "crowds on the GPU, nothing built on the main
+## thread"): looked at RECHECK frames apart as the bodies are. Past the ring and in sight the crowd draws them; inside
+## it they are made whole (People.whole), a few a frame on the staging pot. A whole townsman the crowd has taken in is
+## made his record again, paced the same way.
+static var _shells: Array[WeakRef] = []
+var _shell_scan := 0
+var _to_whole := {}  # person instance id -> WeakRef: inside the ring, to be made whole
+var _to_hollow := {}  # person instance id -> WeakRef: drawn by the crowd, to be made his record
+
+
+## A townsman who is only his record now (People.hollow): looked at here from now on.
+static func add_shell(person: Node3D) -> void:
+	_shells.append(weakref(person))
 
 
 func _enter_tree() -> void:
@@ -279,6 +292,8 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 			if reach <= 0.0 and _crowd.takes(body, cam) and _crowd.enter(body):
 				_whole.erase(id)
 				_owed.erase(id)
+				if body.has_meta(&"made"):
+					_to_hollow[body.get_instance_id()] = weakref(body)
 				continue
 			if _crowd.has(body):
 				_owed[id] = float(_owed.get(id, 0.0)) + _crowd.release(body)  # near again: his tree catches up on the time it stood still
@@ -288,6 +303,8 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 			_whole.erase(id)
 			_owed.erase(id)
 			_crowd.release(body)  # out of sight: whole again, nothing drawn for him
+	_look_shells(looks, vp, cam)
+	_reshape()
 	for id in _whole.keys():
 		var p: AnimationMixer = _whole[id].get_ref()
 		if p == null:
@@ -320,6 +337,61 @@ func _pick(delta: float, vp: Viewport, cam: Camera3D) -> void:
 			_owed.erase(id)
 		else:
 			_owed[id] = owed
+
+
+## This frame's share of the townsmen who are only their record: in sight past the ring the crowd draws them, out of
+## sight nothing does, inside the ring (or held whole) they are to be made whole.
+func _look_shells(looks: bool, vp: Viewport, cam: Camera3D) -> void:
+	var count := _shells.size()
+	var share := mini(count, ceili(float(count) / RECHECK)) if looks else 0
+	for k in share:
+		if _shells.is_empty():
+			break
+		if _shell_scan >= _shells.size():
+			_shell_scan = 0
+		var body: Node3D = _shells[_shell_scan].get_ref()
+		if body == null or People.motion(body) != null or People.gait(body) == null:
+			_shells[_shell_scan] = _shells[-1]  # gone, or whole again: the last takes its place
+			_shells.pop_back()
+			continue
+		_shell_scan += 1
+		if cam == null or body.get_viewport() != vp or not body.is_inside_tree():
+			continue
+		if _look(cam, body, -1.0, _key(body, -1.0)) == 0:
+			_crowd.release(body)  # out of sight: nothing drawn for him
+		elif not (_crowd.takes(body, cam) and _crowd.enter(body)):
+			_to_whole[body.get_instance_id()] = weakref(body)
+
+
+## Townsmen made whole (inside the ring) and made their record (drawn by the crowd), each on the frame's staging pot.
+func _reshape() -> void:
+	for id in _to_whole.keys():
+		if not ViewTier.spend_ok(&"people.whole"):
+			break
+		var body: Node3D = _to_whole[id].get_ref()
+		_to_whole.erase(id)
+		if body == null or not body.is_inside_tree() or People.motion(body) != null:
+			continue
+		var owed := _crowd.release(body)
+		if People.whole(body):
+			var mo := People.motion(body)
+			_owed[mo.get_instance_id()] = owed  # his picture catches up on the time he was only his record
+	for id in _to_hollow.keys():
+		if not ViewTier.spend_ok(&"people.hollow"):
+			break
+		var body: Node3D = _to_hollow[id].get_ref()
+		_to_hollow.erase(id)
+		if body == null or not body.is_inside_tree() or not _crowd.drawn(body):
+			continue
+		var mo := People.motion(body)
+		if mo == null:
+			continue
+		var pid := mo.get_instance_id()
+		_crowd.hollowed(body)
+		if People.hollow(body):
+			for d in [live, _whole, _owed, _shading, _meshes, _lanes, _cold, _ran, _ran_now]:
+				d.erase(pid)
+			add_shell(body)
 
 
 ## Whether the lens is where it stood at the last distance pass (within STILL_MOVE and STILL_TURN, the same zoom) and no
@@ -455,8 +527,10 @@ func _unseen(id: int, body: Node3D) -> bool:
 static func moves_now(body: Node3D) -> bool:
 	if flat or body == null:
 		return true
-	var mo := body.get_node_or_null("Motion")
-	if mo == null or not mo is AnimationMixer:
+	var mo: Object = body.get_node_or_null("Motion")
+	if mo == null and body.has_meta(&"gait"):
+		mo = body  # a townsman who is only his record moves on his own frames, as a whole one does
+	elif mo == null or not mo is AnimationMixer:
 		return true
 	var vp := body.get_viewport()
 	var cam := vp.get_camera_3d() if vp else null
