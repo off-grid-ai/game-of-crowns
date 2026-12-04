@@ -147,6 +147,25 @@ for f in scripts/army*.gd scripts/field_cells.gd scripts/troop*.gd scripts/fight
   [[ $f == scripts/troops.gd ]] && continue
   grep -nE '"role"\] *[!=]=|"role"\] in |"role", *"[a-z]*"\) *[!=]=' $f | sed "s#^#$f:#;s#\$#   <- ask-the-troop#" | grep . && fail=1
 done
+#   main-thread-work: the main thread never calculates; it only applies finished results (Mac 2026-12-03: "can't you
+#   create some singleton that just uses multithreading and delegates to the GPU?"). Inside a _process or
+#   _physics_process body (the lines indented under it): no loop over 1000+ items (a for/while whose count is a literal
+#   of four digits or more), no JSON.parse, no ResourceSaver.save, no Image. call, no get_image(). That work goes to
+#   Jobs (scripts/jobs.gd: run, latest, group, gpu, heights) and only its result is applied on the frame.
+check_main_thread() {
+  local rule="main-thread-work"
+  for f in $srcs; do
+    [[ $f == scripts/jobs.gd ]] && continue
+    local hits=$(awk 'function ind(x){match(x, /^\t*/); return RLENGTH} {b[FNR]=$0} END{for(l=1;l<=FNR;l++) if(b[l] ~ /^\t*(static )?func _(physics_)?process\(/){for(i=l+1;i<=FNR&&(b[i] ~ /^[ \t]*$/ || ind(b[i])>ind(b[l]));i++){c=b[i]; sub(/#.*/, "", c); if(c ~ /JSON\.parse|ResourceSaver\.save|(^|[^A-Za-z0-9_])Image\.|get_image\(\)/ || c ~ /^[ \t]*(for|while)[ \t].*[^A-Za-z0-9_.][1-9][0-9][0-9][0-9]+([^0-9.]|$)/) print FILENAME":"i": "b[i]}}}' $f)
+    if [[ -n $hits ]]; then
+      grep -qx "$f:$rule" $known 2>/dev/null && continue
+      print -r -- "$hits" | sed "s#\$#   <- $rule#"; fail=1
+    elif grep -qx "$f:$rule" $known 2>/dev/null; then
+      echo "$f:$rule   <- fixed: take it off $known"; fail=1
+    fi
+  done
+}
+check_main_thread
 #   walk-in-frame: no frame or timer walks the scene to find its work (Mac 2026-12-04: "only incremental updates: work
 #   only on what changed, and only within the view"). Inside a _process, _physics_process or _process_timed body, or a
 #   lambda a timer's timeout runs (the lines indented under it), and inside the script's own _functions those call: no
