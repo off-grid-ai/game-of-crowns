@@ -43,6 +43,10 @@ var _frames: Array = []  # ms of each frame since timing began
 var _last_us := 0
 var _life_worst := 0.0  # the most ms town_life's own steps (life.*) spent in one frame
 var _life_names := {}  # what that frame spent it on
+## Pieces gated on their own over the whole run (in any frame, staging or after): keeping a Life (its copy a child at a
+## time, its save) and the cart's bodies (before: the whole Life copied 66 ms in one frame, one rig a step).
+const PIECES := ["life.keep_copy", "life.keep_own", "town_scenes.walker_cart"]
+var _piece_worst := {}
 var _worst_names := {}  # with GOC_PERF_PROBE=1: what the longest frame spent its time on (perf_tools.gd _frame_cost)
 const PerfTools := preload("res://scripts/perf_tools.gd")
 
@@ -54,6 +58,8 @@ func _tick() -> void:
 		if _frames.is_empty() or ms > (_frames.max() as float):
 			_worst_names = PerfTools._frame_cost.duplicate()
 		_frames.append(ms)
+		for n: String in PIECES:
+			_piece_worst[n] = maxf(float(_piece_worst.get(n, 0.0)), int(PerfTools._frame_cost.get(n, 0)) / 1000.0)
 		var life_us := 0
 		for n: String in PerfTools._frame_cost:
 			if n.begins_with("life."):
@@ -178,6 +184,10 @@ func _run() -> void:
 				fails.append("kept: the kept file holds %d of the %d bodies cast" % [kept_n, made_in.call(l)])
 		town.get_parent().queue_free()
 		await process_frame
+	for n: String in PIECES:
+		print("LIFE FRAME %s at most %.1f ms a frame" % [n, float(_piece_worst.get(n, 0.0))])
+		if float(_piece_worst.get(n, 0.0)) > LIFE_MS:
+			fails.append("%s held a frame %.0f ms (most %.0f)" % [n, _piece_worst[n], LIFE_MS])
 	for f in fails:
 		print("LIFE FRAME FAIL " + f)
 	print("LIFE FRAME %s" % ("PASS" if fails.is_empty() else "FAIL"))

@@ -431,11 +431,35 @@ func _keep_own(root: Node3D, life: Node3D) -> void:
 	var path := PeopleStore.path_of(key)
 	if FileAccess.file_exists(path):
 		return
-	var t0 := Time.get_ticks_usec()
-	var copy := life.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS | Node.DUPLICATE_USE_INSTANTIATION) as Node3D
-	var why := PeopleStore.save(root, copy, path, self, life) if copy != null else "not copied"
-	if copy != null:
+	# Copied a child at a time on the frame's pot (the whole Life copied in one step held a frame 66 ms in
+	# tools/life_frame_probe.gd); a Life staged anew or gone meanwhile is not kept.
+	var flags := Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS | Node.DUPLICATE_USE_INSTANTIATION
+	var copy := Node3D.new()
+	copy.name = life.name
+	copy.transform = life.transform
+	for m in life.get_meta_list():
+		copy.set_meta(m, life.get_meta(m))
+	for n in life.get_children():
+		if not ViewTier.spend_ok(&"town_life"):
+			await PerfTools.next_frame(&"town_life.keep_own")
+		if _gone(root, life) or not is_instance_valid(n) or n.get_parent() != life:
+			copy.free()
+			_kept_tried.erase(key)  # tried again at its next staging
+			return
+		var c0 := Time.get_ticks_usec()
+		var dup := n.duplicate(flags)
+		if dup != null:
+			copy.add_child(dup)
+		PerfTools.add("life.keep_copy", Time.get_ticks_usec() - c0)
+	if not ViewTier.spend_ok(&"town_life"):
+		await PerfTools.next_frame(&"town_life.keep_own")
+	if _gone(root, life):
 		copy.free()
+		_kept_tried.erase(key)
+		return
+	var t0 := Time.get_ticks_usec()
+	var why := PeopleStore.save(root, copy, path, self, life)
+	copy.free()
 	PerfTools.add("life.keep_own", Time.get_ticks_usec() - t0)
 	print_verbose("LIFE kept %s %s in %d ms" % [String(root.get_meta("title", root.name)), "whole" if why == "" else "not: " + why, (Time.get_ticks_usec() - t0) / 1000])
 
@@ -1991,14 +2015,19 @@ static func shoulder_sack(p: Node3D, on: bool) -> void:
 
 ## A horse and cart in one piece (scenes.gd's road cart, facing +z as the town's people do): the wagon, the
 ## horse between its shafts and the carter at the horse's head.
-static func horse_cart(people: Object, rng: RandomNumberGenerator, load_key := "cart.load") -> Node3D:
+## carter false: the cart without its carter, who is set on it after (cart_carter), so a staging makes the horse and the
+## man on two looks at the frame's pot (town_scenes.gd _cart); he is the last made either way, so both give the same cart.
+static func horse_cart(people: Object, rng: RandomNumberGenerator, load_key := "cart.load", carter := true) -> Node3D:
 	var was := [rng.seed, rng.state, (people.get("_recent") as Array).duplicate() if people.get("_recent") != null else []]
 	var holder := _horse_cart(people, rng, load_key)
 	if holder != null:
+		if carter:
+			cart_carter(holder, people, rng)
 		# The record it was made by (people_store.gd): a kept Life makes it again from it, horse, carter, load and all.
-		var metas := PackedStringArray()
+		var metas := PackedStringArray(["carter"])  # set with him, now or after: made again with the cart
 		for m in holder.get_meta_list():
-			metas.append(String(m))
+			if m != &"carter":
+				metas.append(String(m))
 		holder.set_meta("made", {"by": "res://scripts/town_life.gd", "args": [load_key], "seed": was[0], "state": was[1], "recent": was[2],
 			"dress": [People._town_rank, People._town_house, People._town_mourning], "metas": metas})
 		for c in holder.get_children():
@@ -2042,12 +2071,6 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 	var horse: Node3D = Horse.new(rng.randi() % Horse.COATS.size())
 	horse.rotation.y = PI
 	hitch.add_child(horse)
-	var carter: Node3D = people.make(rng, "peasant", Color.WHITE, "adult", "", "male")
-	carter.position = Vector3(0.09, 0, -0.16) * big
-	carter.rotation.y = PI
-	carter.name = "Carter"
-	rig.add_child(carter)
-	holder.set_meta("carter", carter)
 	# Its load: sacks in the bed (crowd.json cart.load: how many, how high the bed stands, how far it runs back; another
 	# load_key, its own: the plague's dead cart, the bundles drawn out long and lying along the bed, wrapped in shrouds).
 	var L: Dictionary = Data.value("crowd", load_key, {})
@@ -2073,6 +2096,19 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 					(mi as MeshInstance3D).material_override = shroud
 			rig.add_child(bag)
 	return holder
+
+
+## The carter on his cart's seat (horse_cart), the last of it made.
+static func cart_carter(holder: Node3D, people: Object, rng: RandomNumberGenerator) -> void:
+	var rig := holder.get_node_or_null("Rig") as Node3D
+	if rig == null:
+		return
+	var carter: Node3D = people.make(rng, "peasant", Color.WHITE, "adult", "", "male")
+	carter.position = Vector3(0.09, 0, -0.16) * float(Data.num("people", "readable", 1.0))
+	carter.rotation.y = PI
+	carter.name = "Carter"
+	rig.add_child(carter)
+	holder.set_meta("carter", carter)
 
 
 ## Whether the square's people are agents on errands (villagers.gd _slot, npc_mind's shopper, water carrier and
