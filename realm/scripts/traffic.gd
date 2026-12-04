@@ -44,16 +44,35 @@ func _process(delta: float) -> void:
 ## The houses' envoys (the mirror's intrigue, kind envoy): one rider each, seat
 ## to seat, setting out again once arrived, for as long as the scheme lasts.
 var _envoys := {}  # intrigue id -> its rider while he is on the road
-func _ride_envoys(aw: Object) -> void:
+## The schemes are read again only when they may have changed (Mac 2026-12-03: the main thread only applies; traffic
+## was 142 ms over ~14k frames in Kingsmere, the intrigue walked every frame): a /world (the store's synced), an envoy
+## arrived, or, while one found no road, once a second.
+var _envoys_due := true
+var _envoys_retry := 0.0
+var _hooked: Object = null
+func _ride_envoys(aw: Object, delta: float) -> void:
+	if aw != _hooked:
+		_hooked = aw
+		aw.synced.connect(func(): _envoys_due = true)
+		_envoys_due = true
+	_envoys_retry -= delta
+	if not _envoys_due and _envoys_retry > 0.0:
+		return
+	_envoys_due = false
+	_envoys_retry = INF
 	for it in aw.realm.get_var(&"intrigue", [], false):
 		var id := String(it.get("id", ""))
 		if String(it.get("kind", "")) != "envoy" or id == "" or _envoys.has(id) or it.get("x") == null or it.get("tx") == null:
 			continue
 		var from: Vector3 = terrain.world_pos(float(it["x"]), float(it["y"]))
 		var to: Vector3 = terrain.world_pos(float(it["tx"]), float(it["ty"]))
-		var horse: Node3D = scenes.rider_on_road(from, to, func(): _envoys.erase(id))
+		var horse: Node3D = scenes.rider_on_road(from, to, func():
+			_envoys.erase(id)
+			_envoys_due = true)  # arrived: he sets out again while the scheme lasts
 		if horse:
 			_envoys[id] = horse
+		else:
+			_envoys_retry = 1.0  # no road yet: tried again in a second
 
 
 ## The envoy of a scheme on the road now (scheme_marks.gd rides its plate on him), or null.
@@ -67,9 +86,12 @@ func _decide(delta: float) -> void:
 		return  # nothing on the roads until the land stands (terrain.built: the ground's owner says so)
 	var envoy_aw: Object = Engine.get_meta("awareness") if Engine.has_meta("awareness") else null
 	if envoy_aw and scenes and scenes.has_method("rider_on_road") and terrain:
-		_ride_envoys(envoy_aw)
-	if envoy_aw and scenes and terrain:
-		_haul(delta, envoy_aw)
+		_ride_envoys(envoy_aw, delta)
+	# The ore carts' clocks run tens of seconds: looked at four times a second, not every frame (2026-12-03).
+	_haul_dt += delta
+	if envoy_aw and scenes and terrain and _haul_dt >= 0.25:
+		_haul(_haul_dt, envoy_aw)
+		_haul_dt = 0.0
 	_left -= delta
 	if _left > 0.0:
 		return
@@ -114,6 +136,7 @@ func _decide(delta: float) -> void:
 
 
 var _carting := {}  # road (its two ends, either way) -> a cart is on it
+var _haul_dt := 0.0  # seconds since the mines were last looked at
 var _ore_left := {}  # a worked mine's mouth -> seconds until its next cart sets out
 
 
