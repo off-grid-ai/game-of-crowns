@@ -34,7 +34,7 @@ const LOGS := "user://bake/"  # each slice's Godot writes its log here (--log-fi
 var _slice := []  # --towns=from:to: this run raises only those of the starting realm's towns (_towns_apart)
 var _lives := []  # --lives=from:to: this run stages and keeps only those towns' Lives (_lives_apart)
 const LIVES_WAIT_S := 300.0  # the most one slice's Lives may take to stage
-const SLICE_WAIT_S := 900.0  # the most any one slice's Godot may run (_apart)
+const SLICE_WAIT_S := 180.0  # the most any one slice's Godot may run before it is started again (_apart): a slice takes 4-17 s; one now and then sits at its start (Terrain3D set up, 2026-12-04) and goes through when started again
 const TOWNS_WAIT_S := 300.0  # the most one realm's towns may take to stand (a read-back of kept towns: 1 s, 2026-12-04)
 
 

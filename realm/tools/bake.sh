@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The whole bake on every core (tools/bake.gd: towns and Lives in slices, each its own headless Godot writing its own
-# towns' kept files, a hung one stopped at 15 min and started once more), timed, with its verdict lines.
+# towns' kept files, a hung one stopped at 3 min and started once more), timed, with its verdict lines.
 #
 # Never into the live res://baked: the bake runs in a staging copy of the project (every entry of realm/ linked, its
 # own empty baked/), and only a bake that ends with "BAKE done" and passes --check is swapped in. The bake it replaces
