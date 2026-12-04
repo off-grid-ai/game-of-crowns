@@ -100,6 +100,7 @@ func poll() -> bool:
 			return true
 		_stage = 1
 		preload("res://scripts/perf_tools.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		preload("res://scripts/perf_tools.gd").built("ground.land_mask")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		_rows.resize(ceili(float(_lh) / _lb))
 		_group = WorkerThreadPool.add_group_task(_row, _rows.size(), -1, false, "ground land")
 		return false

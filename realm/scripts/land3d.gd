@@ -222,6 +222,7 @@ func _control_kept(at: String, terrain: Node3D) -> Image:
 			var img := Image.create_from_data(int(d[0]), int(d[1]), false, Image.FORMAT_RF, d[2])
 			if img and img.get_width() == terrain.land.get_width() and img.get_height() == terrain.land.get_height():
 				return img
+	PerfTools.built("land3d.control")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var made := _control_from_land(terrain)
 	Kept.keep_bytes(at, var_to_bytes([made.get_width(), made.get_height(), made.get_data()]))
 	return made

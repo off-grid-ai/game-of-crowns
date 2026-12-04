@@ -267,6 +267,7 @@ func _process(_delta: float) -> void:
 	while not _paint_jobs.is_empty() and ViewTier.spend_ok(&"roads"):
 		var t0 := Time.get_ticks_usec()
 		_paint_next()
+		PerfTools.built("roads")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		PerfTools.add("kings_road.paint", Time.get_ticks_usec() - t0)
 	if _lanes_ready():
 		_cut_lanes()  # over frames, on the woods' own budget (forest.gd clear_where)

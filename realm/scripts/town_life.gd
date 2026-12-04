@@ -280,6 +280,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if _gone(root, life):
 			return
 
+	PerfTools.built("life")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	_fields(root, hungry)
 	await _pace("fields")
 	if _gone(root, life):

@@ -235,6 +235,7 @@ func _make_farm(model: String, kept: String, light: bool) -> Mesh:
 	MeshCpu.keep(mesh, plain)  # measured from the plain arrays (nav_ground), never read back
 	Kept.keep(mesh, kept, plain)
 	mesh_made += 1
+	PerfTools.built("farm_mesh")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	return mesh
 
 
@@ -1054,6 +1055,7 @@ const BARE := 0.1  # the grain, in game units, of the ground kept bare of grass
 ## The ground round a place where no grass grows, as a set of small cells:
 ## a town's square, lanes, doors, houses and fields; a farm's yard and fields.
 func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
+	PerfTools.built("grass.bare_ground")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var bare := {}
 	var mark := func(lo: Vector2, hi: Vector2, inside: Callable) -> void:
 		for cx in range(floori(lo.x / BARE), floori(hi.x / BARE) + 1):
@@ -1109,6 +1111,7 @@ func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
 ## drawn within TUFT_REACH: the engine culls a batch off screen or out of range
 ## at no cost per frame.
 func _grow(seed: String, p: Vector3, r: float, bare: Dictionary) -> Array:
+	PerfTools.built("grass")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var mine := []
 	for t in TUFTS:
 		mine.append([])

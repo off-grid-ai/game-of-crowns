@@ -1165,6 +1165,7 @@ static func _bake(gen: int, kind: StringName, c: Vector2i, faces: PackedVector3A
 		NavigationServer3D.bake_from_source_geometry_data(nm, src)
 		_lock.lock()
 		baked += 1
+		PerfTools.built("nav")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		_lock.unlock()
 		layers[layer] = nm
 	_lock.lock()

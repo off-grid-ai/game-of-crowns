@@ -209,6 +209,7 @@ func _yaw(s: Dictionary, deg: float) -> float:
 
 
 func _raise(s: Dictionary) -> void:
+	PerfTools.built("roadside")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 	var k := _kind(s)
 	var node := Node3D.new()
 	node.name = String(s["kind"]).capitalize()

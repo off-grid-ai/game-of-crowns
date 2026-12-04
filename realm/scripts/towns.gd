@@ -430,6 +430,7 @@ func _raise(best: int, job: Dictionary) -> void:
 			if _behind(node, job["c"]):
 				_queue[best] = {"c": job["c"], "house": job["house"], "sig": job["sig"]}  # caught up at once: no 'was', so what it adds stands
 	if node == null:
+		PerfTools.built("town")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		node = await _build_town(job["c"], job["house"])
 		await _occlude(node)
 		await _pace()  # the town packed for its file its own step (build@last: what is left after this pace)
@@ -1201,6 +1202,7 @@ func _mark(op: String, args: Array) -> void:
 func imprint(root: Node3D) -> void:
 	for e in root.get_meta("imprint", []):
 		_mark(String(e[0]), e[1])
+		PerfTools.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		await _pace()
 
 

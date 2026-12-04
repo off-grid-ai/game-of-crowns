@@ -154,6 +154,22 @@ static func mark(step: String) -> void:
 		return
 	f.seek_end()
 	f.store_line("%s LOAD %7.2f s %s" % [Time.get_time_string_from_system(), Time.get_ticks_msec() / 1000.0, step])
+## Something that is world content BUILT at load instead of read from the bake (Mac 2026-12-04: "bake all of it,
+## nothing built at load"): counted by kind for tools/load_builds_probe.gd, which fails on any. The first few of each
+## kind print "BUILT <what>"; any thread (a mutex), and nothing while the bake itself makes everything (Kept.baking).
+static var builds := {}  # what -> times built at load since start
+static var _builds_lock := Mutex.new()
+static func built(what: String) -> void:
+	if preload("res://scripts/kept.gd").baking:
+		return
+	_builds_lock.lock()
+	var n := int(builds.get(what, 0)) + 1
+	builds[what] = n
+	_builds_lock.unlock()
+	if n <= 3:
+		print("BUILT %s" % what)
+
+
 ## A tripwire (always on, once per `what`): a value that must never happen was offered and refused. One TRIP line in
 ## user://perf.log with who offered it (the stack), and the same as a warning, so the first bad caller is named.
 static var _tripped := {}
