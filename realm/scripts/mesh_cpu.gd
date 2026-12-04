@@ -24,6 +24,16 @@ static func arrays(mesh: Mesh, s: int) -> Array:
 	var id := mesh.get_instance_id()
 	var got: Variant = _of.get(id)
 	if got == null:
+		var light: Variant = mesh.get("cpu")  # a kept mesh's own vertices and indices, as read from its file (kept_mesh.gd)
+		if light is Array and (light as Array).size() == mesh.get_surface_count():
+			return light[s]
+		if mesh is PrimitiveMesh:  # a quad, a cylinder: its arrays made again on the CPU, never read back
+			got = [(mesh as PrimitiveMesh).get_mesh_arrays()]
+			_of[id] = got
+			return got[s]
+		# Anything else read back from the renderer once (a render-thread sync: makers should keep() their arrays). Named
+		# in the log so its maker can be found and made to keep() them.
+		print("MESH_CPU read back: %s %s (%s)" % [mesh.get_class(), mesh.resource_path, mesh.resource_name])
 		var read: Array = []
 		for i in mesh.get_surface_count():
 			read.append(mesh.surface_get_arrays(i))

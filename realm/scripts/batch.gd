@@ -14,6 +14,7 @@ extends MultiMeshInstance3D
 ## kept town takes it without being made again, and on every batch standing when the choice changes (use_graphics).
 static var LOD_BIAS: float = preload("res://scripts/data.gd").num("towns", "batch_lod_bias", 1.0)
 const GROUP := "town_batches"
+static var SMOOTH := true  ## the graphics choice is Smooth (use_graphics): the land's cover keeps its coarse detail (vegetation.gd)
 
 
 ## The graphics choice made (main.gd apply_graphics): the bias for it, on every batch standing. A batch that sets its
@@ -21,6 +22,7 @@ const GROUP := "town_batches"
 static func use_graphics(smooth: bool, tree: SceneTree) -> void:
 	var D := preload("res://scripts/data.gd")
 	LOD_BIAS = D.num("towns", "batch_lod_bias" if smooth else "batch_lod_bias_rich", 1.0)
+	SMOOTH = smooth
 	if tree == null:
 		return
 	for b in tree.get_nodes_in_group(GROUP):

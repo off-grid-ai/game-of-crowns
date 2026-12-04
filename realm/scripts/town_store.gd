@@ -16,6 +16,7 @@ extends RefCounted
 ## points at a node (a town's banners, its stalls) is written as the node's path and turned back on reading; a group
 ## a node belongs to ("town_roots", "hearths") is written as a meta and joined again.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const Kept := preload("res://scripts/kept.gd")  # where a town is kept: the game's baked copy, else the player's
 const Batch := preload("res://scripts/batch.gd")  # a batch keeps where its copies stand; it refills itself when read
 
@@ -160,8 +161,8 @@ static func kept_name(root: Node3D, file: String) -> String:
 static func ask(path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
-	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(path)
+	if Loader.status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(path)
 	return true
 
 
@@ -177,16 +178,16 @@ static func take(path: String) -> Variant:
 		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
-	var st := ResourceLoader.load_threaded_get_status(path)
+	var st := Loader.status(path)
 	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return null
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+	var scene := Loader.take(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
 	if scene == null:
 		if path.begins_with(Kept.USER):
 			DirAccess.remove_absolute(path)  # unreadable: raised again
 		return false
 	var made: Array = []
-	_making[path] = [WorkerThreadPool.add_task(_make.bind(scene, path, made), false, "town " + path.get_file()), made]
+	_making[path] = [WorkerThreadPool.add_task(_make.bind(scene, path, made), false, "town " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 

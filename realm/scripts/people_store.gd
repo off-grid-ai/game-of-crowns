@@ -17,6 +17,7 @@ extends RefCounted
 ##   CPU twins, turned back on load; node links in metas and records as paths from the town root.
 ## A Life holding anything else that runs and has no record is not kept: save() says why, and the bake prints it.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const Kept := preload("res://scripts/kept.gd")
 const TownStore := preload("res://scripts/town_store.gd")  # the threaded read every kept scene shares
 const Batch := preload("res://scripts/batch.gd")
@@ -283,10 +284,10 @@ static func _take(path: String) -> Variant:
 		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
-	var st := ResourceLoader.load_threaded_get_status(path)
+	var st := Loader.status(path)
 	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return null
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+	var scene := Loader.take(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
 	if scene == null:
 		return false
 	var made: Array = []
@@ -294,7 +295,7 @@ static func _take(path: String) -> Variant:
 		var n := scene.instantiate() as Node3D
 		if n != null:
 			made.append(n)
-	_making[path] = [WorkerThreadPool.add_task(make, false, "life " + path.get_file()), made]
+	_making[path] = [WorkerThreadPool.add_task(make, false, "life " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 

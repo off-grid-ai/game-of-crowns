@@ -33,12 +33,24 @@ static func add(mesh: Mesh, place: Transform3D, owner: Variant, reach := -1.0, s
 	return _add_one(mesh, place, owner, 0.0, end, shadows)
 
 
+## The cell a copy drawn out to `end` is batched by: CELL, or a wider one (FAR_CELL) for things drawn far past it (a
+## camp's tents and trench, out to 1000). 2026-12-03, Kingsmere: 2445 draw calls a frame with the GPU 6% busy; a batch
+## is a draw a surface a pass, and a camp of 32-unit cells drew one a mesh a cell. A 64 cell is a quarter of them. Only
+## where the draw distance is FAR_CELL_FROM or more, so the cell's half-diagonal (45) is small beside it and nothing
+## goes sooner; short-reach things (hedges, dressing, 30) keep CELL, where a wider box would hide near copies early.
+const FAR_CELL := 64.0
+const FAR_CELL_FROM := 200.0
+static func _cell_size(end: float) -> float:
+	return FAR_CELL if end >= FAR_CELL_FROM else CELL
+
+
 static func _add_one(mesh: Mesh, place: Transform3D, owner: Variant, begin: float, end: float, shadows: bool) -> int:
-	var cell := Vector2i(floori(place.origin.x / CELL), floori(place.origin.z / CELL))
+	var size := _cell_size(end)
+	var cell := Vector2i(floori(place.origin.x / size), floori(place.origin.z / size))
 	var key := "%d:%d:%d:%d:%d:%d" % [mesh.get_instance_id(), cell.x, cell.y, roundi(begin * 10.0), roundi(end * 10.0), int(shadows)]
 	var s: Dictionary = _sets.get(key, {})
 	if s.is_empty():
-		s = _make(mesh, begin, end, shadows, cell)
+		s = _make(mesh, begin, end, shadows, cell, size)
 		(s["mmi"] as Node).set_meta("layer", _layer(owner))  # who it draws for, on the fps card (draw_census.gd)
 		_sets[key] = s
 	var xfs: Array = s["xfs"]
@@ -141,7 +153,7 @@ static func _hold(s: Dictionary, mesh: Mesh, place: Transform3D) -> void:
 		mmi.lod_bias = minf(big * _lod_k, 1.0)  # never finer than Godot's own pick
 
 
-static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vector2i) -> Dictionary:
+static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vector2i, size := CELL) -> Dictionary:
 	if _root == null or not is_instance_valid(_root):
 		_root = Node3D.new()
 		_root.name = "Bulk"
@@ -151,7 +163,7 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 	mm.mesh = lighter(mesh)
 	mm.instance_count = 8
 	mm.visible_instance_count = 0
-	mm.custom_aabb = AABB(Vector3(cell.x * CELL, 0.0, cell.y * CELL), Vector3.ZERO)  # set to its copies' (_hold) as each comes
+	mm.custom_aabb = AABB(Vector3(cell.x * size, 0.0, cell.y * size), Vector3.ZERO)  # set to its copies' (_hold) as each comes
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -265,6 +277,50 @@ static func _grow(s: Dictionary, count: int) -> void:
 	for i in xfs.size():
 		mm.set_instance_transform(i, xfs[i])
 	mm.visible_instance_count = xfs.size()
+
+
+## Streamed batches (2026-12-03, the far crowd, vat_crowd.gd): copies that move every frame and carry per-copy colour
+## and custom data (a clip, its start, a dye) for a shader that animates them. The caller keeps the whole buffer (12
+## transform floats, 4 colour, 4 custom a copy) and sends it once a frame with send(): one call for all of them, never a
+## call a copy, never read back. Not cut by cell: its copies walk the whole town, so its box is theirs (send's `box`).
+static var _streams := {}  # MultiMeshInstance3D instance id -> owner
+static func stream(mesh: Mesh, owner: Variant, shadows := false) -> MultiMeshInstance3D:
+	if _root == null or not is_instance_valid(_root):
+		_root = Node3D.new()
+		_root.name = "Bulk"
+		(Engine.get_main_loop() as SceneTree).root.add_child(_root)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = 0
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # never interpolate the shader's numbers
+	mmi.set_meta("layer", _layer(owner))  # who it draws for, on the fps card (draw_census.gd)
+	_root.add_child(mmi)
+	_streams[mmi.get_instance_id()] = owner
+	return mmi
+
+
+## A streamed batch's copies: `buf` holds room for `cap` (20 floats each), the first `used` drawn, inside `box`.
+static func send(mmi: MultiMeshInstance3D, buf: PackedFloat32Array, cap: int, used: int, box: AABB) -> void:
+	var mm := mmi.multimesh
+	if mm.instance_count != cap:
+		mm.instance_count = cap  # resizing clears it: the whole buffer follows
+	if cap > 0:
+		RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+	mm.visible_instance_count = used
+	mm.custom_aabb = box
+
+
+static func unstream(mmi: MultiMeshInstance3D) -> void:
+	if is_instance_valid(mmi):
+		_streams.erase(mmi.get_instance_id())
+		mmi.queue_free()
 
 
 ## The test aid for torn frames (perf_tools.torn_check, --torn): every batch whose drawn copies, as the renderer

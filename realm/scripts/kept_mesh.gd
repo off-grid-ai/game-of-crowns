@@ -6,6 +6,9 @@ extends ArrayMesh
 ## the arrays its maker already had, on a worker, and made a whole mesh again from them when it is read back.
 
 var _plain: ImporterMesh  # the arrays to write: held from hold() until the write, never kept after a read
+## Each surface's vertices and indices as read from the file (the rest of its arrays null): what mesh_cpu.gd measures a
+## kept mesh by (nav_ground's feet), so the renderer is never asked for them (mesh_get_surface: a render-thread sync).
+var cpu: Array = []
 
 
 ## Ready to be written for `mesh`, whose surfaces are `plain`'s (the maker's ImporterMesh): its arrays and levels from
@@ -59,6 +62,7 @@ func _set(property: StringName, value: Variant) -> bool:
 ## Read back: the surfaces made from the file's arrays, the way ImporterMesh.get_mesh makes them (every level kept).
 func _build(im: ImporterMesh) -> void:
 	clear_surfaces()
+	cpu = []
 	clear_blend_shapes()
 	for b in im.get_blend_shape_count():
 		add_blend_shape(im.get_blend_shape_name(b))
@@ -70,7 +74,13 @@ func _build(im: ImporterMesh) -> void:
 		var lods := {}
 		for l in im.get_surface_lod_count(s):
 			lods[im.get_surface_lod_size(s, l)] = im.get_surface_lod_indices(s, l)
-		add_surface_from_arrays(im.get_surface_primitive_type(s), im.get_surface_arrays(s), blends, lods, im.get_surface_format(s))
+		var arrays := im.get_surface_arrays(s)
+		add_surface_from_arrays(im.get_surface_primitive_type(s), arrays, blends, lods, im.get_surface_format(s))
+		var light: Array = []
+		light.resize(Mesh.ARRAY_MAX)
+		light[Mesh.ARRAY_VERTEX] = arrays[Mesh.ARRAY_VERTEX]
+		light[Mesh.ARRAY_INDEX] = arrays[Mesh.ARRAY_INDEX]
+		cpu.append(light)
 		var at := get_surface_count() - 1
 		surface_set_material(at, im.get_surface_material(s))
 		if im.get_surface_name(s) != "":

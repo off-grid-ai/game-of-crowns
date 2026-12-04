@@ -27,10 +27,21 @@ window/stretch/aspect="expand"
 
 common/physics_ticks_per_second=30
 common/max_physics_steps_per_frame=2
+common/enable_object_picking=false
 3d/physics_engine="Jolt Physics"
 
 [rendering]
 
+; The machine unleashed (Mac 2026-12-03: "I want everything to be used, the RAM, the CPU, the GPU"). Rendering runs on
+; its own thread (Mac 2026-12-03: "I don't want any calculation or rendering on the main thread"). It froze the bake and the game
+; at first: the render thread runs pool tasks while it waits, and a navigation read (PhysicsServer3D from a worker) or a
+; threaded resource load blocked it on the main thread. Workers no longer ask the physics server (ground.gd shape_info)
+; and every read goes through Jobs' own loader threads (jobs.gd), never the pool. Big staging buffers so town loads upload in few blocks.
+driver/threads/thread_model=2
+rendering_device/staging_buffer/block_size_kb=4096
+rendering_device/staging_buffer/max_size_mb=2048
+rendering_device/staging_buffer/texture_upload_region_size_px=256
+occlusion_culling/bvh_build_quality=2
 limits/cluster_builder/max_clustered_elements=4096
 
 global_illumination/sdfgi/frames_to_update_lights=4
@@ -71,6 +82,13 @@ snow={
 
 import/blender/enabled=false
 
+
+[navigation]
+
+; Navigation bakes and map syncs on the worker pool, every core (same reason as rendering above).
+baking/thread_model/baking_use_multiple_threads=true
+baking/thread_model/baking_use_high_priority_threads=true
+world/map_use_async_iterations=true
 
 [threading]
 

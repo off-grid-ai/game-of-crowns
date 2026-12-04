@@ -9,6 +9,7 @@ extends RefCounted
 ## Every file is named by the kept things' version (code(): realm/data/kept.json, bumped when how a kept thing is made
 ## changes), so an older make is never read back; the player's older files are swept the first time it is asked.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const BAKED := "res://baked/"
 const USER := "user://kept/"
 const STAMP := "res://baked/code.txt"  # the fingerprint the bake was made by
@@ -38,6 +39,11 @@ static func has(path: String) -> bool:
 ## the GPU: on the main thread a 1.2 s beach ball (Mac's battle run, 2026-11-15: kept.write 1201 ms, 'timeout waiting
 ## for fence'), on a worker torn GPU copies (grey sheets over the land).
 static var _writing := {}  # path -> the worker task writing it
+## path -> what its writing task was handed (the file, or make()), held here and let go only after the task is waited on:
+## WorkerThreadPool frees a finished task under its own lock (worker_thread_pool.cpp:450), and a mesh or scene freed there
+## frees its RIDs through the render thread's queue, which takes that same lock (command_queue_mt.h:141, render
+## thread on): the main thread deadlocked on itself in _reap (2026-12-04).
+static var _held := {}
 static func keep(res: Resource, path: String, plain: Resource = null) -> void:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	res.take_over_path(path)
@@ -61,6 +67,7 @@ static func keep(res: Resource, path: String, plain: Resource = null) -> void:
 		_write_whole(file, path)
 		return
 	_writing[path] = WorkerThreadPool.add_task(_write_whole.bind(file, path), false, "keep " + path.get_file())
+	_held[path] = file
 
 
 ## `bytes` kept at `path`: written beside it and then put there, so nothing reads it half written (a route, a lane's
@@ -76,11 +83,98 @@ static func keep_bytes(path: String, bytes: PackedByteArray) -> void:
 	DirAccess.rename_absolute(part, path)
 
 
+## `make()`'s bytes kept at `path`, made and written on a worker (keep_bytes); only what make() reads was taken on the
+## main thread (2026-12-03: realm_chunks packed and saved an edited chunk on the main thread from _process, 44
+## render-thread syncs a save with thread_model=2, the game stalled at the loading card). A write of the same file still
+## out is finished first (the quitting realm's last save after one a few seconds old).
+static func keep_bytes_off(path: String, make: Callable) -> void:
+	_reap()
+	if _writing.has(path):
+		WorkerThreadPool.wait_for_task_completion(int(_writing[path]))
+		_writing.erase(path)
+		_held.erase(path)  # after the wait (_held)
+	if baking:
+		keep_bytes(path, make.call())
+		return
+	_writing[path] = WorkerThreadPool.add_task(func() -> void: keep_bytes(path, make.call()), false, "keep " + path.get_file())
+	_held[path] = make
+
+
+## Whether `path` is still being written.
+static func writing(path: String) -> bool:
+	_reap()
+	return _writing.has(path)
+
+
+## The kinds of kept file read as the realm comes up, asked of Godot's loader all at once as the loading card goes up
+## (data kept.json prefetch). Not "realm" (its chunks stream by the lens: realm_chunks.gd) nor "tiled" (213 MB baked,
+## most never on screen at once; a town's own come with it as its dependencies).
+const PREFETCH := ["towns", "models", "dressing", "dressed", "lives", "crops", "farms", "rivers", "troops"]
+static var _ahead := {}  # path -> the Resource once read (held while the card is up), or null while on its way
+static var _holding := false
+
+
+## Every kept resource of the kinds the realm reads, asked of Godot's loader at once with its sub-threads, so the files
+## load on every core while the loading card is up and each owner's own load()/threaded request finds it in the cache
+## or joins the load already under way (2026-12-03: the files were read one by one as each owner reached them, ~600 of
+## them, 118-240 s to Continue). The game's copy is read before the player's, as path() does.
+static func prefetch() -> void:
+	if baking:
+		return
+	code()
+	_holding = true
+	var seen := {}
+	for root in [BAKED, USER]:
+		for kind in preload("res://scripts/data.gd").value("kept", "prefetch", PREFETCH):
+			var dir := "%s%s/" % [root, kind]
+			if not DirAccess.dir_exists_absolute(dir):
+				continue
+			for f in DirAccess.get_files_at(dir):
+				if not f.contains(_code) or f.contains(".part.") or not f.get_extension() in ["res", "scn", "tres"]:
+					continue
+				var key := "%s/%s" % [kind, f]
+				if seen.has(key):
+					continue  # the game's own copy is the one read
+				seen[key] = true
+				var p := dir + f
+				if _ahead.has(p) or ResourceLoader.has_cached(p):
+					continue
+				if Loader.request(p) == OK:
+					_ahead[p] = null
+
+
+## The prefetched files that have arrived, taken from the loader (each request is taken once, or the loader keeps it).
+static func poll() -> void:
+	if _ahead.is_empty():
+		return
+	for p: String in _ahead.keys():
+		if _ahead[p] != null:
+			continue
+		var st := Loader.status(p)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		var res: Resource = Loader.take(p) if st == ResourceLoader.THREAD_LOAD_LOADED else null
+		if res != null and _holding:
+			_ahead[p] = res
+		else:
+			_ahead.erase(p)
+
+
+## The loading card is down: the held copies let go (what the realm uses, it holds); those still out are let go as
+## they arrive.
+static func release() -> void:
+	_holding = false
+	for p: String in _ahead.keys():
+		if _ahead[p] != null:
+			_ahead.erase(p)
+
+
 ## Every file still being written, finished (the game quitting: shot_harness.quit_clean, app_services' close).
 static func flush() -> void:
 	for p in _writing.keys():
 		WorkerThreadPool.wait_for_task_completion(int(_writing[p]))
 	_writing.clear()
+	_held.clear()  # after the waits (_held)
 
 
 ## Whether anything is still being written.
@@ -95,6 +189,7 @@ static func _reap() -> void:
 		if WorkerThreadPool.is_task_completed(int(_writing[p])):
 			WorkerThreadPool.wait_for_task_completion(int(_writing[p]))
 			_writing.erase(p)
+			_held.erase(p)  # after the wait (_held)
 
 
 ## A file written beside its place and then put there, so nothing reads it half written (town_store.ask); a mesh's

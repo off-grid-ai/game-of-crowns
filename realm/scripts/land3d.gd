@@ -191,7 +191,7 @@ const Jobs := preload("res://scripts/jobs.gd")
 ## A ground layer's two textures (albedo with height, normal with roughness), the one
 ## place their paths are decided: the game's ground and tools/ground_check.gd both ask here.
 static func layer_textures(i: int) -> Array:
-	# The painted ground (assets/ground/painted_v2), packed for Terrain3D (tools/pack_painted_ground.gd, ground.json layers.<layer>.painting).
+	# The photoscanned ground (assets/ground/pbr), packed for Terrain3D (tools/pack_ground.gd, ground.json layers.<layer>.scan).
 	var d := "res://assets/ground/terrain3d/%s" % LAYERS[i]
 	return [d + "-albedo-height.png", d + "-normal-rough.png"]
 
