@@ -208,7 +208,7 @@ func join_talk(a: Dictionary) -> Array:
 		var axis := Vector2(p1.x - p0.x, p1.z - p0.z).normalized()
 		var side := Vector2(-axis.y, axis.x) * (1.0 if members.size() == 2 else -1.0)
 		var rr := float(K.get("radius", 0.08))
-		var spot: Vector2 = v.nav.closest(a["map"], ctr + side * rr)
+		var spot: Vector2 = preload("res://scripts/town_nav.gd").closest(c, ctr + side * rr)  # the town's walk map, as villagers.gd reads it
 		if spot.distance_to(ctr + side * rr) > 0.04 or v._body_at(a, spot):
 			continue
 		members.append(a)

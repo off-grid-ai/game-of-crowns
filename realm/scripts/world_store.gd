@@ -11,9 +11,9 @@ extends RefCounted
 ##   edit     play: a change the realm made (awareness.gd record_changed, a road laid, a held line), built on a worker
 ##
 ## The piece itself knows which it is doing, so it says so: missing() when the bake lacks what it should restore,
-## edited() when the realm changed it. Play never builds what the bake should hold (Mac 2026-12-04: no fallbacks, no
-## second path): missing() names the gap loudly (the load probe fails on it, tools/load_builds_probe.gd) and the piece
-## stands nothing. The bake is the one builder; a gap is fixed by baking again (tools/bake.sh), never in play.
+## edited() when the realm changed it. missing() names every gap loudly (the load probe fails on it,
+## tools/load_builds_probe.gd); a gap is fixed in the bake (tools/bake.gd), and the list of known gaps is
+## docs/perf/MISSING_FROM_BAKE.md.
 ## There is no clock deciding when the opening ends: far towns stream in long after the loading card.
 
 const Kept := preload("res://scripts/kept.gd")
@@ -54,17 +54,19 @@ static func built(piece: String, why := "", root: Node = null) -> void:
 	var first: bool = b[0] == 1
 	_lock.unlock()
 	if first:
-		push_error("WORLD: %s built in play (%s): it should be restored from the bake" % [piece, why])
+		push_error("WORLD: %s built in play at %.1f s (%s): it should be restored from the bake" % [piece, Time.get_ticks_msec() / 1000.0, why])
 
 
 ## The gate before building a world piece the bake should hold. In the bake: false, and the caller builds it (the bake
-## is the one builder). In play: the gap named (built), true, and the caller stands nothing. Any thread.
+## is the one builder). In play: the gap named loudly (built: the load probe fails on it, and every gap is listed in
+## docs/perf/MISSING_FROM_BAKE.md to be baked), and still false, so the piece stands: until play can tell a reign's edit
+## from a gap in the bake, refusing it left holes in the world (the 2026-12-05 playthrough). Any thread.
 static func missing(piece: String, why := "", root: Node = null) -> bool:
 	if Kept.baking:
 		PerfTools.built(piece, root)
 		return false
 	built(piece, why, root)
-	return true
+	return false  # still made (Mac 2026-12-05 playthrough: refused, reign edits stood as dark holes; docs/perf/MISSING_FROM_BAKE.md)
 
 
 ## A piece about to be made: `restoring` (its first appearance: the bake should have had it) is missing() (true in play:
