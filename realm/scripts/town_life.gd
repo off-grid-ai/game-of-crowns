@@ -204,6 +204,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if not is_instance_valid(root):
 			return
 	var life: Node3D = root.get_node_or_null("Life")
+	var opening := life == null  # the town's first staging this run (the bake's kept Life may stand in: _world_key)
 	if life and life.get_meta("sig", "") == sig:
 		# Only the work moved on: the site grows where it stands, and the
 		# townsfolk carry on, rather than the whole scene being rebuilt.
@@ -247,8 +248,14 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	var reg: Dictionary = towns_node.get("towns") if towns_node else {}
 	var town_file := TownStore.kept_name(root, String((reg.get(_town_id, {}) as Dictionary).get("path", "")))
 	var kept_key := PeopleStore.key(TownStore.at_of(c), _cast_facts(root, c, kind, building) + [int(c.get("size", 1)), String(house.get("color", "")), String(root.get_meta("rank", "town")), town_file, _town_on])
-	life.set_meta("kept_key", kept_key)
+	var world_key := _world_key(c, town_file)
+	life.set_meta("kept_key", world_key if Kept.baking else kept_key)  # the bake keeps by world facts; play its own by these
+	# The player's own Life for these very facts first (_keep_own), else, on the town's first staging, the bake's for its
+	# world facts, its passing states put right (_restate): a new reign's story facts (a levy, its favour, what it builds)
+	# are never the bake's, so keyed by them two towns of every new chronicle were cast live (2026-12-04 load-builds gate).
 	var kept := "" if Kept.baking or town_file == "" else PeopleStore.source(kept_key)
+	if kept == "" and opening and not Kept.baking and town_file != "":
+		kept = PeopleStore.source(world_key)
 	if kept != "":
 		var read: Node3D = await PeopleStore.read(kept)
 		if read != null and not _gone(root, life):
@@ -260,6 +267,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			root.remove_child(life)
 			life.free()
 			read.name = "Life"
+			read.set_meta("kept_from", kept)  # read back, not cast (tools/kept_load_probe.gd)
 			read.visible = false  # shown whole (_swap)
 			root.add_child(read)
 			life = read
@@ -281,6 +289,8 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			return
 
 	PerfTools.built("life")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+	if opening and not Kept.baking:
+		print("LIFE staged live %s: town file '%s', world key %s" % [String(root.get_meta("title", root.name)), town_file, world_key])
 	_fields(root, hungry)
 	await _pace("fields")
 	if _gone(root, life):
@@ -345,6 +355,16 @@ func _cast_facts(root: Node3D, c: Dictionary, kind: String, building: String) ->
 	return [kind, building, bool(c.get("famine", false)), bool(c.get("atWar", false)), bool(c.get("grief", false)),
 		bool(c.get("prosperity", false)), bool(c.get("grasping", false)), ",".join(works),
 		",".join(royal_done_of(int(c.get("id", -1)))), ruling, hash(root.get_meta("works", {}))]
+
+
+## What a town's opening Life is kept by in the bake, the world's facts alone (Mac 2026-12-04: "bake all of it, nothing
+## built at load"): its tile, its town file (with its edition: town_store.gd kept_name), the buildings it stands with,
+## the house holding it, and whether its scenes run minds. Never a reign's story facts (_cast_facts): every new
+## chronicle opens on the same world, so every town of it finds its Life kept.
+func _world_key(c: Dictionary, town_file: String) -> String:
+	var built: Array = (c.get("buildings", []) as Array).duplicate() if c.get("buildings") is Array else []
+	built.sort()
+	return PeopleStore.key(TownStore.at_of(c), ["world", town_file, ",".join(built.map(func(b: Variant) -> String: return str(b))), int(c.get("owner", -1)), _town_on])
 
 
 ## A kept Life read back for other passing states put right for these (`sig`): each scene row it cast that these
