@@ -1,0 +1,31 @@
+#!/usr/bin/env python
+# goc_native: the game's hot pure-math code as a GDExtension on godot-cpp (Godot 4.7 API).
+#   ./fetch_godot_cpp.sh
+#   scons platform=linux target=template_release -j32      (and target=template_debug for the editor)
+# Other platforms: platform=macos (arch=universal), platform=windows (MinGW or MSVC), platform=android arch=arm64.
+# The library lands in bin/, named as goc_native.gdextension lists it.
+
+env = SConscript("godot-cpp/SConstruct", {"api_version": "4.7"})
+
+env.Append(CPPPATH=["src/"])
+sources = Glob("src/*.cpp")
+
+name = "libgoc_native"
+if env["platform"] == "macos":
+    library = env.SharedLibrary(
+        "bin/{0}.macos.{1}.framework/{0}.macos.{1}".format(name, env["target"]),
+        source=sources,
+    )
+elif env["platform"] == "ios":
+    library = env.SharedLibrary(
+        "bin/{0}.ios.{1}.dylib".format(name, env["target"]),
+        source=sources,
+    )
+else:
+    library = env.SharedLibrary(
+        "bin/{}{}{}".format(name, env["suffix"], env["SHLIBSUFFIX"]),
+        source=sources,
+    )
+
+env.NoCache(library)
+Default(library)

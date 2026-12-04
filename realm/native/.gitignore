@@ -1,0 +1,9 @@
+# godot-cpp is fetched at a pinned commit by fetch_godot_cpp.sh (not a submodule)
+godot-cpp/
+*.o
+*.os
+*.obj
+.sconsign*.dblite
+src/gen/
+# Build products: built per platform by scons (SConstruct), not tracked
+bin/
