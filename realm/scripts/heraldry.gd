@@ -185,6 +185,28 @@ static func slug(house: Dictionary) -> String:
 	return name.trim_prefix("house ").trim_prefix("the ").strip_edges().replace(" ", "-")
 
 
+## Where a standard's pole stands on `node` (its own space): the highest point of its meshes, a cone's tip or a
+## roof's ridge, so the pole rises from the roof itself, never from the air over it (Mac 2026-12-04: "the flag is just
+## floating"). null if it draws nothing. Read once per piece by its placer (castle_builder.gd flag_sockets, map_seat.gd).
+static func peak(node: Node3D) -> Variant:
+	var top: Variant = null
+	for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null or mi.visibility_range_begin > 0.0:
+			continue  # a far stand-in draws over the near piece's top
+		var xf := Transform3D()
+		var n: Node = mi
+		while n != null and n != node:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var w := xf * v
+				if top == null or w.y > (top as Vector3).y:
+					top = w
+	return top
+
+
 ## A banner on a pole. `height` is the pole's height; the cloth hangs from
 ## the top, twice as long as it is wide, and always faces the camera.
 static func standard(house: Dictionary, fallback: Color, height: float) -> Node3D:
@@ -193,8 +215,9 @@ static func standard(house: Dictionary, fallback: Color, height: float) -> Node3
 	wood.albedo_color = Color(0.28, 0.21, 0.15)
 	var pole := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = height * 0.009
-	cyl.bottom_radius = height * 0.009
+	var r := height * float(_wear().get("pole", 0.009))  # thick enough to read from the castle view (look.json team.banners.pole)
+	cyl.top_radius = r
+	cyl.bottom_radius = r
 	cyl.height = height
 	pole.mesh = cyl
 	pole.material_override = wood
@@ -207,7 +230,7 @@ static func standard(house: Dictionary, fallback: Color, height: float) -> Node3
 	q.subdivide_width = 10  # enough to ripple
 	q.subdivide_depth = 6
 	# Hung beside the pole rather than through it; the offset turns with the cloth.
-	q.center_offset = Vector3(w * 0.5 + height * 0.01, 0, 0)
+	q.center_offset = Vector3(w * 0.5 + r * 1.1, 0, 0)
 	flag.mesh = q
 	flag.material_override = cloth(house, fallback)
 	flag.set_instance_shader_parameter("span", w)

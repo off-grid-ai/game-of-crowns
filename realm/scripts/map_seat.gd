@@ -18,7 +18,8 @@ const Data := preload("res://scripts/data.gd")
 
 ## Built over a seat's castle: the keep `keep_h` world units tall (towns.json map_seat.keep), its standard over it.
 ## `comp`: a vassal's manor stands as its own manor house instead (towns.json map_seat.manor), the same rule.
-func build(keep_h: float, ms: Dictionary = {}, comp := "") -> float:
+## Returns where its standard's pole stands: the top of the keep's (or the manor's) roof (heraldry.gd peak).
+func build(keep_h: float, ms: Dictionary = {}, comp := "") -> Vector3:
 	if ms.is_empty():
 		ms = Data.value("towns", "map_seat", {})
 	_from = float(ms.get("from", 40.0))
@@ -41,7 +42,14 @@ func build(keep_h: float, ms: Dictionary = {}, comp := "") -> float:
 		keep.scale = Vector3.ONE * keep_h / maxf(tall, 0.01)
 		add_child(keep)
 	visible = false
-	return keep_h
+	var top: Variant = null
+	for c in get_children():
+		if c is Node3D:
+			var p: Variant = preload("res://scripts/heraldry.gd").peak(c)
+			var w: Vector3 = (c as Node3D).transform * (p as Vector3) if p != null else Vector3(0, -INF, 0)
+			if p != null and (top == null or w.y > (top as Vector3).y):
+				top = w
+	return top if top != null else Vector3(0, keep_h, 0)
 
 
 func _process(_delta: float) -> void:

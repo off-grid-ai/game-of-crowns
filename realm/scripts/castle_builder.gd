@@ -271,8 +271,47 @@ func town_gate(_wall_st: int, _seed: int) -> ArrayMesh:
 	return _bake(parts)
 
 
+## The keep's front (the castle's frame, z metres): the foot of its own steps (ck_keep's front, as imported, about
+## 8.5 m out from its middle), where the bailey's open ground begins (castle_life.gd stand_flags).
+static func keep_front(spec: Dictionary) -> float:
+	return (keep_xform(spec) * Vector3(0, 0, float(_meshy_size("ck_keep")[1]) * 0.5)).z
+
+
 ## How many storeys of stone podium the keep stands on, with its steps up the front (data/castle.json
 ## steps.storeys).
 static func podium() -> int:
 	return int((preload("res://scripts/data.gd").value("castle", "steps", {}) as Dictionary).get("storeys", 1))
 
+
+
+## Where the castle's flags stand: [point (its frame, metres), "tower" or "keep"], a pole on the very top of each tower's roof and of the keep,
+## read off each piece's own mesh (its highest point, _peak) as tower_xform and keep_xform place it, so a pole always
+## rises from the roof it flies over, never from the air above it (Mac 2026-12-04: "the flag is just floating").
+static func flag_sockets(spec: Dictionary) -> Array:
+	var out := []
+	var tk: Dictionary = _meshy().get("tower", {})
+	for t in towers(spec):
+		var p: Variant = _peak(String(tk.get(String(t["kind"]), "ck_wall_tower")))
+		if p != null:
+			out.append([tower_xform(t["at"], int(t["storeys"]), String(t["kind"])) * (p as Vector3), "tower"])
+	var kp: Variant = _peak("ck_keep")
+	if kp != null:
+		out.append([keep_xform(spec) * (kp as Vector3), "keep"])
+	return out
+
+
+static var _peaks := {}  # piece name -> its highest point (its own metres), or null if not imported
+
+
+## A castle-set piece's highest point in its own metres (a tower's cone tip, the keep's ridge), or null.
+static func _peak(name: String) -> Variant:
+	if _peaks.has(name):
+		return _peaks[name]
+	var file := _meshy_file(name)
+	var top: Variant = null
+	if file != "":
+		var root: Node3D = (load(file) as PackedScene).instantiate()
+		top = preload("res://scripts/heraldry.gd").peak(root)
+		root.free()
+	_peaks[name] = top
+	return top
