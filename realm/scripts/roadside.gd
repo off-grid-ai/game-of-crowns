@@ -516,8 +516,7 @@ func _fade(n: Node3D, size: float) -> void:
 	var f: Dictionary = _d.get("fade", {})
 	var end := float(f.get("big", 70.0)) if size > float(f.get("big_from", 0.6)) else float(f.get("small", 22.0))
 	for g in n.find_children("*", "GeometryInstance3D", true, false):
-		(g as GeometryInstance3D).visibility_range_end = end
-		(g as GeometryInstance3D).visibility_range_end_margin = end * 0.15
+		preload("res://scripts/fade.gd").out(g as GeometryInstance3D, end)  # fades, never pops
 
 
 ## A thread of chimney smoke: the towns' own smoke (towns.gd smoke_material), thin and drifting.
@@ -546,8 +545,9 @@ func _sign(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenerato
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = Color(0.95, 0.85, 0.6)
 	l.position = w + Vector3(0, float(k.get("lift", 1.1)), 0)
+	preload("res://scripts/fade.gd").out(l, float(k.get("far", 14.0)))  # fades in and out, never pops
 	l.visibility_range_begin = float(k.get("near", 1.6))
-	l.visibility_range_end = float(k.get("far", 14.0))
+	l.visibility_range_begin_margin = l.visibility_range_begin * preload("res://scripts/fade.gd").SHARE
 	node.add_child(l)
 	preload("res://scripts/camera_rig.gd").sign_over(l, node)  # clarity: over its roofs, hidden behind others
 
