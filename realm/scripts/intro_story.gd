@@ -62,6 +62,7 @@ func _tell_the_story() -> void:
 		_back_to_menu = false
 		main.ui.visible = not main.title.visible and not main._shot.has("clean")
 		main.labels.visible = main.ui.visible
+		main.bridge.held = main.title.visible  # the menu back: still only peeking; the realm opened: the King's poll runs it
 		# The King is in his realm now; the first court may sit (Reigns' first card).
 		if main.ui.visible:
 			# The crowning: the castle, the royal standard rising, the bells, his name (crowning.gd);
@@ -73,4 +74,7 @@ func _tell_the_story() -> void:
 					main.add_child(c)
 					c.play()), CONNECT_ONE_SHOT)
 	main.intro.watching = _back_to_menu
+	# Watched from the menu, the King isn't in his realm: the poll only peeks (bridge.gd world_path), as under the menu and
+	# the loading card, so the realm plays nothing behind the story (as a loading screen, ViewTier.loading holds it).
+	main.bridge.held = _back_to_menu
 	main.intro.play(houses, seats)

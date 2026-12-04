@@ -5,7 +5,7 @@ extends SceneTree
 ## Checks: the world poll only peeks while the menu is up (bridge.gd world_path, held) and runs the realm once the King
 ## is in; a moment is told only then (moment_banner.gd heard), by every teller (main.gd _on_chronicle, battle_card.gd,
 ## and show itself); a new realm's first chronicle batch is its opening digest, not news (main.gd _on_realm_changed);
-## and the card's word is the word the herald says (ui.json moment.words against realm/tools/record_calls.sh).
+## the introduction watched from the menu holds the realm too (intro_story.gd); and the card's word is the word the herald says (ui.json moment.words against realm/tools/record_calls.sh).
 ## The bridge's half: bridge/tools/held_load_probe.mjs. Prints CHECK lines; exits 1 on a fail.
 ##   godot --headless --path realm -s res://tools/moment_hold_probe.gd
 
@@ -37,6 +37,13 @@ func _init() -> void:
 	bridge.free()
 	var main_src := _src("res://scripts/main.gd")
 	check(main_src.contains("bridge.held = title.visible"), "main.gd ties the bridge's hold to the menu")
+	# The introduction watched from the menu: the realm held under it, and the hold put back as the menu is when it ends.
+	var story_src := _src("res://scripts/intro_story.gd")
+	var tell := story_src.find("func _tell_the_story")
+	var play := story_src.find("main.intro.play(", tell)
+	var held_at := story_src.find("main.bridge.held = _back_to_menu", tell)
+	check(held_at > tell and held_at < play, "the introduction watched from the menu only peeks (intro_story.gd holds the bridge before it plays)")
+	check(story_src.contains("main.bridge.held = main.title.visible"), "the introduction's end puts the hold back as the menu is")
 	# A moment: never under the menu (or the loading card).
 	var mb: Script = load("res://scripts/moment_banner.gd")
 	var has_heard := mb.get_script_method_list().any(func(m): return String(m["name"]) == "heard")
