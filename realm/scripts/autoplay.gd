@@ -514,6 +514,9 @@ func _step(w: PackedStringArray) -> void:
 					for kind in census:
 						counts[kind] = (census[kind] as Dictionary).size()
 					_note("CHECK square beasts: %s: %s (wants a dog, hens, the cart's horse; none inside: see the overlap line)" % [otitle, str(counts)])
+			"gpu":
+				# gpu ms <label> [frames] / gpu set <key> <value>: GPU time per pass (gpu_probe.gd)
+				_note("  " + await preload("res://scripts/gpu_probe.gd").step(main, w, out))
 			"draw":
 				# draw base|taa|ss2|fxaa|msaa8: the 3D's edge smoothing switched live for an A/B still (the townsfolk's
 				# rough edges, 2026-11-20). base: what main.gd finest_view sets.
