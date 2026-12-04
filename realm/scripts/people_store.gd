@@ -405,6 +405,26 @@ static func _live(v: Variant, root: Node, life: Node, tl: Object) -> Variant:
 	return v
 
 
+## A kept Life made whole off the tree put under `root` a child at a time, on `pace` (the frame's pot): added whole, its
+## every body entered the tree in one step (2026-12-04 new chronicle: life.kept 1.03 s in one frame). `each` is done to
+## each child before it joins (town_life.gd _near_one). Stops, its children not yet joined freed, once the Life is
+## gone from the town meanwhile (a restaging).
+static func join(life: Node3D, root: Node3D, pace: Callable, each: Callable) -> void:
+	var kids: Array[Node] = life.get_children()
+	for n in kids:
+		life.remove_child(n)
+	root.add_child(life)
+	for i in kids.size():
+		await pace.call()
+		if not is_instance_valid(life) or not is_instance_valid(root) or root.get_node_or_null(NodePath(life.name)) != life:
+			for n in kids.slice(i):
+				if is_instance_valid(n):
+					n.free()
+			return
+		each.call(kids[i])
+		life.add_child(kids[i])
+
+
 ## A kept Life, now in the tree, set going: the works' tick made again from its lists, each record run again (minds
 ## given, walkers set going, drills begun, beasts living), and each mind handed back its thought. On `pace`.
 static func live(life: Node3D, root: Node3D, tl: Object, pace: Callable) -> void:

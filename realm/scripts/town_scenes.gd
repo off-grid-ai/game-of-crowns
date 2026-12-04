@@ -1186,6 +1186,11 @@ func _stage_walkers(k: Dictionary, role: Dictionary, a: Dictionary, does: String
 				var yaw := atan2(first.x, first.z)
 				var right := Vector3(cos(yaw), 0, -sin(yaw))
 				for j in 2:
+					if j > 0:
+						_took("walker_beat", w0)
+						if not await _paced(k, &"town_scenes.walker"):  # one body per look at the pot, his mate after
+							return
+						w0 = Time.get_ticks_usec()
 					var at: Vector3 = route[0] + right * float(W.get("abreast", 0.1)) * j
 					at.y = tl.ground_at(root, at)
 					var g: Node3D = tl.cast(root, at, String(role.get("who", "soldier")), "Sword_Idle", rng.randi(), tl.house_colour(root) if role.get("tint", "") == "house" else Color.WHITE, "", "")

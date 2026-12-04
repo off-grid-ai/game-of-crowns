@@ -258,6 +258,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		kept = PeopleStore.source(world_key)
 	if kept != "":
 		var read: Node3D = await PeopleStore.read(kept)
+		_step_at = Time.get_ticks_usec()  # the read's frames were the loader's, not a step of ours
 		if read != null and not _gone(root, life):
 			_fields(root, hungry)
 			await PeopleStore.remake(read, root, self, _pace.bind("kept"))
@@ -269,7 +270,11 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			read.name = "Life"
 			read.set_meta("kept_from", kept)  # read back, not cast (tools/kept_load_probe.gd)
 			read.visible = false  # shown whole (_swap)
-			root.add_child(read)
+			# Into the tree a body at a time on the pot (people_store.gd join), each drawn near only as it joins: the
+			# whole Life added in one go entered every body at once (2026-12-04 new chronicle: life.kept 1.03 s a frame).
+			await PeopleStore.join(read, root, _pace.bind("kept"), _near_one)
+			if _gone(root, read):
+				return
 			life = read
 			await PeopleStore.live(life, root, self, _pace.bind("kept"))
 			if _gone(root, life):
@@ -278,7 +283,9 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 				await _restate(root, life, c, sig)  # kept for other passing states: its scenes put right, never cast whole
 				if _gone(root, life):
 					return
-			_near_only(life)
+			await _near_paced(root, life)
+			if _gone(root, life):
+				return
 			_pin(life, center)
 			_swap(root, life)
 			await _pace("pin")
@@ -331,7 +338,9 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		_step_at = Time.get_ticks_usec()  # the pin step timed from here, not across the casting's frames
 		if _gone(root, life):
 			return
-	_near_only(life)
+	await _near_paced(root, life)
+	if _gone(root, life):
+		return
 	_pin(life, center)
 	_swap(root, life)
 	await _pace("pin")
@@ -402,6 +411,7 @@ func _restate(root: Node3D, life: Node3D, c: Dictionary, sig: String) -> void:
 		PerfTools.add("life.restate", Time.get_ticks_usec() - t0)
 	if director:
 		await director.stage(root, life, c, states, self)  # only the rows these states meet that it never cast
+		_step_at = Time.get_ticks_usec()  # the casting's frames were the director's (town_scenes.*), not the next step's
 
 
 ## A Life staged in play because none was kept for its facts (a town grown or changed since the bake, in this reign):
@@ -984,10 +994,32 @@ static func crown_market() -> Dictionary:
 ## The town's life is street-level detail: drawn only within a short walk of the camera.
 static func _near_only(life: Node) -> void:
 	for g in life.find_children("*", "GeometryInstance3D", true, false):
-		if g.visibility_range_end == 0.0:
-			g.visibility_range_end = 30.0
-			g.visibility_range_end_margin = 4.0
-			g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		_near_only_one(g as GeometryInstance3D)
+
+
+static func _near_only_one(g: GeometryInstance3D) -> void:
+	if g.visibility_range_end == 0.0:
+		g.visibility_range_end = 30.0
+		g.visibility_range_end_margin = 4.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+## _near_only over a Life a child at a time on the frame's pot: walked whole, a big town's every mesh was set in one
+## step (2026-12-04 new chronicle: life.pin 2.76 s in one frame, with the restaging's frames counted into it).
+func _near_paced(root: Node3D, life: Node3D) -> void:
+	for n in life.get_children():
+		await _pace("near")
+		if _gone(root, life):
+			return
+		if is_instance_valid(n):
+			_near_one(n)
+
+
+## _near_only for one of a Life's children: it (when drawn itself) and everything under it.
+static func _near_one(n: Node) -> void:
+	if n is GeometryInstance3D:
+		_near_only_one(n as GeometryInstance3D)
+	_near_only(n)
 
 
 ## What a town is busy with, as its people would say it: "Raising settlers for
@@ -1320,7 +1352,7 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	if _gone(root, life):
 		return
 	if all.has("forge"):
-		_forge(root, life, center, all["forge"], tick, n.call("smiths"), rng)
+		await _forge(root, life, center, all["forge"], tick, n.call("smiths"), rng)
 	await _pace("works")
 	if _gone(root, life):
 		return
@@ -1498,6 +1530,9 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	var posts: Array = [sp.get("smith", anvil + _front(b) * 0.08), bellows]
 	var floor_half := float(Data.num("towns", "forge.floor_half", 0.09))
 	for i in mini(smiths, posts.size()):
+		await _pace("works")  # a body per look at the pot
+		if _gone(root, life):
+			return
 		var at: Vector3 = posts[i]
 		Ground.open_floor(root, _rect(at, Vector2(floor_half, floor_half) * 2.0, 0.0))
 		var s := _stand(root, life, center, posts[i], "townsfolk", "Hammer_Swing" if i == 0 else "Pushing", rng.randi(), Color.WHITE, 0.12, "smith" if i == 0 else "")
