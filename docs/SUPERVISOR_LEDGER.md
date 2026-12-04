@@ -21,6 +21,7 @@ Where things stand, so any agent can take over. Newest first, short. The full hi
   dead build-on-miss paths (each now only reports), the bake's lives slices that sit 180 s at start (restarted, they
   pass), the 110 s until the opening view is steady (not this work: the realm's streaming).
 
+## Earlier (2026-11-17): the game has its purpose
 - **The game, decided (Mac 2026-11-17, GAME_DESIGN.md "The game"):** win all seven great houses (total domination),
   by war (beat a house; a minor house of the King's choosing wards its land, and a bad pick costs him) or by
   alliance (fight its wars, be generous; generosity can read as weakness). A new King starts with no friends and
