@@ -409,10 +409,15 @@ func _restate(root: Node3D, life: Node3D, c: Dictionary, sig: String) -> void:
 ## back instead of casting it again (Kingsmere 2.6 s frames: life.work_site, life.works, town_scenes.cast, every
 ## launch). The live Life is never taken apart: a copy is (people_store.gd save takes its tick and thought off the
 ## live one), packed here and written on a worker (Kept.keep).
+## Each kept_key is tried once a run (_kept_tried): a Life that can't be kept (people_store.gd names why) was copied
+## whole again at every restaging, ~2 ms of the main thread each time in Kingsmere's profile (2026-12-03, Mac: "nothing
+## heavy on the main thread"), and a key already on disk is known without asking the disk again.
+static var _kept_tried := {}
 func _keep_own(root: Node3D, life: Node3D) -> void:
 	var key := String(life.get_meta("kept_key", ""))
-	if key == "":
+	if key == "" or _kept_tried.has(key):
 		return
+	_kept_tried[key] = true
 	var path := PeopleStore.path_of(key)
 	if FileAccess.file_exists(path):
 		return
@@ -1532,23 +1537,9 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	# Sparks off the anvil's face as the hammer strikes: a burst each stroke (works.Tick restarts it), never a
 	# steady stream. Drawn at their real size in the quad itself: the GPU copy (Particles.to_gpu) loses a CPU
 	# effect's scale, so 0.25-wide additive quads stacked into a white ball at the smith's feet (batch 7).
+	# Made straight on the GPU (2026-12-03: it was a CPU effect, converted).
 	var k: Dictionary = Data.value("works", "forge.sparks", {})
-	var p := CPUParticles3D.new()
-	p.amount = maxi(1, int(float(k.get("amount", 14)) * (float(k.get("war", 2.0)) if tick.hot else 1.0)))
-	p.one_shot = true
-	p.explosiveness = 0.85
-	p.lifetime = float(k.get("life", 0.45))
-	p.direction = Vector3.UP
-	p.spread = 70
-	p.gravity = Vector3(0, -0.9, 0)
-	var speed: Array = k.get("speed", [0.25, 0.6])
-	p.initial_velocity_min = float(speed[0])
-	p.initial_velocity_max = float(speed[1])
 	var size: Array = k.get("size", [0.008, 0.016])
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.68, 0.28, float(k.get("bright", 0.8))))  # orange, never white: added, it blooms
-	grad.set_color(1, Color(0.9, 0.25, 0.05, 0.0))
-	p.color_ramp = grad
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE * (float(size[0]) + float(size[1])) * 0.5
 	var m := StandardMaterial3D.new()
@@ -1559,10 +1550,20 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	m.vertex_color_use_as_albedo = true
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	q.material = m
-	p.mesh = q
-	p.emitting = false
-	p.position = Vector3(anvil.x, _y(center, anvil) + float(k.get("height", 0.1)), anvil.z)
-	var gpu := Particles.to_gpu(p, 25.0)
+	var gpu := Particles.make(int(float(k.get("amount", 14)) * (float(k.get("war", 2.0)) if tick.hot else 1.0)), float(k.get("life", 0.45)), q, 25.0)
+	gpu.one_shot = true
+	gpu.explosiveness = 0.85
+	var pm := Particles.pm(gpu)
+	pm.direction = Vector3.UP
+	pm.spread = 70
+	pm.gravity = Vector3(0, -0.9, 0)
+	var speed: Array = k.get("speed", [0.25, 0.6])
+	pm.initial_velocity_min = float(speed[0])
+	pm.initial_velocity_max = float(speed[1])
+	pm.color_ramp = Particles.fade(Color(1.0, 0.68, 0.28, float(k.get("bright", 0.8))), Color(0.9, 0.25, 0.05, 0.0))  # orange, never white: added, it blooms
+	Particles.fit(gpu)
+	gpu.emitting = false
+	gpu.position = Vector3(anvil.x, _y(center, anvil) + float(k.get("height", 0.1)), anvil.z)
 	life.add_child(gpu)
 	tick.sparks = gpu
 
