@@ -57,7 +57,7 @@ func real_lots(root: Node3D, center: Vector3, square_r: float, size: int, kinds:
 	root.set_meta("crown_seat", crown_town)  # the crown's seat: its market is the realm's busiest (town_life, villagers; towns.json market.crown)
 	var placed := 0
 	# A seat's castle: stone walls, towers and gatehouse, on its own ground at
-	# the town's edge, gate turned toward the square, the house's banner above.
+	# the town's edge, gate turned toward the square.
 	var gap_ang := rng.randf() * TAU
 	# The castle across the square from its stalls (towns.json castle.gate_clear; round 3, 01-town: a clear cobbled
 	# way from the square to the gate, the stalls ringing the well, not pressed against the gate): its heading search
@@ -130,8 +130,7 @@ func real_lots(root: Node3D, center: Vector3, square_r: float, size: int, kinds:
 					tb.world("clear", [center + cp, f.length() * 0.5 + 0.8])
 					await tb._pace()
 					lots.append([cp, maxf(f.x, f.y) * 0.55])
-					# The castle's standard, to the castle's scale: over the keep, not taller than its towers.
-					tb.banners.stand(root, cp + Vector3(0, cy + 0.9 * scale, 0), tb._house_colour, tb._house, 0.6 * scale)
+					# Its standards stand on its keep's and towers' roofs (castle_life.gd stand_flags), not here.
 					tb.banners.map_seat(root, cp + Vector3(0, cy, 0), tb._house_colour, tb._house)  # the seat on the realm map
 					tb._door(root, cp, f, "great_hall", "great hall")
 					root.set_meta("castle_frame", [cp, castle.rotation.y, f, cy])  # the bailey's dressing reads it (dressing.gd bailey)
