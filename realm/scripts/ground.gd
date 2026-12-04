@@ -104,6 +104,7 @@ static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's 
 ## baking, written by keep_outlines(), read back in one read when the realm loads (terrain set): a piece that matches
 ## is laid from it, never read off itself, towns, their lives and places alike.
 static var _outl := {}
+static var missed := {}  # why a piece's outlines were worked out at load, not read from the bake: reason -> [count, a few keys] (load_builds_probe, nav_pack_probe)
 static var _built := 0  # pieces whose outlines were worked out since the realm loaded (outlines_built): 0 on a baked load
 static var _towns_frame := -1  # the frame the realm's towns were last read (Ground.towns)
 static var _claims := {}  # id -> [kind, outline (world XZ), its bounds (Rect2), body, shapes]
@@ -1044,11 +1045,18 @@ static func _snap_piece(rec: Dictionary, root: Node3D, n: Node, what: String, de
 	var key := _piece_key(rec, root, n, what, deep)
 	var local := root.global_transform.affine_inverse() * (n as Node3D).global_transform if n is Node3D else Transform3D.IDENTITY
 	var baked: Array = _outl.get(key, [])
-	if not baked.is_empty() and (baked[0] as Transform3D).is_equal_approx(local) and int(baked[1]) == n.get_child_count():
+	if not baked.is_empty() and (baked[0] as Transform3D).is_equal_approx(local) and (not deep or int(baked[1]) == n.get_child_count()):  # a shallow read is of the piece alone, whatever is set under it since
 		item["kept"] = baked[2]  # as the bake read it: nothing worked out
 		return item
 	if Kept.baking:
 		item["bake"] = [key, local, n.get_child_count()]
+	else:
+		var why := "no key" if baked.is_empty() else ("moved" if not (baked[0] as Transform3D).is_equal_approx(local) else "children %d -> %d" % [int(baked[1]), n.get_child_count()])
+		var m: Array = missed.get(why, [0, []])
+		m[0] = int(m[0]) + 1
+		if (m[1] as Array).size() < 6:
+			(m[1] as Array).append(key)
+		missed[why] = m
 	_built += 1
 	if count:
 		_reads += 1
@@ -1601,8 +1609,13 @@ static func keep_parts() -> int:
 static func _piece_key(rec: Dictionary, root: Node3D, n: Node, what: String, deep: bool) -> String:
 	var at := String(root.get_path_to(n))
 	if "@" in at:
+		# A name Godot made up (@Node3D@81, by a counter of its own) differs from the bake's run to play's: the piece is
+		# named by its nearest ancestor with a name of its own, its class and where it stands in its root.
+		var anc := n.get_parent()
+		while anc and anc != root and "@" in String(anc.name):
+			anc = anc.get_parent()
 		var o: Vector3 = (n as Node3D).global_position - root.global_position if n is Node3D else Vector3.ZERO
-		at = "%s|%s@%s" % [String(n.get_parent().name) if n.get_parent() else "", n.get_class(), o.snapped(Vector3.ONE * 0.001)]
+		at = "%s|%s@%s" % [String(root.get_path_to(anc)) if anc else "", n.get_class(), o.snapped(Vector3.ONE * 0.001)]
 	return "%s|%s|%s|%s" % [rec.get("name", ""), what, "d" if deep else "s", at]
 
 

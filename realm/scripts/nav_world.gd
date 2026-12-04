@@ -87,6 +87,7 @@ static var _gen := 0  # a start's number: a bake still out from an earlier one i
 static var baked := 0  # chunk layers Recast baked since start (a restart with everything kept bakes none)
 static var judged := 0  # chunks the watch judged since start (tools/nav_quiet_probe.gd: none in a quiet frame)
 static var gathered := 0  # chunks whose standing shapes were gathered on the main thread since start
+static var why_packed := {}  # which inputs moved on a chunk laid from the pack and baked again: "shapes,land" -> [count, a few chunks] (load_builds_probe)
 static var read_back := 0  # chunk layers read back from their kept files
 
 
@@ -123,6 +124,7 @@ static func stop() -> void:
 	_read_back.clear()
 	_lock.unlock()
 	_land_sigs.clear()
+	why_packed.clear()
 	_still.clear()
 	_carved.clear()
 	_faces_kept.clear()
@@ -893,7 +895,7 @@ static func _dispatch() -> void:
 		var faces := _faces(c)
 		PerfTools.add("nav_world.faces", Time.get_ticks_usec() - f1)  # the land's heights copied (LandFaces): its triangles are made on the worker
 		if kind == &"walk":
-			_why(ch, inputs)
+			_why(ch, inputs, c)
 		ch["out"] = true
 		ch["want"] = inputs["sig"]
 		_out += 1
@@ -954,18 +956,25 @@ static func _in_turn() -> Array:
 ## What changed in chunk `ch` since its last bake, counted by cause (GOC_PERF_PROBE, nav_world.why.<cause>: shapes what
 ## stands, towns a town's ways, roads the roads laid, land the land itself, claims held ground carved or let go; start
 ## its first bake or read back): which trigger drives the bakes. Once per chunk (its walk map's bake; the others follow).
-static func _why(ch: Dictionary, inputs: Dictionary) -> void:
+static func _why(ch: Dictionary, inputs: Dictionary, c: Vector2i) -> void:
 	var from: Dictionary = ch.get("from", {})
 	var parts: Dictionary = inputs["parts"]
 	ch["from"] = parts
-	if not PerfTools.probing:
-		return
 	if from.is_empty():
 		PerfTools.add("nav_world.why.start", 0)
 		return
+	var moved: Array = []
 	for k in parts:
 		if parts[k] != from.get(k):
 			PerfTools.add("nav_world.why." + String(k), 0)
+			moved.append(String(k))
+	if bool(ch.get("packed", false)) and not moved.is_empty():
+		var key := ",".join(moved)
+		var w: Array = why_packed.get(key, [0, []])
+		w[0] = int(w[0]) + 1
+		if (w[1] as Array).size() < 8:
+			(w[1] as Array).append(c)
+		why_packed[key] = w
 
 
 ## The land under chunk `c` and a little round it, for its bakes on every map: its heights copied here (LandFaces.copy:
