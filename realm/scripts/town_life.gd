@@ -163,6 +163,7 @@ func _pace(step: String) -> void:
 
 var _step_at := 0
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 
 
 ## Whether a staging paused over frames should stop: its town gone or dressed anew meanwhile. Untyped: after an await
@@ -247,15 +248,12 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	# instead of cast anew. The bake itself always stages (and keeps what it staged under this key).
 	var reg: Dictionary = towns_node.get("towns") if towns_node else {}
 	var town_file := TownStore.kept_name(root, String((reg.get(_town_id, {}) as Dictionary).get("path", "")))
-	var kept_key := PeopleStore.key(TownStore.at_of(c), _cast_facts(root, c, kind, building) + [int(c.get("size", 1)), String(house.get("color", "")), String(root.get_meta("rank", "town")), town_file, _town_on])
 	var world_key := _world_key(c, town_file)
-	life.set_meta("kept_key", world_key if Kept.baking else kept_key)  # the bake keeps by world facts; play its own by these
-	# The player's own Life for these very facts first (_keep_own), else, on the town's first staging, the bake's for its
-	# world facts, its passing states put right (_restate): a new reign's story facts (a levy, its favour, what it builds)
-	# are never the bake's, so keyed by them two towns of every new chronicle were cast live (2026-12-04 load-builds gate).
-	var kept := "" if Kept.baking or town_file == "" else PeopleStore.source(kept_key)
-	if kept == "" and opening and not Kept.baking and town_file != "":
-		kept = PeopleStore.source(world_key)
+	life.set_meta("kept_key", world_key)  # one key (world_store.gd): the world's facts, the bake's and play's alike
+	# A town's first staging restores the bake's Life for its world facts, its passing states put right (_restate: a
+	# new reign's story facts, a levy, its favour, what it builds, are never the bake's). Staged again later (the town
+	# changed) it is an edit: cast (world_store.gd).
+	var kept := PeopleStore.source(world_key) if opening and not Kept.baking and town_file != "" else ""
 	if kept != "":
 		var read: Node3D = await PeopleStore.read(kept)
 		_step_at = Time.get_ticks_usec()  # the read's frames were the loader's, not a step of ours
@@ -298,9 +296,10 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if _gone(root, life):
 			return
 
-	PerfTools.built("life")  # built at load, not read from the bake (tools/load_builds_probe.gd)
-	if opening and not Kept.baking:
-		print("LIFE staged live %s: town file '%s', world key %s" % [String(root.get_meta("title", root.name)), town_file, world_key])
+	if opening:  # the town's first staging: its Life should have been restored from the bake
+		WorldStore.built("life", "%s: town file '%s', world key %s" % [String(root.get_meta("title", root.name)), town_file, world_key])
+	else:
+		WorldStore.edited("life")  # staged again because the town changed
 	_fields(root, hungry)
 	await _pace("fields")
 	if _gone(root, life):
@@ -349,8 +348,6 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	await _pace("pin")
 	if Kept.baking and keep_lives and not _gone(root, life):
 		_keep_life(root, life)
-	elif not Kept.baking and town_file != "" and not _gone(root, life):
-		_keep_own(root, life)
 
 
 ## What fixes who a town's Life casts and dresses (its kept key, with size, holder, rank, town file and minds): its
@@ -417,20 +414,13 @@ func _restate(root: Node3D, life: Node3D, c: Dictionary, sig: String) -> void:
 		_step_at = Time.get_ticks_usec()  # the casting's frames were the director's (town_scenes.*), not the next step's
 
 
-## A Life staged in play because none was kept for its facts (a town grown or changed since the bake, in this reign):
-## kept in the player's folder under the same kept_key (people_store.gd source reads it), so the next launch reads it
-## back instead of casting it again (Kingsmere 2.6 s frames: life.work_site, life.works, town_scenes.cast, every
-## launch). The live Life is never taken apart: a copy is (people_store.gd save takes its tick and thought off the
-## live one), packed here and written on a worker (Kept.keep).
-## Each kept_key is tried once a run (_kept_tried): a Life that can't be kept (people_store.gd names why) was copied
-## whole again at every restaging, ~2 ms of the main thread each time in Kingsmere's profile (2026-12-03, Mac: "nothing
-## heavy on the main thread"), and a key already on disk is known without asking the disk again.
-static var _kept_tried := {}
-func _keep_own(root: Node3D, life: Node3D) -> void:
+## A copy of a cast Life kept under its key in user://kept/lives, a child at a time on the frame's pot, the Life left
+## standing: what the bake's _keep_life does without taking it apart. Play never calls it (one key, world_store.gd:
+## play restores the bake's Lives and casts an edit); tools/life_frame_probe.gd keeps its cast town with it.
+func keep_copy(root: Node3D, life: Node3D) -> void:
 	var key := String(life.get_meta("kept_key", ""))
-	if key == "" or _kept_tried.has(key):
+	if key == "":
 		return
-	_kept_tried[key] = true
 	var path := PeopleStore.path_of(key)
 	if FileAccess.file_exists(path):
 		return
@@ -444,10 +434,9 @@ func _keep_own(root: Node3D, life: Node3D) -> void:
 		copy.set_meta(m, life.get_meta(m))
 	for n in life.get_children():
 		if not ViewTier.spend_ok(&"town_life"):
-			await PerfTools.next_frame(&"town_life.keep_own")
+			await PerfTools.next_frame(&"town_life.keep_copy")
 		if _gone(root, life) or not is_instance_valid(n) or n.get_parent() != life:
 			copy.free()
-			_kept_tried.erase(key)  # tried again at its next staging
 			return
 		var c0 := Time.get_ticks_usec()
 		var dup := n.duplicate(flags)
@@ -455,15 +444,14 @@ func _keep_own(root: Node3D, life: Node3D) -> void:
 			copy.add_child(dup)
 		PerfTools.add("life.keep_copy", Time.get_ticks_usec() - c0)
 	if not ViewTier.spend_ok(&"town_life"):
-		await PerfTools.next_frame(&"town_life.keep_own")
+		await PerfTools.next_frame(&"town_life.keep_copy")
 	if _gone(root, life):
 		copy.free()
-		_kept_tried.erase(key)
 		return
 	var t0 := Time.get_ticks_usec()
 	var why := PeopleStore.save(root, copy, path, self, life)
 	copy.free()
-	PerfTools.add("life.keep_own", Time.get_ticks_usec() - t0)
+	PerfTools.add("life.keep_copy", Time.get_ticks_usec() - t0)
 	print_verbose("LIFE kept %s %s in %d ms" % [String(root.get_meta("title", root.name)), "whole" if why == "" else "not: " + why, (Time.get_ticks_usec() - t0) / 1000])
 
 
@@ -476,6 +464,7 @@ static var lives_not := 0
 
 
 func _keep_life(root: Node3D, life: Node3D) -> void:
+	Ground.read_now(root)  # its pieces' outlines, and its dressing's, read whole before the save takes it apart (tools/bake.gd _lives_of)
 	var why := PeopleStore.save(root, life, PeopleStore.path_of(String(life.get_meta("kept_key", ""))), self)
 	if why == "":
 		lives_kept += 1

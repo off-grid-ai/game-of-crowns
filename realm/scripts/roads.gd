@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 ## Draws the road network Freeciv's workers have actually built: every road tile
 ## (and every town) joins its road-bearing neighbours with a dirt track that
 ## follows the land. Rebuilt only when the network changes.
@@ -241,7 +242,7 @@ func _paint_next() -> void:
 	var route: PackedVector3Array = job[2]
 	var i: int = job[3]
 	if i < route.size() - 1:
-		PerfTools.built("roads")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		WorldStore.made("roads", not _stood_once, key)  # before the roads stood: the bake's painting is missing; after: a road the reign laid
 		painted_live += 1
 		_segment(route[i], route[i + 1], own, float(job[4]), String(job[5]), key)
 		job[3] = i + 1
@@ -499,6 +500,10 @@ func _ask(from: Vector3, to: Vector3, then: Callable, kept: String) -> void:
 				_routed.append([then, way, 0, kept])
 				_lock.unlock()
 			return
+	if not fresh and _stood_once:
+		preload("res://scripts/world_store.gd").edited("roads.routes")  # a road the reign laid (world_store.gd)
+	elif not fresh:
+		preload("res://scripts/world_store.gd").built("roads.routes", kept.get_file())  # routed in play: the bake's route is missing (world_store.gd)
 	_asks.append([from, to, then, kept])
 
 
@@ -989,6 +994,7 @@ func _cut_lanes() -> void:
 					boxed = true
 				continue
 		fresh[c] = [path, {}]
+		preload("res://scripts/world_store.gd").built("roads.lanes", key)  # worked out in play: the bake's lane is missing (world_store.gd)
 		var r := Rect2(Vector2(c) * WAYS_CELL, Vector2.ONE * WAYS_CELL)
 		box = box.merge(r) if boxed else r
 		boxed = true
@@ -1017,7 +1023,12 @@ func _cut_lanes() -> void:
 ## Whether the realm's roads stand whole: the great roads asked (kings_road) and every road laid (roadside.gd lays out
 ## only then, so its sites never depend on how far the painting had got).
 func settled() -> bool:
-	return _kings_sig != "" and laid()
+	var now := _kings_sig != "" and laid()
+	_stood_once = _stood_once or now  # what was read back stands: a route asked from now is the reign's (world_store.gd)
+	return now
+
+
+var _stood_once := false  # the roads stood once (settled): later routes are edits
 
 
 func laid() -> bool:

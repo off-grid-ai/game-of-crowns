@@ -8,6 +8,7 @@ extends Node3D
 const TeamColour := preload("res://scripts/team_colour.gd")  # a town in its holder's colours, handed over as it stands
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the slow-frame log (GOC_PERF_PROBE)
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 const Awareness := preload("res://scripts/awareness.gd")  # the view's one store: the realm's records (rec)
 const Kept := preload("res://scripts/kept.gd")  # baking: a town the bake kept is the baseline, never edited over
 const S := Units.M  # world units per metre: a 6 m house is 0.72 units, a tile is 4
@@ -37,6 +38,7 @@ func _ready() -> void:
 ## (awareness.gd record_changed), never every town every report. New or grown ones are queued and raised over frames
 ## (ViewTier.spend_ok), nearest the camera first.
 var _walked := false  # every town has been walked on this land; since then only changed towns are touched
+var _opening_ids := {}  # city id -> true: the towns of the first walk (a restore); a town built later is an edit
 func sync(_houses_by_owner: Dictionary) -> void:
 	var st: Node = Awareness.store()
 	banners.raise()
@@ -51,6 +53,9 @@ func sync(_houses_by_owner: Dictionary) -> void:
 	if _walked:
 		return
 	_walked = true
+	_opening_ids.clear()
+	for c in _cities:
+		_opening_ids[int(c["id"])] = true  # the towns the realm opened with: restored; any other raised later is the reign's
 	var seen := {}
 	var realm_roads = get_parent().get("roads") if get_parent() else null
 	for c in _cities:
@@ -439,13 +444,15 @@ func _raise(best: int, job: Dictionary) -> void:
 			if _behind(node, job["c"]):
 				_queue[best] = {"c": job["c"], "house": job["house"], "sig": job["sig"]}  # caught up at once: no 'was', so what it adds stands
 	if node == null:
-		PerfTools.built("town")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		var restoring := _opening_ids.has(int(job["c"].get("id", -1))) and not job.has("was")  # a town of the opening with no file: the bake missed it
+		var why := "town %s" % job["c"].get("name", job["c"].get("id", ""))
+		WorldStore.made("town", restoring, why)
 		node = await _build_town(job["c"], job["house"])
-		PerfTools.built("towns", node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live
-		PerfTools.built("town_layout", node)
+		WorldStore.made("towns", restoring, why, node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live
+		WorldStore.made("town_layout", restoring, why, node)
 		await _occlude(node)
 		if node.get_node_or_null("Occluders"):
-			PerfTools.built("occluders.town", node.get_node("Occluders"))
+			WorldStore.made("occluders.town", restoring, why, node.get_node("Occluders"))
 		await _pace()  # the town packed for its file its own step (build@last: what is left after this pace)
 		if TownStore.keeps(_reign()):
 			await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)
@@ -1228,7 +1235,7 @@ func imprint(root: Node3D, at := Vector2i(-1, -1)) -> void:
 		TownGround.writer = Vector2i(floori(root.position.x / terrain.TILE), floori(root.position.z / terrain.TILE))  # whose mark (town_ground.gd note)
 		_mark(String(e[0]), e[1])
 		TownGround.writer = Vector2i(-1, -1)
-		PerfTools.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+		WorldStore.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		await _pace()
 
 

@@ -310,6 +310,12 @@ func _lives_of(world: Dictionary, map: Dictionary) -> int:
 	var towns: Node3D = load("res://scripts/towns.gd").new()
 	towns.terrain = terrain
 	root.add_child(towns)
+	# The ground reads each Life and its town's dressing as play will see them (town_life.gd _keep_life reads its town
+	# just before the save takes the Life apart), and this slice keeps those outlines in a file of its own: a new
+	# chronicle restores them with the Lives instead of working them out (2026-12-04 load probe: 407 outlines built,
+	# every one a Life's or a dressing's, because this slice never handed its towns to the ground).
+	Ground.towns = towns
+	Ground.terrain = terrain
 	towns.sync(store.houses_by_id())
 	var want := (world["cities"] as Array).size()
 	var t0 := Time.get_ticks_msec()
@@ -317,6 +323,9 @@ func _lives_of(world: Dictionary, map: Dictionary) -> int:
 		await process_frame
 	if TownLife.lives_kept + TownLife.lives_not < want:
 		print("BAKE lives: %d of %d towns staged in %.0f s" % [TownLife.lives_kept + TownLife.lives_not, want, LIVES_WAIT_S])
+	print("BAKE lives: %d pieces' outlines kept" % Ground.keep_outlines("lives_%s_%d" % [_base, _lives[0]], false))
+	Ground.towns = null
+	Ground.terrain = null
 	return TownLife.lives_kept
 
 

@@ -3,7 +3,8 @@ extends "res://tools/director_probe.gd"
 ## applies finished results"; 18:16 new chronicle: life.pin 2.76 s and life.kept 1.03 s in one frame, town_scenes.body
 ## 0.58 s). The director probe's made-up crown town on flat ground (no GPU), its Life staged twice through the real
 ## town_life.gd update():
-##   cast: staged live (town_scenes.gd body by body), then kept in user://kept/lives (_keep_own);
+##   cast: staged live (town_scenes.gd body by body), then kept in user://kept/lives (town_life.gd keep_copy, as the
+##     bake keeps a Life);
 ##   kept: a second town with the same facts reads that Life back (people_store.gd remake / live), as a new chronicle
 ##     reads the bake's.
 ##     It is the town's market day (a passing state), so its scenes are put right (_restate), as every new
@@ -45,7 +46,7 @@ var _life_worst := 0.0  # the most ms town_life's own steps (life.*) spent in on
 var _life_names := {}  # what that frame spent it on
 ## Pieces gated on their own over the whole run (in any frame, staging or after): keeping a Life (its copy a child at a
 ## time, its save) and the cart's bodies (before: the whole Life copied 66 ms in one frame, one rig a step).
-const PIECES := ["life.keep_copy", "life.keep_own", "town_scenes.walker_cart"]
+const PIECES := ["life.keep_copy", "town_scenes.walker_cart"]
 var _piece_worst := {}
 var _worst_names := {}  # with GOC_PERF_PROBE=1: what the longest frame spent its time on (perf_tools.gd _frame_cost)
 const PerfTools := preload("res://scripts/perf_tools.gd")
@@ -175,6 +176,8 @@ func _run() -> void:
 			fails.append("kept: a frame held %.0f ms (most %.0f)" % [got[0], MOST_MS])
 		if pass_name == "cast":
 			var key := String(l.get_meta("kept_key", "")) if l else ""
+			if l:
+				life.keep_copy(town, l)  # the bake's role: the cast Life kept under its one key
 			var t_keep := Time.get_ticks_msec()
 			while key != "" and PeopleStore.source(key) == "" and Time.get_ticks_msec() - t_keep < 30000:
 				await process_frame

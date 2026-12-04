@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 ## Builds the 3D land from Freeciv's tile map: a smooth heightfield coloured by
 ## terrain, a sea plane, the wild plants and woods (vegetation.gd, forest.gd), the realm map
 ## (political_overlay.gd) and the overland paths (land_paths.gd).
@@ -452,7 +453,7 @@ func _load_land(info) -> void:
 	# small file instead of the texture and its conversion. Made and kept here when not baked.
 	var kept := _rivers_path(info)
 	if not (Kept.has(kept) and _read_rivers(kept)) and ResourceLoader.exists(RIVER_MASK):
-		PerfTools.built("rivers.mask")  # the load inventory (perf_tools.gd)
+		WorldStore.built("rivers.mask")  # the load inventory (perf_tools.gd)
 		river_mask = (load(RIVER_MASK) as Texture2D).get_image()
 		_pack_rivers()
 		river_mask = Image.create_from_data(_rw, _rh, false, Image.FORMAT_R8, _river)  # as a read-back gives it
@@ -530,8 +531,7 @@ func _pack_rivers() -> void:
 ## date in the player's copy's name, as terrain.tiled does: a repainted mask is read again, never served stale; the
 ## baked copy is made from the mask it ships with (a repainted mask in an export needs a kept.json bump).
 func _rivers_path(info: Dictionary) -> String:
-	var dated := "" if Kept.baking or OS.has_feature("template") or not FileAccess.file_exists(RIVER_MASK) else str(FileAccess.get_modified_time(RIVER_MASK))
-	return Kept.path("land", "rivers_" + str([String(info.get("file", "")).get_file(), int(info["w"]), int(info["h"]), dated]).md5_text().substr(0, 16), "bin")
+	return Kept.path("land", "rivers_" + str([String(info.get("file", "")).get_file(), int(info["w"]), int(info["h"]), ""]).md5_text().substr(0, 16), "bin")  # one key, the bake's (a source's date made a dev run miss it)
 
 
 ## The kept river bytes read back into _river and river_mask (one byte a pixel, R8). False when the file is not whole.
@@ -1082,11 +1082,11 @@ func _plant() -> void:
 	var key := land_key()
 	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))):
 		var t0 := Time.get_ticks_msec()
-		PerfTools.built("vegetation")  # laid out live, not read from the bake (the load inventory, perf_tools.gd)
+		WorldStore.built("vegetation")  # laid out live, not read from the bake (the load inventory, perf_tools.gd)
 		var made: Dictionary = vegetation.make()
 		Chunks.keep("wild", key, made["cells"])
 		if forest:
-			PerfTools.built("forest")
+			WorldStore.built("forest")
 			var woods: Dictionary = forest.make(made["pines"])
 			Chunks.keep("woods", key, woods["near"])
 			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)
@@ -1255,13 +1255,15 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# first appearance, and a kept town points at the file rather than carrying the pixels (22 MB a town).
 	# The source's own date in the player's copy's name: a repainted texture is made again, never served stale. The
 	# game's baked copy is made from the art it ships with, which an export can't date (its source isn't in it).
-	var dated := "" if Kept.baking or OS.has_feature("template") else str(FileAccess.get_modified_time(path))
-	var cached := Kept.path("tiled", (key + dated).md5_text())
+	# One key, the bake's and play's alike (world_store.gd): a repainted source is a rebake, never a second copy made in
+	# play (a dev run's key carried the source's date and never found the bake's: 4 tiled textures built per load).
+	var cached := Kept.path("tiled", key.md5_text())
 	if Kept.has(cached):
 		var kept := load(cached) as Texture2D  # kept_texture.gd: drawn from the pixels the file holds
 		if kept:
 			_tiled[key] = kept
 			return kept
+	preload("res://scripts/world_store.gd").built("tiled", key)  # tiled in play: the bake's copy is missing (world_store.gd)
 	var N := clampi(TILED_MOST / maxi(nx, ny), 32, 256)
 	var fscale := 256.0 / N  # the edges' noise is sized for 256 pixels a copy: the same on the ground at any N
 	var src := _source_image(path)

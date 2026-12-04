@@ -62,6 +62,7 @@ const AROUND: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(0.70710678
 const LandBake := preload("res://scripts/land_bake.gd")
 const TownStore := preload("res://scripts/town_store.gd")  # a kept town's file: its outlines are kept by it
 const Kept := preload("res://scripts/kept.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # a piece's outlines worked out instead of restored is named there
 
 static var TALL: float = Data.num("ground", "physics.tall", 100.0)  # half the height of every obstacle's prism
 static var CHUNK: float = Data.num("ground", "physics.chunk", 16.0)  # world units of a source's (the woods') body
@@ -104,7 +105,6 @@ static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's 
 ## baking, written by keep_outlines(), read back in one read when the realm loads (terrain set): a piece that matches
 ## is laid from it, never read off itself, towns, their lives and places alike.
 static var _outl := {}
-static var missed := {}  # why a piece's outlines were worked out at load, not read from the bake: reason -> [count, a few keys] (load_builds_probe, nav_pack_probe)
 static var _built := 0  # pieces whose outlines were worked out since the realm loaded (outlines_built): 0 on a baked load
 static var _towns_frame := -1  # the frame the realm's towns were last read (Ground.towns)
 static var _claims := {}  # id -> [kind, outline (world XZ), its bounds (Rect2), body, shapes]
@@ -903,6 +903,7 @@ static func _reading(rec: Dictionary, root: Node3D, budgeted: bool, near: Rect2 
 				continue
 			if miss:
 				_built += 1
+				WorldStore.built("outlines", "not in its town file: %s" % key)
 				got[key] = NavGround.piece(c, root, terrain, c != root)
 				r["missed"] = bool(r["missed"]) or not (got[key] as Array).is_empty()  # a piece with nothing in the way (a fire's sparks) never has it kept again
 			# what the root itself carries (a place's bulk-drawn dressing), then each piece under it
@@ -1053,18 +1054,20 @@ static func _snap_piece(rec: Dictionary, root: Node3D, n: Node, what: String, de
 	var key := _piece_key(rec, root, n, what, deep)
 	var local := root.global_transform.affine_inverse() * (n as Node3D).global_transform if n is Node3D else Transform3D.IDENTITY
 	var baked: Array = _outl.get(key, [])
-	if not baked.is_empty() and (baked[0] as Transform3D).is_equal_approx(local) and (not deep or int(baked[1]) == n.get_child_count()):  # a shallow read is of the piece alone, whatever is set under it since
+	# A Life piece is matched by what came back from its baked file: the nodes Godot instanced from it are owned by the
+	# Life; what the reign set under it since (a tool taken up, a scene put right: town_life.gd _restate) is not, and is
+	# the reign's own. Town pieces count every child (a kept town's pieces come back whole).
+	var children := n.get_child_count() if what != "life" or Kept.baking else n.get_children().filter(func(c: Node) -> bool: return c.owner != null).size()
+	if not baked.is_empty() and (baked[0] as Transform3D).is_equal_approx(local) and (not deep or int(baked[1]) == children):  # a shallow read is of the piece alone, whatever is set under it since
 		item["kept"] = baked[2]  # as the bake read it: nothing worked out
 		return item
 	if Kept.baking:
 		item["bake"] = [key, local, n.get_child_count()]
+	elif what == "life" and n.owner == null:
+		WorldStore.edited("outlines")  # set down in the Life by the reign after it was restored (_restate): an edit
 	else:
 		var why := "no key" if baked.is_empty() else ("moved" if not (baked[0] as Transform3D).is_equal_approx(local) else "children %d -> %d" % [int(baked[1]), n.get_child_count()])
-		var m: Array = missed.get(why, [0, []])
-		m[0] = int(m[0]) + 1
-		if (m[1] as Array).size() < 6:
-			(m[1] as Array).append(key)
-		missed[why] = m
+		WorldStore.built("outlines", "%s: %s" % [why, key])
 	_built += 1
 	if count:
 		_reads += 1
@@ -1616,7 +1619,11 @@ static func keep_parts() -> int:
 ## class and place instead, which the bake and a load lay alike.
 static func _piece_key(rec: Dictionary, root: Node3D, n: Node, what: String, deep: bool) -> String:
 	var at := String(root.get_path_to(n))
-	if "@" in at:
+	if what == "life":
+		# A Life comes back from its baked file with the bake's own names, Godot's made-up ones saved as "_Node3D_75" for
+		# "@Node3D@75" (2026-12-04 load probe: 1,544 life pieces missed on that alone): keyed by the name as saved.
+		at = at.replace("@", "_")
+	elif "@" in at:
 		# A name Godot made up (@Node3D@81, by a counter of its own) differs from the bake's run to play's: the piece is
 		# named by its nearest ancestor with a name of its own, its class and where it stands in its root.
 		var anc := n.get_parent()
@@ -1627,30 +1634,45 @@ static func _piece_key(rec: Dictionary, root: Node3D, n: Node, what: String, dee
 	return "%s|%s|%s|%s" % [rec.get("name", ""), what, "d" if deep else "s", at]
 
 
-## Where the bake keeps every piece's outlines (kept.gd: versioned by realm/data/kept.json).
-static func outlines_path() -> String:
-	return Kept.path("ground", "outlines", "bin")
+## Where the bake keeps every piece's outlines (kept.gd: versioned by realm/data/kept.json): the realm's own (`part`
+## ""), and each lives slice's (its Lives' and their dressing's: "lives_<start>_<from>").
+static func outlines_path(part := "") -> String:
+	return Kept.path("ground", "outlines" + ("_" + part if part != "" else ""), "bin")
+
+
+## A root read whole now, every piece of it and of its Life, unbudgeted (the bake, before a Life is saved).
+static func read_now(root: Node3D) -> void:
+	var iid := root.get_instance_id()
+	var f := Engine.get_process_frames()
+	if f != _towns_frame:
+		_sync_towns(f)
+	var rec: Dictionary = _roots.get(iid, {})
+	if rec.is_empty():
+		return
+	_dirty[iid] = true
+	_fresh(rec["clip"])
 
 
 ## The bake's outlines read back once (no-op while baking: the bake fills them, keep_outlines).
 static func _load_outlines() -> void:
 	if Kept.baking or not _outl.is_empty():
 		return
-	var path := outlines_path()
-	if not Kept.has(path):
-		return
-	var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
-	if got is Dictionary:
-		_outl = got
+	# The realm's and every lives slice's, merged (outlines_path): one read each.
+	var dir := outlines_path().get_base_dir()
+	for f in DirAccess.get_files_at(dir):
+		if f.begins_with("outlines") and f.ends_with("_%s.bin" % Kept.code()):
+			var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(dir.path_join(f)))
+			if got is Dictionary:
+				_outl.merge(got)
 
 
 ## tools/bake.gd, after the starting realm is laid (beside keep_parts): every root still to be read read now (its pieces
 ## and its life's, at once), then every piece's outlines kept for the next load (_load_outlines). How many pieces.
-static func keep_outlines() -> int:
+static func keep_outlines(part := "", read_rest := true) -> int:
 	var r := _realm_rect()
-	if r.has_area():
+	if read_rest and r.has_area():  # a lives slice reads each town before its Life is saved, never after (read_now)
 		_fresh(r.grow(64.0))
-	Kept.keep_bytes(outlines_path(), var_to_bytes(_outl))
+	Kept.keep_bytes(outlines_path(part), var_to_bytes(_outl))
 	return _outl.size()
 
 

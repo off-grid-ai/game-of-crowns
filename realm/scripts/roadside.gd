@@ -29,6 +29,7 @@ const Loader := preload("res://scripts/jobs.gd")  # kept files read on Jobs' loa
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget every staged loop draws on
 const CameraRig := preload("res://scripts/camera_rig.gd")
 const SITE_V := "site-1"  # how a kept site is made: bumped when _raise or what it notes (_did) changes
+const WorldStore := preload("res://scripts/world_store.gd")  # the opening restores the bake's plan; a later lay is an edit
 
 var main: Node
 var _d: Dictionary
@@ -48,6 +49,9 @@ var _life_gen := -1
 var life_looks := 0  # looks the life made (the probe counts them)
 var sites_seen := 0  # sites those looks asked about
 var _rng := RandomNumberGenerator.new()
+var _planned: Array = []  # the last lay's sites as planned, before any was raised: the bake keeps them (keep_sites)
+var _restoring := false  # this lay is the first, restoring the bake's sites (a site raised in it was never kept)
+var _laid_once := false  # the first lay restores the bake's plan; every later one is an edit (roads or towns changed)
 
 
 ## On with realm/data/roadside.json's `on`.
@@ -183,7 +187,24 @@ func _lay() -> void:
 		"tile": func(v: Vector2) -> String: return String(terrain.tile_at(int(v.x / terrain.TILE), int(v.y / terrain.TILE))),
 		"on_road": func(v: Vector2, m: float) -> bool: return roads.on_path(Vector3(v.x, 0, v.y), m),
 	}
-	var sites: Array = await Plan.plan(input, _d)
+	# The first lay restores the bake's own plan (world_store.gd: restore, never plan again): the same sites the bake
+	# raised and kept, so each reads back by its record. Planned here only in the bake, or as an edit (a road laid or a
+	# town gone in the reign).
+	var sites: Array = []
+	var plan_path := _plan_path()
+	var restoring := not Kept.baking and not fresh and not _laid_once
+	_restoring = restoring
+	_laid_once = true
+	if restoring and Kept.has(plan_path):
+		var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(plan_path))
+		sites = got if got is Array else []
+	if sites.is_empty():
+		if restoring:
+			WorldStore.built("roadside.plan", "no plan kept for this land" if not Kept.has(plan_path) else "its plan would not read")
+		elif not Kept.baking and not fresh:
+			WorldStore.edited("roadside.plan")
+		sites = await Plan.plan(input, _d)
+	_planned = sites.duplicate(true)
 	print("ROADSIDE laid out: %d sites over %d stretches of road, %d towns" % [sites.size(), (input["segs"] as Array).size(), (input["towns"] as Array).size()])
 	if _root:
 		for n in _root.get_children():
@@ -284,7 +305,11 @@ func _raise(s: Dictionary) -> void:
 	var kept := _kept_site(s)
 	if not Kept.baking and not fresh and Kept.has(kept) and await _read_site(s, kept):
 		return
-	PerfTools.built("roadside")  # built at load, not read from the bake (tools/load_builds_probe.gd)
+	if not Kept.baking and not fresh:
+		if _restoring:
+			WorldStore.built("roadside", "%s at %s" % [s["kind"], s["at"]])  # the bake's record of it is missing
+		else:
+			WorldStore.edited("roadside")
 	sites_raised += 1
 	if not Kept.baking and not fresh:  # which one, so a gate's log names it
 		print("ROADSIDE raised live: %s at %s (%s)" % [s["kind"], s["at"], "its kept file would not read" if Kept.has(kept) else "never kept: %s" % kept.get_file()])
@@ -347,6 +372,11 @@ static var sites_raised := 0  # sites raised (built) here
 static var sites_read := 0  # sites read back whole
 
 
+## Where the bake keeps the plan its sites were raised from (one per land).
+func _plan_path() -> String:
+	return Kept.path("roadside", "plan_" + main.terrain.land_key(), "bin")
+
+
 ## Where a site is kept: by the plan's own record of it (kind, place, road, seed...) and the land.
 func _kept_site(s: Dictionary) -> String:
 	return Kept.path("roadside", var_to_bytes([SITE_V, _site_record(s), main.terrain.land_key()]).hex_encode().md5_text(), "scn")
@@ -369,6 +399,7 @@ static func _site_record(s: Dictionary) -> Dictionary:
 ## Every site raised here kept whole as it stands (tools/bake.gd, once the opening stands), each in its own file: its
 ## node packed (its particles left out: they are lit again as it is read) with what it did and its record. How many.
 func keep_sites() -> int:
+	Kept.keep_bytes(_plan_path(), var_to_bytes(_planned))  # the plan, so the opening lays these sites and never plans again
 	var n := 0
 	for e in _done:
 		var path := String(e[0])

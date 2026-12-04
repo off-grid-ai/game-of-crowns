@@ -22,6 +22,7 @@ const MOST := 900.0  # wall-clock seconds for the title, the forging and the loa
 const AFTER := 3.0  # seconds after the opening view stands, so a build begun in its last frame is counted
 
 var _main: Node
+var _opening_edits := {}  # WorldStore.edits as the opening view stood
 
 
 func _initialize() -> void:
@@ -70,6 +71,7 @@ func _run() -> void:
 		_end(["the opening view never stood in %.0f s" % MOST])
 		return
 	print("LOAD BUILDS opening view stood (%s) after %.0f s" % [shown, _secs(t0)])
+	_opening_edits = preload("res://scripts/world_store.gd").edits.duplicate()  # edits up to here are the opening's: none may happen
 	var load_main := _tally_total()
 	var load_work := _worker_total()
 	var a := Time.get_ticks_msec()
@@ -83,10 +85,15 @@ func _run() -> void:
 		counts["outlines (ground.outlines_built)"] = int(ground.call("outlines_built"))
 	print("LOAD BUILDS nav: %d chunk layers baked, %d read back" % [NavWorld.baked, NavWorld.read_back])
 	print("LOAD BUILDS nav inputs dumped: %d chunks (NAV_DUMP)" % preload("res://tools/nav_inputs_dump.gd").dump())
-	for why in NavWorld.why_packed:  # which inputs differed from the bake's on a chunk laid from the pack
-		print("LOAD BUILDS nav why (%s): %d chunks, e.g. %s" % [why, NavWorld.why_packed[why][0], NavWorld.why_packed[why][1]])
-	for why in Ground.missed:  # why a piece's outlines were worked out, not read from the bake
-		print("LOAD BUILDS outlines missed (%s): %d, e.g. %s" % [why, Ground.missed[why][0], Ground.missed[why][1]])
+	var WorldStore := preload("res://scripts/world_store.gd")
+	for piece in WorldStore.builds:  # a world piece built in play where it should have been restored from the bake
+		print("LOAD BUILDS world built, not restored (%s): %d, e.g. %s" % [piece, WorldStore.builds[piece][0], WorldStore.builds[piece][1]])
+		fails_inv.append("%s built, not restored" % piece)
+	for piece in WorldStore.edits:  # built because the realm changed: the opening changes nothing; after it the reign plays on
+		var early := int(_opening_edits.get(piece, 0))
+		print("LOAD BUILDS world edits (%s): %d before the opening view stood, %d after (the reign playing)" % [piece, early, int(WorldStore.edits[piece]) - early])
+		if early > 0:
+			fails_inv.append("%s edited %d times before the opening view stood" % [piece, early])
 	var names := counts.keys()
 	names.sort()
 	var fails: Array = fails_inv

@@ -9,10 +9,16 @@ const Real := preload("res://scripts/realistic.gd")  # the asset catalogue (real
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const PoliticalOverlay := preload("res://scripts/political_overlay.gd")  # how long a scar shows
 const Kept := preload("res://scripts/kept.gd")  # the bake's files
-static var STUMPS: Array = Real.variants("stump")
+## The catalogue's models, asked when used, never copied at load: a static copy taken while realistic.gd was still
+## loading (a preload cycle) came out empty in the bake, so its sacked rings failed ("Modulo by zero") and stood in
+## play only: the bake's outlines and navigation never matched a new chronicle (2026-12-04 load inventory).
+static func _stumps() -> Array:
+	return Real.variants("stump")
 const CHAR := Color(0.22, 0.19, 0.17)  # the stump's own wood, blackened
-static var RUINS: Array = Real.variants("ruin_wall") + Real.variants("ruin_abbey")  # the razed town's walls, when the kit holds them
-static var RUBBLE := Real.one("rubble")
+static func _ruins() -> Array:  # the razed town's walls, when the kit holds them
+	return Real.variants("ruin_wall") + Real.variants("ruin_abbey")
+static func _rubble() -> String:
+	return Real.one("rubble")
 # How soon each takes the lighter versions Godot built for it (realistic.gd's
 # generate_lods): a stump a metre tall, of 40-60k triangles, needs its full detail
 # only right under the lens; the ruins a little later. Lower is coarser sooner.
@@ -103,9 +109,13 @@ func _baked(key: String, burning: bool) -> bool:
 
 ## The marks as the world reports them: places what they leave, takes away
 ## what has healed (stumps once the burn has nearly faded; ruins when a town stands there again).
+var _first_marks := true  # the first marks shown are the opening's (restored); later ones are the reign's (edits)
+var _opening_keys := {}  # mark key -> true: shown by the first report (a restore when it is placed)
 func show_marks(marks: Array, turn: int) -> void:
 	if terrain == null or terrain.width == 0:
 		return
+	var opening := _first_marks
+	_first_marks = false
 	var want := {}
 	for m in marks:
 		var kind := String(m.get("kind", ""))
@@ -122,6 +132,8 @@ func show_marks(marks: Array, turn: int) -> void:
 			# stumps and a fell of the woods, too much for one frame.
 			if not _waiting.has(key):
 				_waiting[key] = [kind, int(m["x"]), int(m["y"]), age < life * 0.85, int(m.get("turn", turn))]
+				if opening:
+					_opening_keys[key] = true
 			continue
 		_shown[key].set_meta("turn", int(m.get("turn", turn)))
 	for key in _waiting.keys():
@@ -146,14 +158,15 @@ func _place(kind: String, tx: int, ty: int, burning: bool, felled := false) -> N
 	if felled:  # the load inventory (perf_tools.gd): the bake stood it, its land kept felled
 		preload("res://scripts/perf_tools.gd").read("ruins", node)
 	else:
-		preload("res://scripts/perf_tools.gd").built("ruins", node)
+		preload("res://scripts/world_store.gd").made("ruins", _opening_keys.has("%s:%d:%d" % [kind, tx, ty]), "%s %d %d" % [kind, tx, ty], node)  # a mark of the opening the bake never stood, or one the reign made
 	node.name = "%s_%d_%d" % [kind, tx, ty]
 	node.set_meta("tile", Vector2i(tx, ty))
 	node.set_meta("stood", "%s:%d:%d:%s" % [kind, tx, ty, burning])  # its key in the bake's list (_stood)
 	add_child(node)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(tx, ty))
-	if burning:
+	var stumps_kit := _stumps()
+	if burning and not stumps_kit.is_empty():
 		var stumps := Node3D.new()
 		stumps.name = "Stumps"
 		node.add_child(stumps)
@@ -166,12 +179,12 @@ func _place(kind: String, tx: int, ty: int, burning: bool, felled := false) -> N
 				for i in n:
 					var p := Vector3((tx + dx + rng.randf_range(0.1, 0.9)) * terrain.TILE, 0, (ty + dy + rng.randf_range(0.1, 0.9)) * terrain.TILE)
 					# Each stump stands in its own turn (_process), a few a frame.
-					_stumps_due.append([stumps, STUMPS[rng.randi() % STUMPS.size()], p, rng.randf() * TAU, rng.randf_range(0.8, 1.3), felled])
+					_stumps_due.append([stumps, stumps_kit[rng.randi() % stumps_kit.size()], p, rng.randf() * TAU, rng.randf_range(0.8, 1.3), felled])
 		_stumps_due.append([stumps, "", Vector3.ZERO, 0.0, 0.0, felled])  # the ring's end: its stumps drawn as one batch per kind
 	if kind == "razed":
 		# Where the town stood: its broken walls and the rubble of its hall.
 		var kit := preload("res://scripts/realistic.gd")
-		var names: Array = RUINS.filter(func(r): return kit.KIT.has(r))
+		var names: Array = _ruins().filter(func(r): return kit.KIT.has(r))
 		for i in names.size():
 			var r: Node3D = kit.make(names[i])
 			if r == null:
@@ -184,7 +197,7 @@ func _place(kind: String, tx: int, ty: int, burning: bool, felled := false) -> N
 			r.rotation.y = rng.randf() * TAU
 			_coarse(r, RUIN_LOD_BIAS)
 			node.add_child(r)
-		var rubble: Node3D = kit.make(RUBBLE) if kit.KIT.has(RUBBLE) else null
+		var rubble: Node3D = kit.make(_rubble()) if kit.KIT.has(_rubble()) else null
 		if rubble:
 			rubble.position = Vector3(at.x, terrain.height_at(at.x, at.z) - 0.03, at.z)
 			rubble.rotation.y = rng.randf() * TAU
