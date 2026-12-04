@@ -828,10 +828,17 @@ func _process(delta: float) -> void:
 func _process_timed(delta: float) -> void:
 	# Real time, but one long frame (a town built, a save) never throws the view: at most rig.max_step a frame.
 	delta = minf(delta, MAX_STEP)
-	_center_land()
 	var keys := Vector2(
 		Input.get_axis(&"cam_left", &"cam_right"),
 		Input.get_axis(&"cam_up", &"cam_down"))
+	# At rest, nothing to do (Mac 2026-12-03: the main thread only applies; camera_rig was 1114 ms over 13817 frames in
+	# Kingsmere, the bounds' footprint, the ground under the lens and the lens placed afresh with the view still): no
+	# key, glide, turn or tilt, and the lens, its goals and the window just as the last frame left them settled.
+	if keys == Vector2.ZERO and _at_rest():
+		if CLEAR:
+			_hide_signs()
+		return
+	_center_land()
 	# Keys pan at full speed from the first frame (Total War's and Warcraft III's arrow keys) and ease out only on
 	# release; Shift runs.
 	var want := keys.normalized() * goal_distance * (1.8 if Input.is_action_pressed(&"cam_fast") else 0.8) * _speed()
@@ -863,6 +870,46 @@ func _process_timed(delta: float) -> void:
 	yaw = lerp_angle(yaw, goal_yaw, k)
 	tilt = lerpf(tilt, goal_tilt, k)
 	apply()
+	_rest_sig = _sig() if _settled() else []
+
+
+## The view as it stands, for the rest check: the goals, where the lens has eased to, the window and the lens itself
+## (anything that set it straight, a film's step or a snap, differs and wakes the rig).
+var _rest_sig: Array = []
+func _sig() -> Array:
+	return [goal_target, goal_distance, goal_yaw, goal_tilt, target, distance, yaw, tilt, _look_y, max_distance,
+		get_viewport().get_visible_rect().size, cam.global_transform, cam.fov, _dragging, _grab]
+
+
+## Eased all the way to its goals (within what no eye can see), nothing gliding.
+func _settled() -> bool:
+	return target.distance_to(goal_target) < 1e-4 and absf(distance - goal_distance) < 1e-4 \
+		and absf(angle_difference(yaw, goal_yaw)) < 1e-5 and absf(tilt - goal_tilt) < 1e-4 \
+		and absf(_look_y - _floor_at(target)) < 1e-4 and _keys_v.length() <= goal_distance * 0.001 \
+		and not (_dragging == 0 and _fling.length() > goal_distance * 0.002) \
+		and not Input.is_action_pressed(&"cam_turn_left") and not Input.is_action_pressed(&"cam_turn_right") \
+		and not Input.is_action_pressed(&"cam_tilt_up") and not Input.is_action_pressed(&"cam_tilt_down")
+
+
+func _at_rest() -> bool:
+	if _rest_sig.is_empty():
+		return false
+	if Input.is_action_pressed(&"cam_turn_left") or Input.is_action_pressed(&"cam_turn_right") \
+			or Input.is_action_pressed(&"cam_tilt_up") or Input.is_action_pressed(&"cam_tilt_down"):
+		return false
+	return _sig() == _rest_sig
+
+
+## The ground under a point of the screen, kept while the lens and the point stay put (2026-12-03: folk_tip and
+## map_tip each marched up to 600 steps of the land under a still cursor several times a second).
+var _under_key: Array = []
+var _under_at := Vector3.INF
+func ground_under_cached(screen: Vector2) -> Vector3:
+	var key := [screen, cam.global_transform, cam.fov, get_viewport().get_visible_rect().size]
+	if key != _under_key:
+		_under_key = key
+		_under_at = _ground_under(screen)
+	return _under_at
 
 
 ## The world fills the screen and never more (Warcraft III's, Age of Empires II's and Total War's campaign map
