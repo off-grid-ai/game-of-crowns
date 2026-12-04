@@ -495,7 +495,9 @@ func _ready() -> void:
 			bridge.edit_character(spec, cb)
 	add_child(title)
 	_keep_running(title)
-	title.began.connect(func(): story._intro_due = true)
+	title.began.connect(func():
+		story._intro_due = true
+		_hold_bridge())  # held from Begin until the loading card comes off (intro_story.gd holds)
 	# The player's own portraits (likeness.gd, bridge likeness.js): laid over the dealt faces once a chronicle opens.
 	var likeness: Node = preload("res://scripts/likeness.gd").new()
 	add_child(likeness)
@@ -512,7 +514,7 @@ func _ready() -> void:
 			control.stop()
 		ui.visible = not title.visible and not _shot.has("clean")
 		labels.visible = not title.visible and not _shot.has("clean")
-		bridge.held = title.visible)  # the menu up: the realm only peeked, never played (bridge.gd world_path)
+		_hold_bridge())  # the menu up: the realm only peeked, never played (bridge.gd world_path)
 	# Continuing or beginning a chronicle wakes the realm, and the intro plays
 	# over it as it comes up (any key skips).
 	# Choosing a chronicle starts the intro at once, as the loading screen,
@@ -529,7 +531,8 @@ func _ready() -> void:
 			if awareness.rec("turn") == null:
 				story._intro_due = true
 			else:
-				story._tell_the_story())
+				story._tell_the_story()
+		_hold_bridge())  # the story still to come (the new realm not read yet): held through the gap to the card
 	# From the menu, the introduction and the lore come back to the menu after.
 	title.watch_intro.connect(func():
 		story._back_to_menu = true
@@ -545,7 +548,7 @@ func _ready() -> void:
 		title.visible = false
 	ui.visible = not title.visible and not _shot.has("clean")
 	labels.visible = ui.visible
-	bridge.held = title.visible
+	_hold_bridge()
 	if _shot.has("new"):
 		title.show_new.call_deferred()
 	if _shot.has("settings"):
@@ -736,6 +739,12 @@ var _menu_held := false  # the pause menu holds the realm (the King hadn't pause
 ## realm's turns on the bridge. Paused when the King paused it (ui.paused, the realm's own word from /world) or the
 ## Esc menu holds it. Never while the loading screen is up: the realm is still being raised (a chronicle saved paused
 ## left its towns at "0 of 35" behind the card for good; every RTS loads its map before the pause can hold it).
+## The realm held (bridge.gd held: the world poll only peeks) while the King isn't in it: the menu, Begin to the loading
+## card's end, the story from the menu (intro_story.gd holds).
+func _hold_bridge() -> void:
+	bridge.held = story.holds(title.visible)
+
+
 func _hold_world() -> void:
 	get_tree().paused = (ui.paused or _menu_held) and not preload("res://scripts/view_tier.gd").loading
 
@@ -1183,6 +1192,7 @@ func _on_synced() -> void:
 	# before the map has come.
 	if story._intro_due:
 		story._intro_due = false
+		story._telling = true  # held through the frame before it starts (intro_story.gd holds)
 		story._tell_the_story.call_deferred()
 	_sync_dirty.merge(awareness.dirty)
 	if terrain.width == 0:

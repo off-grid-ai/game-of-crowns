@@ -5,7 +5,8 @@ extends SceneTree
 ## Checks: the world poll only peeks while the menu is up (bridge.gd world_path, held) and runs the realm once the King
 ## is in; a moment is told only then (moment_banner.gd heard), by every teller (main.gd _on_chronicle, battle_card.gd,
 ## and show itself); a new realm's first chronicle batch is its opening digest, not news (main.gd _on_realm_changed);
-## the introduction watched from the menu holds the realm too (intro_story.gd); and the card's word is the word the herald says (ui.json moment.words against realm/tools/record_calls.sh).
+## the realm held from Begin until the loading card comes off and while the introduction plays from the menu
+## (intro_story.gd holds, every step of Begin to the card's end walked: 0 polls run it); and the card's word is the word the herald says (ui.json moment.words against realm/tools/record_calls.sh).
 ## The bridge's half: bridge/tools/held_load_probe.mjs. Prints CHECK lines; exits 1 on a fail.
 ##   godot --headless --path realm -s res://tools/moment_hold_probe.gd
 
@@ -34,16 +35,47 @@ func _init() -> void:
 		check(String(bridge.world_path()) == "/world", "the King in his realm: the poll runs it")
 		bridge.held = true
 		check(String(bridge.world_path()).contains("peek=1"), "the menu back (a new chronicle's forging card): only peeks")
+	# Begin to the loading card's end (Mac 2026-12-04, the load gate: a season passed under the card, walls rose, two
+	# towns grew): the menu's state step by step as main.gd and intro_story.gd move it, one poll a step, the loading
+	# card's own peek (ViewTier.loading) left out so the hold alone must cover every step. 0 polls may run the realm.
+	var Story: Script = load("res://scripts/intro_story.gd")
+	var has_holds := has_path and Story.get_script_method_list().any(func(m): return String(m["name"]) == "holds")
+	check(has_holds, "intro_story.gd has holds (the hold is let go when the menu hides, before the card is up)")
+	if has_holds:
+		var story = Story.new(null)
+		var steps := [
+			["the menu", true, func(): pass],
+			["Begin: the forging card", true, func(): story._intro_due = true],
+			["the realm arrives: the menu closes, the new realm not read yet", false, func(): pass],
+			["the first read: the story deferred a frame", false, func(): story._intro_due = false; story._telling = true],
+			["the story starts (the menu hidden under it)", false, func(): story._telling = true],
+			["the loading card up", false, func(): pass],
+			["the realm settling under the card", false, func(): pass],
+		]
+		var ran := PackedStringArray()
+		for st in steps:
+			(st[2] as Callable).call()
+			bridge.held = story.holds(bool(st[1]))
+			if not String(bridge.world_path()).contains("peek=1"):
+				ran.append(String(st[0]))
+		check(ran.is_empty(), "Begin to the card's end: 0 polls run the realm (ran at: %s)" % ", ".join(ran))
+		story._telling = false  # the card off (intro.gd finished)
+		bridge.held = story.holds(false)
+		check(bridge.world_path() == "/world", "the card off: the King's poll runs the realm")
+		story._back_to_menu = true  # the story watched from the menu
+		story._telling = true
+		bridge.held = story.holds(false)
+		check(String(bridge.world_path()).contains("peek=1"), "the story watched from the menu: only peeks")
 	bridge.free()
 	var main_src := _src("res://scripts/main.gd")
-	check(main_src.contains("bridge.held = title.visible"), "main.gd ties the bridge's hold to the menu")
-	# The introduction watched from the menu: the realm held under it, and the hold put back as the menu is when it ends.
+	check(main_src.contains("bridge.held = story.holds(title.visible)") and main_src.count("_hold_bridge()") >= 4, "main.gd holds the bridge by intro_story.gd holds, at the menu, Begin, the close and the start")
+	check(main_src.contains("story._telling = true"), "main.gd holds the realm through the frame before the story starts")
 	var story_src := _src("res://scripts/intro_story.gd")
 	var tell := story_src.find("func _tell_the_story")
 	var play := story_src.find("main.intro.play(", tell)
-	var held_at := story_src.find("main.bridge.held = _back_to_menu", tell)
-	check(held_at > tell and held_at < play, "the introduction watched from the menu only peeks (intro_story.gd holds the bridge before it plays)")
-	check(story_src.contains("main.bridge.held = main.title.visible"), "the introduction's end puts the hold back as the menu is")
+	var held_at := story_src.find("main._hold_bridge()", story_src.find("main.intro.watching", tell))
+	check(story_src.find("_telling = true", tell) > tell and held_at > tell and held_at < play, "the story holds the realm from its start (from the menu or as the loading card)")
+	check(story_src.contains("_telling = false\n\t\tmain._hold_bridge()"), "the card's end lets the realm go (or keeps it held for the menu)")
 	# A moment: never under the menu (or the loading card).
 	var mb: Script = load("res://scripts/moment_banner.gd")
 	var has_heard := mb.get_script_method_list().any(func(m): return String(m["name"]) == "heard")
