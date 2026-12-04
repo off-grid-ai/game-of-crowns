@@ -33,11 +33,21 @@ static func path_of(at: Vector2i, tiles: Array, reign: String) -> String:
 ## The file the town is read from: the player's own if he has one in this reign, else the game's baked copy (the
 ## chronicle's own if the bake made one, else the starting realm's: every chronicle's baseline), else "" (never built:
 ## it is laid out once, then kept).
+## A copy with no chronicle in the player's folder is never read (keeps): only the bake's is every chronicle's baseline.
 static func source(at: Vector2i, tiles: Array, reign: String) -> String:
-	for p in [path_of(at, tiles, reign), Kept.path("towns", _name(at, tiles, reign), "scn"), Kept.path("towns", _name(at, tiles, ""), "scn")]:
+	for p: String in [path_of(at, tiles, reign), Kept.path("towns", _name(at, tiles, reign), "scn"), Kept.path("towns", _name(at, tiles, ""), "scn")]:
+		if not Kept.baking and p.begins_with(Kept.USER) and p.get_file().begins_with(_name(at, tiles, "") + "_" + Kept.code()):
+			continue  # the player's no-chronicle copy (a tool's, or one written before a reign was known)
 		if FileAccess.file_exists(p):
 			return p
 	return ""
+
+
+## Whether a town raised or edited in chronicle `reign` is kept: always while baking (the baseline); in play only in a
+## chronicle, its own copy (2026-12-04: a probe with no reign laid Kingsmere at size 1 and edited it 7 times over the
+## player's no-chronicle copy, and a new chronicle read it when the bake lacked it: edition 8, its Life never matched).
+static func keeps(reign: String) -> bool:
+	return Kept.baking or reign != ""
 
 
 ## A town's key on its land: its tile (the city record's x, y), the same in every game on this land.

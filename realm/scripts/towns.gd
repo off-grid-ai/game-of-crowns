@@ -440,7 +440,8 @@ func _raise(best: int, job: Dictionary) -> void:
 		node = await _build_town(job["c"], job["house"])
 		await _occlude(node)
 		await _pace()  # the town packed for its file its own step (build@last: what is left after this pace)
-		await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)
+		if TownStore.keeps(_reign()):
+			await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)
 	var pt0 := Time.get_ticks_usec()
 	PerfTools.add("build@last", pt0 - _step_at)  # the build's last step, after its last _pace
 	Engine.set_meta("stage", "towns.add")  # each step after the paced build named, for the slow-frame log (perf_tools.gd)
@@ -535,7 +536,7 @@ func _edit(best: int, job: Dictionary) -> void:
 	_graded_at = Time.get_ticks_msec()
 	if grew:
 		terrain.commit_grading()  # only its new plots' ground
-	if grew and is_instance_valid(standing) and not (Kept.baking and FileAccess.file_exists(path)):
+	if grew and is_instance_valid(standing) and TownStore.keeps(_reign()) and not (Kept.baking and FileAccess.file_exists(path)):
 		standing.set_meta("edition", int(standing.get_meta("edition", 0)) + 1)
 		towns[best]["path"] = path
 		await TownStore.save(standing, path, true)  # its layout only: never its life, dressing or a fire's shell
