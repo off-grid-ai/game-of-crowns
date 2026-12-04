@@ -178,7 +178,8 @@ func _land(map: Dictionary) -> void:
 ## (this script with --<what>=from:to: towns raised, or their Lives staged and kept; its log under LOGS), waited for
 ## together: the sum of what each says on its `said` line.
 func _apart(count: int, what: String, said: String) -> int:
-	var lanes := clampi(OS.get_processor_count() / 2, 1, maxi(count, 1))
+	var want := OS.get_environment("GOC_BAKE_LANES")  # a shared box caps it (tools/bake.sh: GOC_BAKE_LANES=6 on 12 cores)
+	var lanes := clampi(int(want) if want.is_valid_int() else OS.get_processor_count() / 2, 1, maxi(count, 1))
 	var per := ceili(float(count) / lanes)
 	var logs := ProjectSettings.globalize_path(LOGS)
 	DirAccess.make_dir_recursive_absolute(logs)
