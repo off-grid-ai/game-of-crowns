@@ -22,3 +22,15 @@ static func tier(g: GeometryInstance3D, begin: float, end: float, margin: float)
 	g.visibility_range_begin_margin = margin if begin > 0.0 else 0.0
 	g.visibility_range_end_margin = margin if end > 0.0 else 0.0
 	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+
+
+## A small light (a torch, a hearth, a burning roof's glow) fading out with distance (Light3D distance fade): past
+## camera.json fade.light_from world units from the lens it dims out over fade.light_over, and once gone Godot culls it
+## from every cluster it would touch, so a far town's torches cost nothing. Far enough out that a light's glow is a
+## few pixels when it goes (culling audit item 4).
+static var LIGHT_FROM: float = preload("res://scripts/data.gd").num("camera", "fade.light_from", 40.0)
+static var LIGHT_OVER: float = preload("res://scripts/data.gd").num("camera", "fade.light_over", 10.0)
+static func light(l: Light3D) -> void:
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = LIGHT_FROM
+	l.distance_fade_length = LIGHT_OVER

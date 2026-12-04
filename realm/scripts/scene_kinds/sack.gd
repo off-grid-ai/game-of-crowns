@@ -44,6 +44,7 @@ func burn(at: Vector3, seconds: float, scale := 1.0) -> void:
 		light.light_energy = 0.6
 		light.omni_range = 1.0
 		light.position = p + Vector3(0, 0.4, 0)
+		preload("res://scripts/fade.gd").light(light)  # dims out far off, then costs nothing
 		root.add_child(light)
 	var tw: Tween = stage.create_tween()
 	tw.tween_interval(seconds)

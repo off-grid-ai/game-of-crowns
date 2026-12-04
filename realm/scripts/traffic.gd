@@ -260,6 +260,7 @@ func party(from: Vector3, to: Vector3, kind: String, on_done := Callable()) -> b
 		light.light_energy = 1.2
 		light.omni_range = 0.6
 		light.position = Vector3(0.03, 0.22, 0)
+		preload("res://scripts/fade.gd").light(light)  # dims out far off, then costs nothing
 		(members[-1] as Node3D).add_child(light)
 	# A load is carried, or a step kept, once they are on the move (a standing move asked at rest
 	# would hold them still): the gait asked again when they have set off.

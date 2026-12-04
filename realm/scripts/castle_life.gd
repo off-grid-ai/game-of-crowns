@@ -625,6 +625,7 @@ func _torch(at: Vector3, turn: Quaternion, k: Dictionary, scale: float) -> Node3
 	l.omni_range = float(k.get("range", 0.45)) * scale
 	l.position = Vector3(0, 0.08 * scale, 0.05)
 	l.shadow_enabled = false
+	preload("res://scripts/fade.gd").light(l)  # dims out far off, then costs nothing
 	n.add_child(l)
 	n.visible = false
 	return n

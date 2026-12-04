@@ -4,6 +4,7 @@ extends SceneTree
 ## - fade.gd out() and tier() set Godot's fade-self with a margin (camera.json fade.share of the distance);
 ## - none of the layers that draw by distance (bulk, countryside, forest, towns, vegetation, particles) sets a
 ##   visibility range that pops (VISIBILITY_RANGE_FADE_DISABLED), and each uses fade.gd.
+## - fade.gd light() dims a small light out with distance, and the torches, hearths and fires use it (item 4).
 ## Prints CHECK lines; exits 1 on a fail.
 ##   godot --headless --path realm -s res://tools/fade_probe.gd
 
@@ -29,5 +30,11 @@ func _init() -> void:
 		var src := FileAccess.get_file_as_string("res://scripts/%s.gd" % f)
 		_check(not src.contains("VISIBILITY_RANGE_FADE_DISABLED"), "%s.gd: no visibility range pops" % f)
 		_check(src.contains("fade.gd"), "%s.gd: fades through fade.gd" % f)
+	var l := OmniLight3D.new()
+	Fade.light(l)
+	_check(l.distance_fade_enabled and l.distance_fade_begin == Fade.LIGHT_FROM and l.distance_fade_length > 0.0, "light(): dims out past %.0f over %.0f" % [Fade.LIGHT_FROM, Fade.LIGHT_OVER])
+	l.free()
+	for f in ["traffic", "castle_life", "scene_kinds/sack"]:
+		_check(FileAccess.get_file_as_string("res://scripts/%s.gd" % f).contains("fade.gd\").light("), "%s.gd: its lights dim out far off" % f)
 	print("fade_probe: %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(1 if _fails > 0 else 0)
