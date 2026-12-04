@@ -1237,7 +1237,8 @@ func _sync_pass(d: Dictionary) -> void:
 	if not terrain.built:
 		_sync_dirty.merge(d)  # the land is still forming; the next report raises the towns on it, with these changes
 		return
-	preload("res://scripts/nav_world.gd").start(terrain, roads)  # once: every chunk baked on workers, or read back kept
+	preload("res://scripts/world_store.gd").check_bake()  # the world is restored from the bake from here: said at once if stale
+	preload("res://scripts/nav_world.gd").start(terrain, roads)  # once: laid from the bake's pack (or baked, no pack)
 	if _changed(d, ["cities", "roads", "players"]):
 		Engine.set_meta("stage", "towns.sync")
 		PerfTools.timed("towns.sync", func(): towns.sync(_houses))

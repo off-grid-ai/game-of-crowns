@@ -93,8 +93,9 @@ func _run() -> void:
 	print("PROBE nav: %d of %d chunks differ from the pack %s" % [stale, NavWorld._all.size(), by])
 	print("PROBE nav inputs dumped: %d chunks (NAV_DUMP)" % preload("res://tools/nav_inputs_dump.gd").dump())
 	print("PROBE outlines: %d pieces worked out at load, %d kept in the bake" % [Ground.outlines_built(), Ground._outl.size()])
-	for why in Ground.missed:
-		print("PROBE outlines missed (%s): %d, e.g. %s" % [why, Ground.missed[why][0], Ground.missed[why][1]])
+	var WorldStore := preload("res://scripts/world_store.gd")
+	for piece in WorldStore.builds:  # built where it should have been restored (outlines among them)
+		print("PROBE built, not restored (%s): %d, e.g. %s" % [piece, WorldStore.builds[piece][0], WorldStore.builds[piece][1]])
 	for n in stood:
 		if is_instance_valid(n):
 			n.set_process(false)

@@ -31,6 +31,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")
 const WorldClock := preload("res://scripts/world_clock.gd")
 const Ground := preload("res://scripts/ground.gd")
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # the pack is restored; only the realm's edits rebuild a chunk
 
 const LAND_KINDS: Array[StringName] = [&"host", &"wide", &"walk", &"engine"]  # baked in this order: the roads and hosts first
 const WATER: StringName = &"water"
@@ -81,13 +82,20 @@ static var _carved := {}  # claim id -> true: held still nav.hold_still seconds,
 static var _still_at := 0.0  # when the claims were last looked over (_hold, on the game's clock)
 static var _waiting := {}  # claim id -> true: standing, not yet carved (held still less than nav.hold_still)
 static var _started := false
-static var _packed := false  # this start's maps were laid from the bake's pack (the watch waits for the realm, _streaming)
-static var _packed_at := 0.0
+## Restore, then edit (world_store.gd): a map laid from the pack is never judged against what stands as the realm is
+## restored round it (towns streaming in, roads read back, ground read); a chunk is judged only once the realm edits
+## it: a town changed or gone (awareness.gd record_changed after the first /world), a road laid once the roads stand,
+## or held ground (claims, _hold). _from_pack: the maps came from the pack; _open: chunk -> until when (s) an edit
+## keeps it open to change.
+static var _from_pack := false
+static var _open := {}
+static var _aw: Node = null  # the store (awareness.gd) whose record changes are the realm's edits
+static var _synced := false  # the first /world is in: from now a town's change is an edit, not the opening
+static var _road_tiles := {}  # the bridge's road tiles as last synced (Vector2i -> true): a road laid or lost is an edit
 static var _gen := 0  # a start's number: a bake still out from an earlier one is dropped when it comes back
 static var baked := 0  # chunk layers Recast baked since start (a restart with everything kept bakes none)
 static var judged := 0  # chunks the watch judged since start (tools/nav_quiet_probe.gd: none in a quiet frame)
 static var gathered := 0  # chunks whose standing shapes were gathered on the main thread since start
-static var why_packed := {}  # which inputs moved on a chunk laid from the pack and baked again: "shapes,land" -> [count, a few chunks] (load_builds_probe)
 static var read_back := 0  # chunk layers read back from their kept files
 
 
@@ -109,8 +117,7 @@ static func stop() -> void:
 	_queue.clear()
 	_queued.clear()
 	_landing.clear()
-	_drift.clear()
-	_drifted = 0
+	_edited = 0
 	_landed_at = -1.0e9
 	landings = 0
 	_town_polys.clear()
@@ -124,7 +131,6 @@ static func stop() -> void:
 	_read_back.clear()
 	_lock.unlock()
 	_land_sigs.clear()
-	why_packed.clear()
 	_still.clear()
 	_carved.clear()
 	_faces_kept.clear()
@@ -138,7 +144,16 @@ static func stop() -> void:
 	_waiting.clear()
 	_all.clear()
 	_started = false
-	_packed = false
+	_from_pack = false
+	_open.clear()
+	_synced = false
+	_road_tiles.clear()
+	if _aw and is_instance_valid(_aw):
+		if _aw.record_changed.is_connected(_on_record):
+			_aw.record_changed.disconnect(_on_record)
+		if _aw.synced.is_connected(_on_synced):
+			_aw.synced.disconnect(_on_synced)
+	_aw = null
 	_out = 0
 	_gen += 1
 	baked = 0
@@ -182,8 +197,6 @@ static func start(land: Node3D, ways: Node) -> void:
 	Ground.cells_changed.clear()  # what stood before this start is in the first look over every chunk
 	for id in Ground._claims:
 		Ground.claims_changed[id] = true  # held ground already standing is looked at once (_hold)
-	for c in _all:
-		_dirty[c] = true  # each judged once (a packed chunk against what stands, once the realm stands)
 	if not Kept.baking:
 		preload("res://scripts/perf_tools.gd").task("nav_world", _sweep_chunk_files, false, "nav sweep")
 	var pack := reign_pack_path()
@@ -193,14 +206,22 @@ static func start(land: Node3D, ways: Node) -> void:
 		# Build once, load only: the bake's whole navigation for this land, every chunk of every map, laid from one file
 		# on a worker (no Recast, nothing read off the ground just to name a file). Launch 2026-11-20: ~90 s of chunk
 		# bakes after Continue before the roads' map answered; the watch rebakes only what changes after.
+		# The pack is the truth (docs/perf/WORLD_LOAD_DESIGN.md): no chunk is judged against what stands as the realm
+		# is restored round it, only when the realm edits it (_on_record, the roads, held ground: _open).
 		for kind in _chunks:
 			for c in _all:
 				_chunks[kind][c]["out"] = true
 				_out += 1
-		_packed = true
-		_packed_at = Time.get_ticks_msec() / 1000.0
+		_from_pack = true
+		var main: Node = land.get_parent()
+		_aw = main.get("awareness") if main else null
+		if _aw:
+			_aw.record_changed.connect(_on_record)
+			_aw.synced.connect(_on_synced)
 		preload("res://scripts/perf_tools.gd").task("nav_world", _unpack.bind(_gen, pack), false, "nav pack")
 		return
+	for c in _all:
+		_dirty[c] = true  # no pack (the bake, a probe): each chunk judged, so baked
 	for kind in [WATER] + LAND_KINDS:
 		for c in _all:
 			_enqueue([kind, c])
@@ -275,7 +296,7 @@ static func _write_snapshot(snap: Dictionary, path: String) -> int:
 				n += 1
 			per[c] = [String(e[0]), layers, e[2]]
 		out[String(kind)] = per
-	Kept.keep_bytes(path, var_to_bytes(out))
+	Kept.keep_bytes(path, var_to_bytes(out), true)  # the bake's pack, or the reign's own after its edits (_write_reign_pack)
 	return n
 
 
@@ -304,7 +325,7 @@ static func _unpack(gen: int, path: String) -> void:
 				PerfTools.read("nav")  # the load inventory
 				_done.append([kind, c, String(e[0]), layers, 0, gen, true, e[2] if e.size() > 2 else {}])
 				_lock.unlock()
-	# A chunk the pack lacks (a map added since the bake): baked as before.
+	# A chunk the pack lacks (a map added since the bake): baked, and named at the opening (_dispatch: WorldStore.built).
 	_lock.lock()
 	for kind in _chunks:
 		for c in _all:
@@ -549,9 +570,72 @@ static func _on_ground_changed(area: Rect2) -> void:
 ## A cell (nav.chunk world units, as ground.gd SHAPES_CELL and roads.gd WAYS_CELL) changed: its chunk and those round
 ## it (each chunk reads a unit past its edge, _area) are judged again. Its key (_key_of) says at once if one wasn't moved.
 static func _dirty_cell(cell: Vector2i) -> void:
+	if _from_pack and not Kept.baking and not _is_open(cell):
+		return  # the realm restored round a packed map: already in the pack
 	for dz in range(-1, 2):
 		for dx in range(-1, 2):
 			_dirty[cell + Vector2i(dx, dz)] = true
+
+
+## Whether chunk `c` (or one beside it: a chunk reads a unit past its edge) is open to change: an edit touched it lately.
+static func _is_open(c: Vector2i) -> bool:
+	var now := Time.get_ticks_msec() / 1000.0
+	for dz in range(-1, 2):
+		for dx in range(-1, 2):
+			if now < float(_open.get(c + Vector2i(dx, dz), -1.0)):
+				return true
+	return false
+
+
+## Chunks within `reach` world units of `at` opened to change for nav.edit_open seconds, and judged.
+static func _open_round(at: Vector3, reach: float) -> void:
+	var chunk := _chunk_size()
+	var until := Time.get_ticks_msec() / 1000.0 + Data.num("ground", "nav.edit_open", 60.0)
+	for cz in range(floori((at.z - reach) / chunk), floori((at.z + reach) / chunk) + 1):
+		for cx in range(floori((at.x - reach) / chunk), floori((at.x + reach) / chunk) + 1):
+			var c := Vector2i(cx, cz)
+			_open[c] = maxf(float(_open.get(c, -1.0)), until)
+			_dirty[c] = true
+
+
+## A town changed, rose or fell after the first /world: an edit (world_store.gd). Its ground opened to change.
+static func _on_record(kind: String, _id: int, now: Dictionary, was: Dictionary) -> void:
+	if kind != "cities" or not _synced or not terrain or not is_instance_valid(terrain):
+		return
+	if not now.is_empty() and not was.is_empty() and int(now.get("size", 0)) == int(was.get("size", 0)) and str(now.get("buildings", [])) == str(was.get("buildings", [])):
+		return  # its stores, its holder, its mood: nothing that stands moved (towns.gd: only size and buildings change a town)
+	var c: Dictionary = now if not now.is_empty() else was
+	_say_edit("town %s: size %s -> %s, buildings %s -> %s" % [c.get("name", _id), was.get("size", "-"), now.get("size", "-"), str(was.get("buildings", "-")).length(), str(now.get("buildings", "-")).length()])
+	_open_round(terrain.world_pos(float(c.get("x", 0)), float(c.get("y", 0))), Data.num("ground", "nav.edit_reach", 24.0))
+
+
+## The first few edits named in the log (NAV edit: ...), so a run that rebuilds says why.
+static var _said := 0
+static func _say_edit(what: String) -> void:
+	if _said < 12:
+		_said += 1
+		print("NAV edit: %s" % what)
+
+
+## Each /world in: the first is the opening; after it, the bridge's road tiles compared with the last, and the ground
+## round every tile gained or lost opened to change (an edit). Roads painted, read back or tracked for a restored site
+## move no map: they are in the pack (2026-12-04 load probe: 92 chunks rebuilt as the opening's tracks were laid).
+static func _on_synced() -> void:
+	var now := {}
+	for r in _aw.rec("roads", []):
+		now[Vector2i(int(r[0]), int(r[1]))] = true
+	if _synced and terrain and is_instance_valid(terrain):
+		var reach := Data.num("ground", "nav.edit_reach_road", 4.0)
+		for t: Vector2i in now:
+			if not _road_tiles.has(t):
+				_say_edit("road laid at %s" % t)
+				_open_round(terrain.world_pos(float(t.x), float(t.y)), reach)
+		for t: Vector2i in _road_tiles:
+			if not now.has(t):
+				_say_edit("road gone at %s" % t)
+				_open_round(terrain.world_pos(float(t.x), float(t.y)), reach)
+	_road_tiles = now
+	_synced = true
 
 
 ## Every chunk under `r` (world XZ, a unit round it) judged again.
@@ -580,7 +664,7 @@ static func _collect() -> void:
 				var n := int(revs[cell])
 				if n != int(_roads_revs.get(cell, -1)):
 					_roads_revs[cell] = n
-					_dirty_cell(cell)
+					_dirty_cell(cell)  # only where an edit opened it, on a packed map (_on_synced: the bridge's roads)
 	var now := Time.get_ticks_msec() / 1000.0
 	if Kept.baking or now - _towns_at >= Data.num("ground", "nav.towns_scan", 0.25):
 		_towns_at = now
@@ -590,10 +674,10 @@ static func _collect() -> void:
 ## Nothing to do this frame: no chunk to judge or waiting out its settle, nothing queued, out on a worker, landing or
 ## waiting to be called ready, no drift to put right, and the held ground unchanged with none waiting to count as standing.
 static func _idle() -> bool:
-	if not (_dirty.is_empty() and _wake.is_empty() and _queue.is_empty() and _out == 0 and _landing.is_empty() and _await.is_empty() and _reads.is_empty() and _drift.is_empty()):
+	if not (_dirty.is_empty() and _wake.is_empty() and _queue.is_empty() and _out == 0 and _landing.is_empty() and _await.is_empty() and _reads.is_empty()):
 		return false
-	if _drifted > 0:
-		return false  # the reign's pack is still to be written (_feed_drift)
+	if _edited > 0:
+		return false  # the reign's pack is still to be written (_write_reign_pack)
 	return Ground.claims_changed.is_empty() and _waiting.is_empty()
 
 
@@ -707,8 +791,8 @@ static func _watch() -> void:
 			if now >= float(_wake[c]):
 				_wake.erase(c)
 				_dirty[c] = true
-	if _dirty.is_empty() or _streaming():
-		return  # nothing changed; or the realm still comes in behind the card: what the pack laid stands until it has
+	if _dirty.is_empty():
+		return  # nothing changed
 	# The bake (Kept.baking) looks over nav.bake_watch chunks a frame, off the frame's budget: nothing is drawn.
 	var n := int(Data.num("ground", "nav.bake_watch", 128)) if Kept.baking else int(Data.num("ground", "nav.watch", 4))
 	var walk: Dictionary = _chunks.get(&"walk", {})
@@ -761,19 +845,13 @@ static func _ground_busy(c: Vector2i, now: float) -> bool:
 
 
 ## Chunk `c`'s maps held against what it is made of now (`inputs`): a land map whose signature differs is queued once
-## its change has settled (_watch), or put right in the background when the pack laid it (_drift).
+## its change has settled (_watch). A packed map's chunk is judged only once an edit opened it (_dirty_cell, _open).
 static func _judge(c: Vector2i, inputs: Dictionary, now: float) -> void:
 	var most := Data.num("ground", "nav.settle_most", 20.0)
 	var sig := String(inputs["sig"])
 	for kind in LAND_KINDS:
 		var ch: Dictionary = _chunks[kind][c]
 		if ch["out"] or (_pending[kind] as Dictionary).has(c) or sig == String(ch["sig"]):
-			continue
-		if bool(ch.get("packed", false)):
-			# Laid from a pack and found to differ (a town grown since, a road laid): put right in the background, a few
-			# at once, nearest the lens first (_drift), never all at the opening (2026-11-20: rebakes held the pool
-			# and play ran at 4-16 fps for the first minutes). The map answers meanwhile with the pack's mesh.
-			_drift[[kind, c]] = true
 			continue
 		if sig != String(ch["want"]):
 			if String(ch["want"]) == String(ch["sig"]):
@@ -791,65 +869,24 @@ static func _judge(c: Vector2i, inputs: Dictionary, now: float) -> void:
 			_wake[c] = minf(float(_wake.get(c, at)), at)  # judged again when its wait is out
 
 
-## Whether the realm is still coming in after the pack was laid (play only): a town being raised or read, the roads
-## being read back and painted, or ground.gd still reading what was set down. The watch waits it out.
-## Once only, at the opening (it latches off the first time the realm stands, or nav.stream_most seconds after the pack
-## was laid): later a town grown or a block standing is baked round as it happens.
-static func _streaming() -> bool:
-	if not _packed or Kept.baking:
-		return false
-	if Time.get_ticks_msec() / 1000.0 - _packed_at > Data.num("ground", "nav.stream_most", 180.0):
-		_packed = false
-		return false
-	var main: Node = terrain.get_parent() if terrain and is_instance_valid(terrain) else null
-	var tw: Variant = main.get("towns") if main else null
-	var busy: bool = (roads and is_instance_valid(roads) and roads.has_method("laid") and not roads.laid()) 		or (tw != null and is_instance_valid(tw) and tw.has_method("building") and tw.building()) 		or not Ground._dirty.is_empty()
-	if not busy:
-		_packed = false  # the realm stands: the watch looks from now on
-	return busy
-
-
 ## Bakes handed to workers, nav.at_once at a time: the land's triangles (Terrain3D) taken here on the main thread, what
 ## stands and the ways from the chunk's base (read on a worker, _base_of); a chunk whose base is still out waits.
-static var _drift := {}  # [kind, chunk] -> true: laid from a pack, differing from what stands now (_watch)
-static var _drifted := 0  # drift chunks put right since the last reign pack was written
+static var _edited := 0  # chunks rebuilt since the reign's pack was last written (an edit: the realm changed)
 static var _reign_writing := -1  # the worker task writing the reign's pack
 
 
-## A drift chunk or two handed to the queue while nothing else is baking and the realm stands (nav.drift_at_once), the
-## nearest the lens first; once none is left, the reign's own pack written on a worker so the next launch lays it whole.
-static func _feed_drift() -> void:
-	if Kept.baking or _streaming() or not _queue.is_empty():
+## Once the edits are all in (nothing queued or out), the reign's own pack written on a worker, so its next launch
+## lays it whole (a saved chronicle is the opening world plus its edits).
+static func _write_reign_pack() -> void:
+	if Kept.baking or _edited == 0 or not _queue.is_empty() or _out > 0:
 		return
-	if _drift.is_empty():
-		if _drifted > 0 and _out == 0 and (_reign_writing < 0 or WorkerThreadPool.is_task_completed(_reign_writing)):
-			var path := reign_pack_path()
-			_drifted = 0  # no reign (a probe): nothing to write
-			if path != "":
-				var snap := _snapshot()
-				_reign_writing = preload("res://scripts/perf_tools.gd").task("nav_world", func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
+	if _reign_writing >= 0 and not WorkerThreadPool.is_task_completed(_reign_writing):
 		return
-	var most := int(Data.num("ground", "nav.drift_at_once", 2))
-	if _out >= most:
-		return
-	var cam: Camera3D = (Engine.get_main_loop() as SceneTree).root.get_camera_3d() if Engine.get_main_loop() is SceneTree else null
-	var at := Vector2i.ZERO
-	if cam:
-		at = Vector2i(floori(cam.global_position.x / _chunk_size()), floori(cam.global_position.z / _chunk_size()))
-	var best: Variant = null
-	var best_d := 1 << 30
-	for job in _drift:
-		var c: Vector2i = job[1]
-		var d := maxi(absi(c.x - at.x), absi(c.y - at.y))
-		if d < best_d:
-			best_d = d
-			best = job
-	_drift.erase(best)
-	var ch: Dictionary = _chunks[best[0]][best[1]]
-	ch["packed"] = false
-	ch["drifting"] = true  # named so in why_packed (_note_why)
-	_drifted += 1
-	_enqueue(best)
+	var path := reign_pack_path()
+	_edited = 0  # no reign (a probe): nothing to write
+	if path != "":
+		var snap := _snapshot()
+		_reign_writing = preload("res://scripts/perf_tools.gd").task("nav_world", func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
 
 
 ## Measured 2026-12-03 in the bake (32 threads): 3-6 chunks a second with "0 baking" in every log line, 1,644 of 4,830
@@ -861,9 +898,9 @@ static func _feed_drift() -> void:
 ## between frames) and sends every read at once (_base_of). Play keeps the budget, with as many out as the machine has
 ## cores (nav.at_once is the least).
 static func _dispatch() -> void:
-	if _queue.is_empty() and _drift.is_empty() and _drifted == 0:
-		return  # nothing to send and nothing to put right: no walk
-	_feed_drift()
+	_write_reign_pack()
+	if _queue.is_empty():
+		return  # nothing to send: no walk
 	var cores := OS.get_processor_count()
 	var most := cores * int(Data.num("ground", "nav.bake_at_once_per_core", 2)) if Kept.baking else maxi(int(Data.num("ground", "nav.at_once", 3)), cores)
 	if _out >= most or _queue.is_empty():
@@ -897,7 +934,11 @@ static func _dispatch() -> void:
 		var faces := _faces(c)
 		PerfTools.add("nav_world.faces", Time.get_ticks_usec() - f1)  # the land's heights copied (LandFaces): its triangles are made on the worker
 		if not Kept.baking:
-			_note_why(kind, ch, inputs, c)
+			_edited += 1
+			if _from_pack and String(ch["sig"]) == "":
+				WorldStore.built("nav", "%s %s not in the pack" % [kind, c])  # the pack lacks it: a stale bake
+			elif _from_pack:
+				WorldStore.edited("nav")  # the realm changed it
 		if kind == &"walk":
 			_why(ch, inputs)
 		ch["out"] = true
@@ -955,29 +996,6 @@ static func _in_turn() -> Array:
 				if int(i) >= 0:
 					order.append(i)
 	return order
-
-
-## Why a chunk is baked in play (load_builds_probe prints it): not laid from the pack at all, or laid from it and found
-## to differ (the walk map names the inputs that moved; the other maps their signature). Kind and reason -> [count, a few
-## chunks].
-static func _note_why(kind: StringName, ch: Dictionary, inputs: Dictionary, c: Vector2i) -> void:
-	var reason := "not from the pack"
-	if bool(ch.get("packed", false)) or bool(ch.get("drifting", false)):
-		ch.erase("drifting")
-		reason = "packed, signature differs"
-		if kind == &"walk":
-			var from: Dictionary = ch.get("from", {})
-			var moved: Array = []
-			for k in inputs.get("parts", {}):
-				if inputs["parts"][k] != from.get(k):
-					moved.append(String(k))
-			reason = "packed, moved: " + (",".join(moved) if not moved.is_empty() else "none (from %s)" % ("kept" if not from.is_empty() else "empty"))
-	var key := "%s %s" % [kind, reason]
-	var w: Array = why_packed.get(key, [0, []])
-	w[0] = int(w[0]) + 1
-	if (w[1] as Array).size() < 4:
-		(w[1] as Array).append("%s %s->%s" % [c, String(ch["sig"]).left(20), String(inputs["sig"]).left(20)])
-	why_packed[key] = w
 
 
 ## What changed in chunk `ch` since its last bake, counted by cause (GOC_PERF_PROBE, nav_world.why.<cause>: shapes what
@@ -1252,7 +1270,6 @@ static func _take_reads() -> void:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
 	var frame := Engine.get_process_frames()
-	var streaming := _streaming()
 	for r: Array in back:
 		if int(r[2]) != _gen:
 			continue  # read for an earlier start
@@ -1262,10 +1279,7 @@ static func _take_reads() -> void:
 		kept[5] = frame
 		_base[c] = kept
 		PerfTools.add("nav_world.read", int(r[3]))  # on a worker: outlines, their order, the hashes
-		if streaming:
-			_dirty[c] = true  # judged once the realm stands
-		else:
-			_judge(c, _with_held(c, kept), now)
+		_judge(c, _with_held(c, kept), now)
 
 
 ## A chunk's base with the held ground over it (a regiment's block, an engine): the claims' own outlines, cheap to
@@ -1588,7 +1602,6 @@ static func _bake(gen: int, kind: StringName, c: Vector2i, land: LandFaces, inpu
 		NavigationServer3D.bake_from_source_geometry_data(nm, src)
 		_lock.lock()
 		baked += 1
-		PerfTools.built("nav")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		_lock.unlock()
 		layers[layer] = nm
 	_lock.lock()
@@ -1789,7 +1802,6 @@ static func _land_done() -> void:
 		var regions: Dictionary = ch["regions"]
 		var layers: Dictionary = d[3]
 		ch["meshes"] = layers  # write_pack and the reign's pack (the server keeps no copy to read back)
-		ch["packed"] = d.size() > 6  # laid from a pack: a difference found later drifts (_drift), never stalls the realm
 		if d.size() > 7 and not (d[7] as Dictionary).is_empty():
 			ch["from"] = d[7]  # what the bake's inputs hashed to: _why names what play changed
 		for layer: StringName in LAYERS:
@@ -1808,7 +1820,8 @@ static func _land_done() -> void:
 			ch["built"] = built
 			NavigationServer3D.region_set_navigation_mesh(regions[layer], layers[layer])
 		PerfTools.add("nav_world.bake", int(d[4]))
-		_dirty[c] = true  # judged again against what stands now: a change while it was out is baked in turn
+		if d.size() <= 6:
+			_dirty[c] = true  # a bake: judged again against what stands now, so a change while it was out is baked in turn
 		if (_pending[kind] as Dictionary).erase(c) and (_pending[kind] as Dictionary).is_empty():
 			var regs: Array = []
 			for cc in _chunks[kind]:
