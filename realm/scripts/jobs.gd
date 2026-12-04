@@ -80,12 +80,8 @@ static func request(path: String, hint := "") -> Error:
 	if fresh:
 		_ld[path] = [ResourceLoader.THREAD_LOAD_IN_PROGRESS, null]
 		_ld_queue.append([path, hint])
-	if _ld_threads.is_empty():
-		for i in maxi(LOADERS, 1):
-			var t := Thread.new()
-			t.start(_ld_loop)
-			_ld_threads.append(t)
 	_ld_mutex.unlock()
+	_ld_keep()
 	if fresh:
 		_ld_sem.post()
 	return OK
@@ -124,10 +120,12 @@ static func _ld_loop() -> void:
 	while true:
 		_ld_sem.wait()
 		_ld_mutex.lock()
-		var job: Variant = _ld_queue.pop_front() if not _ld_queue.is_empty() else null
+		var job: Variant = _ld_queue.pop_front() if not _ld_queue.is_empty() else []
 		_ld_mutex.unlock()
 		if job == null:
-			break
+			break  # only _ld_stop's own null ends a loader
+		if (job as Array).is_empty():
+			continue  # a wake with nothing queued never ends a loader (the realm-forming hang: every loader gone, reads out forever)
 		var res: Resource = ResourceLoader.load(job[0], job[1]) if ResourceLoader.exists(job[0], job[1]) else null
 		_ld_mutex.lock()
 		if _ld.has(job[0]) and int(_ld[job[0]][0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -137,6 +135,7 @@ static func _ld_loop() -> void:
 
 ## load()'s finished reads handed over (main thread, from _process).
 static func _ld_apply() -> void:
+	_ld_keep()
 	if _ld_then.is_empty():
 		return
 	_ld_mutex.lock()
@@ -153,7 +152,30 @@ static func _ld_apply() -> void:
 			(e[1] as Callable).call(res)
 
 
+## Keeps LOADERS loader threads running: one that ended (it may not, but if it did every read it held would stay out
+## forever and the loading card would wait on SceneCache for ever: the realm-forming hang) is joined and replaced.
+## Asked on every request and once a frame (_ld_apply); _ld_stop sets _ld_stopping so a quitting game starts none.
+static var _ld_stopping := false
+static func _ld_keep() -> void:
+	if _ld_stopping:
+		return
+	_ld_mutex.lock()
+	var alive: Array = []
+	for t: Thread in _ld_threads:
+		if t.is_alive():
+			alive.append(t)
+		else:
+			t.wait_to_finish()
+	while alive.size() < maxi(LOADERS, 1):
+		var t := Thread.new()
+		t.start(_ld_loop)
+		alive.append(t)
+	_ld_threads = alive
+	_ld_mutex.unlock()
+
+
 static func _ld_stop() -> void:
+	_ld_stopping = true
 	_ld_mutex.lock()
 	for t in _ld_threads:
 		_ld_queue.push_front(null)
