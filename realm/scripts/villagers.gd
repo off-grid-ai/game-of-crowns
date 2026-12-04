@@ -34,6 +34,9 @@ var _mats: Array[StandardMaterial3D] = []
 var _skin := StandardMaterial3D.new()
 var _check := 0.0
 var people = preload("res://scripts/people.gd").new()
+const People := preload("res://scripts/people.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every model read ahead on the loader threads
+const Jobs := preload("res://scripts/jobs.gd")  # the moves' library's read (people.gd warm)
 const TownLife := preload("res://scripts/town_life.gd")
 const TownScenes := preload("res://scripts/town_scenes.gd")  # the director: the day's parts (block)
 const Works := preload("res://scripts/works.gd")  # the working buildings and their hands
@@ -311,6 +314,15 @@ var _spawning := {}
 ## down on the walk map, and only a town in `crowds` is set down (_step), so the crowd still appears as one.
 func _spawn(id: int) -> void:
 	_spawning[id] = true
+	# Nobody is made from a model still being read: people.make would wait on the loader on the main thread (new
+	# chronicle 2026-12-04 18:16: one villager's make held a frame 1.6 s while the boot's reads were out). The crowd
+	# waits, frame by frame, until every model and the moves' library are held (tools/villagers_spawn_probe.gd).
+	People.warm()
+	while not SceneCache.done() or Jobs.status(People.LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await PerfTools.next_frame(&"villagers:reads")
+		if not towns.towns.has(id) or not is_instance_valid(towns.towns[id]["node"]):
+			_spawning.erase(id)
+			return
 	var town: Dictionary = towns.towns[id]
 	# Its people dressed as its rank and holder dress them (people.gd cloth_pick; the holder's colour from his banner).
 	var mourning := bool(town["data"].get("grief", false))
