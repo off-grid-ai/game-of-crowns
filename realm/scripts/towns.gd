@@ -796,7 +796,8 @@ func _footprint_rect(root: Node3D, at: Vector3, size: Vector2, rot: float, top :
 ## oblique a town's houses hide the people, props and stalls behind them, and Godot culled none; project.godot
 ## rendering/occlusion_culling): one OccluderInstance3D a town, a prism inside each building that stands high enough
 ## (its footprint drawn in toward its middle by towns.json occlude.inset, up to occlude.height of its roof's height
-## over its ground), not the castle's (its walls ring an open bailey), made as the town is raised, so it is kept in the
+## over its ground), not the castle's (its walls ring an open bailey: its curtain, towers and keep get boxes of their own,
+## occluders.gd), made as the town is raised, so it is kept in the
 ## town's file. Drawn small, inside the walls, so nothing pops. A batch is culled whole: the win is on bodies and props.
 ## `standing`: the town a grown town's additions (`root`, _grow_town) go onto, where its castle stands.
 func _occlude(root: Node3D, standing: Node3D = null) -> void:
@@ -849,6 +850,10 @@ func _occlude(root: Node3D, standing: Node3D = null) -> void:
 			idx.append_array(PackedInt32Array([a, b, a + 1, b, b + 1, a + 1]))  # a side
 		for j in range(1, n - 1):
 			idx.append_array(PackedInt32Array([first + 1, first + j * 2 + 1, first + (j + 1) * 2 + 1]))  # the top
+	if castle:
+		var walls: Array = preload("res://scripts/occluders.gd").castle(castle, verts.size())  # its curtain, towers and keep, never its yard
+		verts.append_array(walls[0])
+		idx.append_array(walls[1])
 	if verts.is_empty():
 		return
 	var occ := ArrayOccluder3D.new()

@@ -1,0 +1,28 @@
+# Culling audit (2026-12-04)
+
+Mac: "I don't want to render anything that's not visible on the screen... the way actual game devs would do it."
+Read from the code at origin/main 1a42d6e1. Nothing was rendered or measured: the gains are estimates [est] for the
+supervisor's batched frame census (draw_census.gd, GOC_PERF_PROBE) to confirm.
+
+## Already in place (no action)
+- Occlusion culling is on: `realm/project.godot:56` `use_occlusion_culling=true`, `:44` `bvh_build_quality=2`.
+- Towns bake one `OccluderInstance3D` each: a prism inside every building (towns.gd `_occlude`, ~line 802; towns.json `occlude`), kept in the town file.
+- Town batches are split by cell (towns.gd `_flush`: 12-unit cells, props 24) with HLOD (`_hlod`: whole mesh below `view_tier.near_below`, low mesh to its reach, dithered fade-self crossover). Small details fade out by the far tier (`detail`).
+- Bulk copies are batched per 32-unit cell (64 for far reach), each with a visibility range (bulk.gd `_add_one`, `_make`). Shadows are off by default.
+- Woods use 4 tiers per 32-unit chunk with ranges (forest.gd `_tier`). Grass, crops, tufts and particles have ranges too.
+- Sun: 2 splits, reach stepped 20-90 by zoom (main.gd `_update_labels` ~1145). Smooth has no sun shadows. The moon has no shadow. No omni light casts a shadow except the interior's one.
+- Off screen: every body gets a `VisibleOnScreenEnabler3D` (on_screen.gd, view_tier.gd ~246), and ViewTier OFF/FAR stop life.
+
+## Gaps, ranked by expected gain
+
+1. **Castles hid nothing** (DONE in this change). Where: towns.gd `_occlude` skipped the castle (`fp == castle_poly`) because a prism over its footprint hid the bailey. Cost: the curtain, towers and keep are the tallest solid stone in a town. At the low oblique they hide the town, camp and woods behind them, but everything behind still drew. Fix: `realm/scripts/occluders.gd` builds boxes inside each curtain run, each tower and the keep (castle.json `occlude`), never over the yard or the gate passage. They go into the town's own occluder, so they bake with it. Hook: 4 lines in towns.gd `_occlude`. Guard: `realm/tools/castle_occluder_probe.gd`. kept.json is bumped 23 -> 24, **so the bake must run again**. Gain [est]: medium on castle towns at the low oblique, nothing from above.
+2. **Hills hide nothing.** Where: no occluder for the land (terrain.gd, land3d.gd, realm_chunks.gd). The far woods layer stands everywhere (forest.gd `start`: `_far` reach 0.0) and its map tier never ends (forest.gd `_tier(... MAP - 2.0, 0.0 ...)`, ~line 132; camera far 2000, camera_rig.gd:102). Cost: at the low oblique, every wood chunk behind a ridge still draws its card and map batches. Relief runs -20 to 40 units, so ridges are big. Fix (as Unreal's HZB and Godot's docs do it): one `ArrayOccluder3D` per realm chunk, a coarse height grid (about 4 units a step) sunk `margin` under the lowest ground in each step, so it can only hide what really stands behind a hill. Bake it with the realm chunks (realm_chunks.gd `keep`) and load it with the chunk. Owner: the realm-chunks/terrain builder. Bump kept. Gain [est]: high in hilly views, nothing on flat land or from above.
+3. **Pops at the end of a range, not fades.** Where: bulk.gd `_make` (fade mode unset, so disabled), countryside.gd `_fade` ~631, crops ~822, tufts ~1279, forest.gd `_tier` ~153, towns.gd `_fade_beyond` ~2569: all `VISIBILITY_RANGE_FADE_DISABLED`. Cost: look, not frame time. Fix: `FADE_SELF` (as towns' `detail` and `_hlod` already do), or `FADE_DEPENDENCIES` for the woods' tier pairs. Godot draws an instance in the alpha pass only while it is inside its margin, so the cost is small and only in that band. Not done here: it's a look change in other builders' files, and it adds a little cost.
+4. **Lights have no distance fade.** Where: town_life.gd 859/1415/1832, town_scenes.gd 1255, traffic.gd 258, castle_life.gd 622, fire.gd 213/753, scene_kinds/sack.gd 42. (decisions_world.gd 435 and roadside.gd 521 already fade.) Cost: a light far off but in the frustum still takes a slot in every cluster it touches (`max_clustered_elements` 4096) and gets shaded. Fix: `distance_fade_enabled`, begin about `view_tier.far_from`, length 25%, with the number in camera.json. Gain [est]: small, more at night and in sieges. Owners: those files' builders.
+5. **The far crowd is one box.** Where: bulk.gd `stream`/`send` (vat_crowd.gd owns the caller). Cost: the whole town's far crowd draws if any part of the town is on screen. One draw, all vertices. Fix: one stream per town quarter only if the census shows the crowd's vertex cost matters. Splitting adds draws. Gain [est]: low.
+6. **Shadow casters ignore occlusion.** Godot's occlusion culling only applies to the camera pass, so shadow passes draw every caster in the light's frustum. With 2 splits and reach at most 90 this is already bounded. Remaining lever: make sure HLOD low meshes and props don't cast past the first split (`cast_shadow` off on `detail`, already done). Gain [est]: low.
+7. **Per-frame scripts off screen.** 68 scripts have `_process`. Bodies stop off screen (on_screen.gd) and town life stops by tier. The main-thread hot spots (town_life, people, villagers, see docs/perf/play_session.html) belong to the builders in those files. This isn't render culling. No action here.
+
+## Hooks for other builders
+- No bake.gd hook is needed for item 1: towns bake their occluder inside towns.gd `_occlude`, which the bake already runs. **Run tools/bake.gd once for kept version 24.**
+- Item 2 hook (when built): realm_chunks.gd `keep()` adds `Occluders.land(ground, cell)` to each chunk's root before packing.
