@@ -8,6 +8,7 @@ extends Node3D
 const Real := preload("res://scripts/realistic.gd")  # the asset catalogue (realm/data/assets.json)
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const PoliticalOverlay := preload("res://scripts/political_overlay.gd")  # how long a scar shows
+const Kept := preload("res://scripts/kept.gd")  # the bake's files
 static var STUMPS: Array = Real.variants("stump")
 const CHAR := Color(0.22, 0.19, 0.17)  # the stump's own wood, blackened
 static var RUINS: Array = Real.variants("ruin_wall") + Real.variants("ruin_abbey")  # the razed town's walls, when the kit holds them
@@ -42,7 +43,8 @@ func _process(_delta: float) -> void:
 			_whole(d[0].get_parent())  # the ring stood: the place is whole
 			continue
 		var p: Vector3 = d[2]
-		terrain.clear_around(p, 0.55)  # the tree that stood here burned
+		if not d[5]:
+			terrain.clear_around(p, 0.55)  # the tree that stood here burned
 		if not _ring.has(d[1]):
 			_ring[d[1]] = []
 		_ring[d[1]].append(Transform3D(Basis(Vector3.UP, float(d[3])).scaled(Vector3.ONE * float(d[4])), Vector3(p.x, terrain.height_at(p.x, p.z) - 0.02, p.z)))
@@ -52,7 +54,7 @@ func _process(_delta: float) -> void:
 	var w: Array = _waiting[key]
 	_waiting.erase(key)
 	var pt := Time.get_ticks_usec()
-	_shown[key] = _place(w[0], w[1], w[2], w[3])
+	_shown[key] = _place(w[0], w[1], w[2], w[3], _baked(key, w[3]))
 	_shown[key].set_meta("turn", w[4])
 	if not w[3]:
 		_whole(_shown[key])  # no burnt ring to wait for
@@ -69,6 +71,34 @@ func _whole(place: Node3D) -> void:
 	var tile: Vector2i = place.get_meta("tile")
 	var c: Vector3 = terrain.world_pos(tile.x, tile.y)
 	Ground.stands(place, Rect2(c.x - terrain.TILE, c.z - terrain.TILE, terrain.TILE * 2.0, terrain.TILE * 2.0))
+	if Kept.baking:  # what it felled goes into the kept land (tools/bake.gd keep_chunks): a load fells none of it again
+		_stood_marks()[place.get_meta("stood")] = true
+		Kept.keep_bytes(_stood_path(), var_to_bytes(_stood))
+
+
+## The places the bake stood, by their mark and whether their ring burned ("sack:16:40:true"): what they felled is in
+## the bake's kept land, so play stands them without felling a tree (2026-12-04: every load felled the opening's burnt
+## rings and ruins again). A place razed in play is not among them and fells its own.
+static var _stood := {}
+static var _stood_read := false
+static func _stood_path() -> String:
+	return Kept.path("ruins", "stood", "bin")
+
+
+static func _stood_marks() -> Dictionary:
+	if not _stood_read:
+		_stood_read = true
+		var path := _stood_path()
+		if not Kept.baking and Kept.has(path):
+			var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
+			if got is Dictionary:
+				_stood = got
+	return _stood
+
+
+## Whether the bake stood this place as it is to stand now (its land already felled), never while baking.
+func _baked(key: String, burning: bool) -> bool:
+	return not Kept.baking and _stood_marks().has("%s:%s" % [key, burning])
 
 
 ## The marks as the world reports them: places what they leave, takes away
@@ -109,11 +139,13 @@ func show_marks(marks: Array, turn: int) -> void:
 				stumps.queue_free()
 
 
-func _place(kind: String, tx: int, ty: int, burning: bool) -> Node3D:
+## `felled`: the bake stood it so (_baked): the land round it is kept felled, nothing is cleared again.
+func _place(kind: String, tx: int, ty: int, burning: bool, felled := false) -> Node3D:
 	var at: Vector3 = terrain.world_pos(tx, ty)
 	var node := Node3D.new()
 	node.name = "%s_%d_%d" % [kind, tx, ty]
 	node.set_meta("tile", Vector2i(tx, ty))
+	node.set_meta("stood", "%s:%d:%d:%s" % [kind, tx, ty, burning])  # its key in the bake's list (_stood)
 	add_child(node)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(tx, ty))
@@ -130,8 +162,8 @@ func _place(kind: String, tx: int, ty: int, burning: bool) -> Node3D:
 				for i in n:
 					var p := Vector3((tx + dx + rng.randf_range(0.1, 0.9)) * terrain.TILE, 0, (ty + dy + rng.randf_range(0.1, 0.9)) * terrain.TILE)
 					# Each stump stands in its own turn (_process), a few a frame.
-					_stumps_due.append([stumps, STUMPS[rng.randi() % STUMPS.size()], p, rng.randf() * TAU, rng.randf_range(0.8, 1.3)])
-		_stumps_due.append([stumps, "", Vector3.ZERO, 0.0, 0.0])  # the ring's end: its stumps drawn as one batch per kind
+					_stumps_due.append([stumps, STUMPS[rng.randi() % STUMPS.size()], p, rng.randf() * TAU, rng.randf_range(0.8, 1.3), felled])
+		_stumps_due.append([stumps, "", Vector3.ZERO, 0.0, 0.0, felled])  # the ring's end: its stumps drawn as one batch per kind
 	if kind == "razed":
 		# Where the town stood: its broken walls and the rubble of its hall.
 		var kit := preload("res://scripts/realistic.gd")
@@ -142,7 +174,8 @@ func _place(kind: String, tx: int, ty: int, burning: bool) -> Node3D:
 				continue
 			var off := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6)) * (1.0 + i)
 			var p := at + off
-			terrain.clear_around(p, 1.2)
+			if not felled:
+				terrain.clear_around(p, 1.2)
 			r.position = Vector3(p.x, terrain.height_at(p.x, p.z) - 0.05, p.z)
 			r.rotation.y = rng.randf() * TAU
 			_coarse(r, RUIN_LOD_BIAS)
