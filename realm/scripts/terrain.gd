@@ -49,7 +49,7 @@ func build(map: Dictionary) -> void:
 	_noise.seed = 7
 	_noise.frequency = 0.08
 	_land_key = str(hash([width, height, terrain, land.get_size() if land else Vector2i.ZERO]))
-	_lay_town_ground()  # the starting towns' levelled plots, baked (town_ground.gd): drawn with the land, never replayed
+	await _lay_town_ground()  # the standing towns' levelled plots, baked (town_ground.gd): drawn with the land, never replayed
 	# Built in stages with a frame between each, so the window keeps answering
 	# the system while the realm forms (no spinning cursor).
 	built = false
@@ -314,6 +314,7 @@ func flatten(at: Vector3, size: Vector2, yaw: float, h: float, margin := 0.35, m
 			_graded_k[i] = k
 			var v := lerpf(old, h, k)
 			land.set_pixel(x, z, Color(v, 0, 0, 1))
+			TownGround.note(i)  # the marking town's own levelling (town_ground.gd: kept as its ground by the bake)
 			if data:
 				data.set_height(Vector3(x / per, 0, z / per), v)
 	var area := Rect2(at.x - reach, at.z - reach, reach * 2.0, reach * 2.0)
@@ -349,23 +350,36 @@ func _ungraded_at(wx: float, wz: float) -> float:
 	return lerpf(top, bottom, z - z0)
 
 
-## The heights the starting realm's towns levelled (flatten), as the bake kept them (town_ground.gd), laid into the land
-## before it is drawn, with how strongly each pixel was levelled: a town read back over them levels nothing again, and
-## one raised later measures on the land before any levelling, as it would have.
+## The heights the towns standing in the reign levelled (flatten), as the bake kept them town by town (town_ground.gd),
+## laid into the land before it is drawn, with how strongly each pixel was levelled: a town read back over them levels
+## nothing again, and one raised later measures on the land before any levelling, as it would have. The towns standing
+## are the world's (the store's cities): a moment's wait for the first /world when the map came first; none without a
+## store (the bake's bare land).
 func _lay_town_ground() -> void:
-	var d: Dictionary = TownGround.of(_land_key)
-	if d.is_empty() or land == null or land.get_width() != int(d["w"]) or land.get_height() != int(d["h"]):
+	var st: Node = Awareness.store()
+	if st == null or land == null:
+		return
+	var t0 := Time.get_ticks_msec()
+	while is_instance_valid(st) and st.rec("cities") == null and Time.get_ticks_msec() - t0 < 10000:
+		await PerfTools.next_frame(&"terrain:cities")
+	if not is_instance_valid(st):
+		return
+	var ats := []
+	for c in st.rec("cities", []):
+		ats.append(Vector2i(int(c.get("x", -1)), int(c.get("y", -1))))
+	var d := TownGround.lay(_land_key, terrain, ats, land.get_width(), land.get_height())
+	var idx: PackedInt32Array = d["h_idx"]
+	if idx.is_empty():
 		return
 	var hs := land.get_data().to_float32_array()
 	_ungraded = hs.duplicate()
 	_graded_k = PackedFloat32Array()
 	_graded_k.resize(hs.size())
-	var idx: PackedInt32Array = d["h_idx"]
 	var val: PackedFloat32Array = d["h_val"]
 	var k: PackedFloat32Array = d["h_k"]
-	for j in idx.size():
-		hs[idx[j]] = val[j]
-		_graded_k[idx[j]] = k[j]
+	for j2 in idx.size():
+		hs[idx[j2]] = val[j2]
+		_graded_k[idx[j2]] = k[j2]
 	land = Image.create_from_data(land.get_width(), land.get_height(), false, Image.FORMAT_RF, hs.to_byte_array())
 
 

@@ -187,6 +187,7 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 ## imported textures, in LAYERS' order. The game reads only this; nothing about the layers is built at run time.
 const LAYER_SET := "res://assets/ground/terrain3d/layers.tres"
 const Jobs := preload("res://scripts/jobs.gd")
+const TownGround := preload("res://scripts/town_ground.gd")  # each baked town's ground, laid with the land
 
 
 ## A ground layer's two textures (albedo with height, normal with roughness), the one
@@ -810,6 +811,7 @@ func paint_mud(at: Vector3, r: float, seed: int) -> void:
 			var d := Vector2(x - at.x, z - at.z).length() / (r * (0.85 + 0.3 * noise.get_noise_2d(x, z)))
 			if d < 1.0 and land.data.has_regionp(p):
 				land.data.set_control_auto(p, false)
+				TownGround.note_worn(p, step)  # the marking town's own mud (town_ground.gd: kept as its ground by the bake)
 				if d < 0.7:
 					land.data.set_control_base_id(p, MUD)
 					land.data.set_control_blend(p, 0.0)

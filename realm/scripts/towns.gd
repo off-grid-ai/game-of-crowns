@@ -16,7 +16,7 @@ var terrain: Node3D
 var towns := {}  # city id -> {node, signature, data}
 
 var _builder = preload("res://scripts/house_builder.gd").new()
-const DIRT := "res://assets/ground/painted_v2/earth.png"  # the painted ground's bare earth (yards, worn ground)
+const DIRT := "res://assets/ground/terrain3d/dirt-paint.png"  # the ground's own bare earth (yards, worn ground; tools/pack_ground.gd)
 const ROAD_TEX := "res://assets/ground/painted_v2/dirt_road.png"  # the painted ground's road (streets, lanes, tracks)
 ## Field crops by kind, each tinted dirt until its own texture is delivered.
 const SQUARE_TEX := "res://assets/ground/painted_v2/setts.png"  # the painted ground's setts (the squares and paved streets; towns.json paving.texture)
@@ -1181,7 +1181,9 @@ func _square_trees(root: Node3D, center: Vector3, square_r: float, ways: Array, 
 var _imprint: Array = []
 func world(op: String, args: Array) -> void:
 	_imprint.append([op, args])
+	TownGround.writer = Vector2i(floori(_center.x / terrain.TILE), floori(_center.z / terrain.TILE))  # whose mark (town_ground.gd note)
 	_mark(op, args)
+	TownGround.writer = Vector2i(-1, -1)
 
 
 func _mark(op: String, args: Array) -> void:
@@ -1205,26 +1207,27 @@ func _mark(op: String, args: Array) -> void:
 
 ## A town's marks on the world (world), made again for a town read back from disk, a few a step on the frame's pot
 ## (_pace: a big town's hundreds of marks, its fires and its colours were one frame, resume.towns ~2 s in 10 s of play);
-## the ground is redrawn as a raised town's is (_raise's grading step). Only the marks the bake did not lay: the
-## starting towns' are in the baked ground and woods (town_ground.gd, keep_ground), so a town at tile `at` read back as
-## baked replays none, and one grown in a reign only what it added.
+## the ground is redrawn as a raised town's is (_raise's grading step). Only the marks not laid with the land: a baked
+## town standing when the land formed has its ground laid from the bake (town_ground.gd, keep_ground) and its fellings
+## in the kept woods, so read back at tile `at` it replays none, and one grown in a reign only what it added.
 func imprint(root: Node3D, at := Vector2i(-1, -1)) -> void:
 	var marks: Array = root.get_meta("imprint", [])
 	for e in marks.slice(TownGround.laid(terrain.land_key(), at, marks)):
+		TownGround.writer = Vector2i(floori(root.position.x / terrain.TILE), floori(root.position.z / terrain.TILE))  # whose mark (town_ground.gd note)
 		_mark(String(e[0]), e[1])
+		TownGround.writer = Vector2i(-1, -1)
 		PerfTools.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		await _pace()
 
 
-## The bake's (tools/bake.gd, the starting realm, once its towns stand): the ground they levelled and wore kept for this
-## land, with every standing town's marks by its tile (town_ground.gd). What was kept, said.
+## The bake's (tools/bake.gd, wherever it stands towns): each standing town's ground, the heights it levelled and the
+## ground it wore, kept beside its town file with its marks (town_ground.gd). What was kept, said.
 func keep_ground() -> String:
 	var by_tile := {}
 	for id in towns:
 		var t: Dictionary = towns[id]
 		if is_instance_valid(t["node"]):
-			var at := TownStore.at_of(t["data"])
-			by_tile["%d_%d" % [at.x, at.y]] = ((t["node"] as Node).get_meta("imprint", []) as Array).duplicate(true)
+			by_tile[TownStore.at_of(t["data"])] = ((t["node"] as Node).get_meta("imprint", []) as Array).duplicate(true)
 	var l3: Node3D = terrain.land3d
 	var data = l3.land.data if l3 and l3.get("land") else null
 	var raw: Image = l3._control_kept(l3.control_path(terrain), terrain) if data else null
@@ -1232,10 +1235,10 @@ func keep_ground() -> String:
 	if data and raw:
 		now = data.layered_to_image(Terrain3DRegion.TYPE_CONTROL)
 		now = now.get_region(Rect2i(Vector2i.ZERO, raw.get_size())) if now and now.get_width() >= raw.get_width() and now.get_height() >= raw.get_height() else null
-	return TownGround.keep(terrain.land_key(), terrain.land, terrain.get("_graded_k"), raw, now, by_tile)
+	return TownGround.keep(terrain.terrain, by_tile, terrain.land, terrain.get("_graded_k"), raw, now)
 
 
-const TownGround := preload("res://scripts/town_ground.gd")  # the starting towns' marks, baked into the ground
+const TownGround := preload("res://scripts/town_ground.gd")  # each baked town's ground, laid with the land
 
 
 ## A town read back from its file made ready to stand, off the tree, step by step on the pot: its marks on the world,
@@ -2458,16 +2461,35 @@ static func cell_of(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x / BATCH_CELL), floori(at.z / BATCH_CELL))
 
 
+## A town's small things (detail kinds that are nobody's home: barrels, crates, goods, yard clutter) batched by a
+## wider cell than its buildings (towns.json prop_cell, town-local units). 2026-12-03, Kingsmere: 2445 draw calls a frame
+## for a GPU 6% busy and a main thread at 146 ms; each batch is a draw (one a surface, again in the depth pass), and a
+## prop kind with a copy or two in each 12-unit cell drew a batch a cell. A 24 cell is a quarter of those batches. A
+## batch's draw distance is measured from its box's middle, so its reach grows by the half-diagonal the cell gained:
+## nothing goes sooner than it did (a few more far triangles, which the idle GPU takes). Homes keep BATCH_CELL: their
+## place in their cell's batch is what fire.gd and _hide_home hide a house by.
+static var PROP_CELL: float = maxf(Data.num("towns", "prop_cell", 24.0), BATCH_CELL)
+static func prop_cell_of(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / PROP_CELL), floori(at.z / PROP_CELL))
+static var PROP_REACH_ADD: float = (PROP_CELL - BATCH_CELL) * 0.7072  # the half-diagonal the wider cell gained
+
+
 func _flush(root: Node3D) -> void:
 	var raw := {}  # every copy as placed, by batch key: what a town that grows lays its new copies beside (_grow_town)
 	var in_cell := {}  # kind -> {its copy's place among the kind's: its place in its cell's batch}
+	var home_kinds := {}  # kinds someone lives in: always by BATCH_CELL (their place in their cell's batch is the house)
+	for h in root.get_meta("homes", []):
+		if (h as Array).size() >= 4:
+			home_kinds[String(h[3])] = true
 	for key: String in _batch:
 		var kind := key.get_slice("@", 0)
 		var xfs: Array = _batch[key]
 		raw[key] = xfs.duplicate()
+		var wide := is_detail(kind) and not home_kinds.has(kind)  # a prop: the wider cell (PROP_CELL)
 		var cells := {}  # cell -> the places of its copies among the kind's
 		for i in xfs.size():
-			(cells.get_or_add(cell_of((xfs[i] as Transform3D).origin), []) as Array).append(i)
+			var o: Vector3 = (xfs[i] as Transform3D).origin
+			(cells.get_or_add(prop_cell_of(o) if wide else cell_of(o), []) as Array).append(i)
 		if key == kind:
 			in_cell[kind] = {}
 		for cell: Vector2i in cells:
@@ -2480,8 +2502,11 @@ func _flush(root: Node3D) -> void:
 			for part in Real.parts(kind):
 				var mmi := Batch.make("", part[0], cx.map(func(x: Transform3D) -> Transform3D: return x * part[1]))
 				mmi.set_meta("kind", kind)  # which kit model it batches (fire.gd finds a burnt house's place in it)
-				mmi.set_meta("cell", cell)  # which cell of the town (cell_of): a home's batch is its cell's
-				if is_detail(kind):
+				mmi.set_meta("cell", cell)  # which cell of the town (cell_of; a prop's prop_cell_of): a home's batch is its cell's
+				if wide:
+					mmi.set_meta("prop_cell", true)  # its cell counted in PROP_CELL, never compared with cell_of
+					detail(mmi, _reach_for(kind) + PROP_REACH_ADD)  # a prop, cart or stall: gone by the far tier, faded, never sooner than in its 12 cell
+				elif is_detail(kind):
 					detail(mmi, _reach_for(kind))  # a prop, cart or stall: gone by the far tier, faded
 				else:
 					_fade_beyond(mmi, _reach_for(kind))
