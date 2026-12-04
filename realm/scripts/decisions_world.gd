@@ -25,6 +25,7 @@ const Mover := preload("res://scripts/mover.gd")
 const Particles := preload("res://scripts/particles.gd")
 const Towns := preload("res://scripts/towns.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget
+const PerfTools := preload("res://scripts/perf_tools.gd")  # the one way a staged loop waits for the next frame
 const CROWN := {"name": "The Crown", "crown": true}
 const CROWN_RED := Color(0.72, 0.13, 0.16)
 const PLANTED := 0.45  # a planted standard's height, as the scenes plant theirs
@@ -236,7 +237,7 @@ func _process_timed(delta: float) -> void:
 	# town's marks in one tick: 229-244 ms, 2026-11-20).
 	var raised := 0
 	for key in _raise_q.keys():
-		if (raised > 0 and not ViewTier.spend_ok(&"decisions")):
+		if _raising or (raised > 0 and not ViewTier.spend_ok(&"decisions")):
 			_t = float(CFG.get("every", 1.0))  # looked over again next frame
 			break
 		_raise(key, _raise_q[key])
@@ -260,18 +261,35 @@ func _raise(key: String, w: Array) -> void:
 	rng.seed = hash(key)
 	var centre: Vector3 = (node as Node3D).global_position
 	var house: Dictionary = main._houses.get(int((town.get("data", {}) as Dictionary).get("owner", -1)), {})
+	# Built a piece at a time on the frame's budget (a garrison's twenty men in one frame were 230-500 ms on Mac's
+	# screen, 2026-12-04): hidden while it is built, then eased in whole. One mark is built at a time.
+	_marks[key] = {"root": root, "sig": int(w[2])}
+	root.visible = false
+	_raising = true
 	match String(w[1]):
 		"unrest":
-			_unrest(root, node, centre, house, int(w[2]), rng)
+			await _unrest(root, node, centre, house, int(w[2]), rng)
 		"feast":
-			_feast(root, node, centre, house, rng)
+			await _feast(root, node, centre, house, rng)
 		"levy":
-			_levy(root, node, centre, id, rng)
+			await _levy(root, node, centre, id, rng)
 		"garrison":
-			_garrison(root, node, centre, id, rng)
+			await _garrison(root, node, centre, id, rng)
+	_raising = false
+	if not is_instance_valid(root) or root.is_queued_for_deletion() or root.has_meta("lowered"):
+		return
+	root.visible = true
 	_near_only(root)
 	_fade(root, 1.0, 0.0)
-	_marks[key] = {"root": root, "sig": int(w[2])}
+
+
+## Before each piece of a mark: the frame's budget spent, the rest waits for the next frame. False once the mark was
+## lowered meanwhile (_lower marks its root, or it is gone): its building stops.
+var _raising := false
+func _step(root: Node3D) -> bool:
+	if not ViewTier.spend_ok(&"decisions"):
+		await PerfTools.next_frame(&"decisions")
+	return is_instance_valid(root) and not root.is_queued_for_deletion() and not root.has_meta("lowered")
 
 
 func _lower(key: String) -> void:
@@ -280,6 +298,7 @@ func _lower(key: String) -> void:
 	var root: Node3D = m["root"]
 	if not is_instance_valid(root):
 		return
+	root.set_meta("lowered", true)  # a mark still being built stops at its next piece (_step)
 	_fade(root, 0.0, 1.0)
 	Later.after(root, float(CFG.get("ease", 1.2)) + 0.1, func():
 		if is_instance_valid(root):
@@ -321,6 +340,8 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 	# The speaker, on the side of the square, and the crowd facing him in a loose half ring.
 	var side := rng.randf() * TAU
 	var speaker_at := centre + Vector3(cos(side), 0, sin(side)) * ring
+	if not await _step(root):
+		return
 	var speaker := _person(root, rng, "peasant", Color.WHITE, speaker_at, centre)
 	_play(speaker, "Yelling", rng)
 	# 07-unrest: a packed crowd shaking fists at him, torches held up among them.
@@ -329,11 +350,15 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 	for k in n:
 		var a := side + PI + (float(k) / maxf(1.0, n - 1) - 0.5) * 2.2
 		var r := ring * rng.randf_range(0.35, float(u.get("depth", 1.3)))
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, centre + Vector3(cos(a), 0, sin(a)) * r, speaker_at)
 		if torch_every > 0 and k % torch_every == 0:
 			_torch(p)
 		_play(p, ["Battlecry", "Yelling", "Arguing", "Battlecry", "Yelling", "Idle_Talking"][k % 6], rng)
 	# The house's own banner, lowered and askew, beside the speaker.
+	if not await _step(root):
+		return
 	var banner: Node3D = Heraldry.standard(house, Heraldry.colour(house, Color.GRAY, "#888"), PLANTED * 0.7)
 	banner.position = main.scenes.ground(speaker_at + Vector3(cos(side + 1.2), 0, sin(side + 1.2)) * 0.18)
 	banner.rotation.z = float(u.get("banner_tilt", 0.5))
@@ -354,20 +379,30 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 			root.add_child(board)
 	# Angry: smoke, a burned cart with rubble, and the guard doubled between the crowd and the keep.
 	for k in int(pick.call("smoke", 0)):
+		if not await _step(root):
+			return
 		_smoke(root, centre + Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0)) * square_r)
 	if bool(pick.call("cart", false)):
 		var ca := side + 2.4
 		var cart_at := centre + Vector3(cos(ca), 0, sin(ca)) * ring * 1.3
+		if not await _step(root):
+			return
 		var cart := _prop(root, "cart", cart_at, rng.randf() * TAU)
 		if cart:
 			cart.rotation.z = 0.45  # tipped on its side
 			_char(cart)
+		if not await _step(root):
+			return
 		_prop(root, "rubble", cart_at + Vector3(0.12, 0, 0.08), rng.randf() * TAU)
+		if not await _step(root):
+			return
 		_smoke(root, cart_at)
 	var guards := int(pick.call("guards", 0))
 	var col: Color = Heraldry.colour(house, Color.GRAY, "#888")
 	for k in guards:
 		var a := side + (float(k) / maxf(1.0, guards - 1) - 0.5) * 0.9
+		if not await _step(root):
+			return
 		var g := _person(root, rng, "soldier", col, centre + Vector3(cos(a), 0, sin(a)) * ring * float(u.get("guard_ring", 1.6)), centre)
 		Scenes.arm(g, "spear")
 		_play(g, "Sword_Idle", rng)
@@ -383,8 +418,12 @@ func _feast(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, rng:
 	for k in n:
 		var a := TAU * float(k) / maxf(1.0, n)
 		var at := centre + Vector3(cos(a), 0, sin(a)) * r
+		if not await _step(root):
+			return
 		var post := _prop(root, "lamp_post", at, a)
 		if post == null:
+			if not await _step(root):
+				return
 			post = _prop(root, "lantern", at, a)
 		if post and k % maxi(1, int(f.get("light_every", 3))) == 0:
 			var l := OmniLight3D.new()
@@ -401,6 +440,8 @@ func _feast(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, rng:
 	var col: Color = Heraldry.colour(house, Color.GRAY, "#888")
 	for k in b:
 		var a := TAU * (float(k) + 0.5) / maxf(1.0, b)
+		if not await _step(root):
+			return
 		var s: Node3D = Heraldry.standard(house, col, PLANTED)
 		s.position = main.scenes.ground(centre + Vector3(cos(a), 0, sin(a)) * r * 1.05)
 		s.rotation.y = rng.randf() * TAU
@@ -415,15 +456,23 @@ func _levy(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: RandomNumb
 	out.y = 0.0
 	out = out.normalized() if out.length() > 0.001 else Vector3.FORWARD
 	var side := Vector3(-out.z, 0, out.x)
+	if not await _step(root):
+		return
 	_prop(root, "table", gate, atan2(side.x, side.z))
+	if not await _step(root):
+		return
 	var sergeant := _person(root, rng, "soldier", CROWN_RED.lerp(Color.WHITE, 0.25), gate + out * 0.12, gate - out)
 	Scenes.arm(sergeant, "sword")
 	_play(sergeant, "Idle_Talking", rng)
+	if not await _step(root):
+		return
 	var std: Node3D = Heraldry.standard(CROWN, CROWN_RED.lerp(Color.WHITE, 0.25), PLANTED)
 	std.position = main.scenes.ground(gate + side * 0.2 + out * 0.1)
 	root.add_child(std)
 	var gap := float(l.get("spacing", 0.14))
 	for k in int(l.get("recruits", 6)):
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, gate - out * (0.16 + gap * k) + side * rng.randf_range(-0.02, 0.02), gate)
 		_play(p, "Idle" if k % 3 else "Idle_Talking", rng)
 
@@ -447,6 +496,8 @@ func _garrison(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: Random
 		var file := k % 2
 		var rank := k / 2
 		var at := gate + side * ((float(file) - 0.5) * gap * 2.4) - out * (rank * gap)  # two files, ranks back toward the town
+		if not await _step(root):
+			return
 		var s := _person(root, rng, "soldier", col, at + out * (from + rank * gap), at)
 		Scenes.arm(s, "spear")
 		var mo: Node = Mover.of(s)
@@ -458,12 +509,16 @@ func _garrison(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: Random
 	var cheer := int(g.get("cheer", 8))
 	for k in cheer:
 		var a := (float(k) / maxf(1.0, cheer - 1) - 0.5) * 2.0
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, gate - out * float(g.get("cheer_back", 0.35)) + side * a * gap * 3.0 + out * rng.randf_range(-0.05, 0.05), gate + out)
 		_play(p, ["Cheering", "Cheering", "Salute", "Cheering"][k % 4], rng)
 		Later.after(p, float(g.get("cheer_s", 25.0)) + rng.randf_range(0.0, 4.0), func():
 			if is_instance_valid(p):
 				_play(p, "Idle_Talking" if k % 2 else "Idle", rng))
 	for k in int(g.get("standards", 2)):
+		if not await _step(root):
+			return
 		var std: Node3D = Heraldry.standard(CROWN, col, PLANTED)
 		std.position = main.scenes.ground(gate + side * ((float(k) - 0.5) * gap * 4.5) + out * 0.08)
 		root.add_child(std)
