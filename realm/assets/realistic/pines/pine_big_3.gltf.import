@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bgbfiaqg3ks3"
-path="res://.godot/imported/Pine_4.gltf-784c13a6a005a89a0b301f77de0bf9bf.scn"
+uid="uid://csxyrdijelpx2"
+path="res://.godot/imported/pine_big_3.gltf-b76013beb8490a9cfc686696a4440af3.scn"
 
 [deps]
 
-source_file="res://assets/nature/Pine_4.gltf"
-dest_files=["res://.godot/imported/Pine_4.gltf-784c13a6a005a89a0b301f77de0bf9bf.scn"]
+source_file="res://assets/realistic/pines/pine_big_3.gltf"
+dest_files=["res://.godot/imported/pine_big_3.gltf-b76013beb8490a9cfc686696a4440af3.scn"]
 
 [params]
 

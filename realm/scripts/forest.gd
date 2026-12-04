@@ -253,7 +253,7 @@ func census(cam: Camera3D) -> String:
 
 
 static var DEAD_SHARE: float = Data.num("assets", "woods.kit.dead.share", 0.1)
-## The leaf materials' names: Quaternius Stylized Nature's (Leaves_NormalTree, Leaves_Pine) and the Meshy set's split
+## The leaf materials' names: Quaternius Stylized Nature's (Leaves_NormalTree), the pines' (Leaf_Pine_Needles: tools/split_pines.py) and the Meshy set's split
 ## (MI_Leaves, meshy_import.py). Everything else on a tree is bark and keeps its paint through the seasons.
 const LEAF_NAMES := ["Leaves", "Leaf_", "MI_Leaves"]
 

@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnpnancracncd"
-path.bptc="res://.godot/imported/base_Pine_1_orm.png-9ab38abb88268f65a3a0ee87b33dbd70.bptc.ctex"
-path.astc="res://.godot/imported/base_Pine_1_orm.png-9ab38abb88268f65a3a0ee87b33dbd70.astc.ctex"
+uid="uid://cls3pqfudg1lm"
+path="res://.godot/imported/base_pine_big_3_depth.png-10e3b5cff289dd830e9132e951e2ace8.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/impostors/base_Pine_1_orm.png"
-dest_files=["res://.godot/imported/base_Pine_1_orm.png-9ab38abb88268f65a3a0ee87b33dbd70.bptc.ctex", "res://.godot/imported/base_Pine_1_orm.png-9ab38abb88268f65a3a0ee87b33dbd70.astc.ctex"]
+source_file="res://assets/impostors/base_pine_big_3_depth.png"
+dest_files=["res://.godot/imported/base_pine_big_3_depth.png-10e3b5cff289dd830e9132e951e2ace8.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

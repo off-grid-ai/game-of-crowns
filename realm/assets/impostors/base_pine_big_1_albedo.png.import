@@ -2,23 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b7qsquh227www"
-path.bptc="res://.godot/imported/base_Pine_4_albedo.png-911d22afa71c3ecdc0d3b663209b1aa7.bptc.ctex"
-path.astc="res://.godot/imported/base_Pine_4_albedo.png-911d22afa71c3ecdc0d3b663209b1aa7.astc.ctex"
+uid="uid://di3qaem3ei2vv"
+path="res://.godot/imported/base_pine_big_1_albedo.png-415a8cca214949b5d77fff4cde675445.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/impostors/base_Pine_4_albedo.png"
-dest_files=["res://.godot/imported/base_Pine_4_albedo.png-911d22afa71c3ecdc0d3b663209b1aa7.bptc.ctex", "res://.godot/imported/base_Pine_4_albedo.png-911d22afa71c3ecdc0d3b663209b1aa7.astc.ctex"]
+source_file="res://assets/impostors/base_pine_big_1_albedo.png"
+dest_files=["res://.godot/imported/base_pine_big_1_albedo.png-415a8cca214949b5d77fff4cde675445.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

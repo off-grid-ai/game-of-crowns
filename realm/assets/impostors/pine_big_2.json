@@ -1,0 +1,18 @@
+{
+ "aabb_max": 2.34123420715332,
+ "frames": 12,
+ "full_sphere": false,
+ "maps": [
+  "albedo",
+  "normal",
+  "depth",
+  "orm"
+ ],
+ "model": "res://assets/realistic/pines/pine_big_2.gltf",
+ "offset": [
+  0.36556351184845,
+  3.29973745346069,
+  -0.150657415390015
+ ],
+ "scale": 4.68246841430664
+}
