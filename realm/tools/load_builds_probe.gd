@@ -75,6 +75,7 @@ func _run() -> void:
 	if (ground as Script).get_script_method_list().any(func(m: Dictionary) -> bool: return m["name"] == "outlines_built"):
 		counts["outlines (ground.outlines_built)"] = int(ground.call("outlines_built"))
 	print("LOAD BUILDS nav: %d chunk layers baked, %d read back" % [NavWorld.baked, NavWorld.read_back])
+	print("LOAD BUILDS nav inputs dumped: %d chunks (NAV_DUMP)" % preload("res://tools/nav_inputs_dump.gd").dump())
 	for why in NavWorld.why_packed:  # which inputs differed from the bake's on a chunk laid from the pack
 		print("LOAD BUILDS nav why (%s): %d chunks, e.g. %s" % [why, NavWorld.why_packed[why][0], NavWorld.why_packed[why][1]])
 	for why in Ground.missed:  # why a piece's outlines were worked out, not read from the bake

@@ -140,10 +140,13 @@ static func baked_ok() -> bool:
 
 ## A start's first /world as a new reign is served it: world_served.json, with the war marks the reign opens with
 ## (state/marks.json: ruins.gd stands a razed town's ruin and a sacked one's burnt ring at once, and the navigation
-## carves them). Shared with tools/nav_pack_probe.gd.
+## carves them), and the save's owners, worked and tilled maps as the bridge serves them (land_use.gd lays the worked
+## land from them). Shared with tools/nav_pack_probe.gd.
 static func opening_world(start: String) -> Dictionary:
 	var base := ProjectSettings.globalize_path("res://../bridge/baseline/%s/" % start).simplify_path()
 	var world: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(base + "/state/world_served.json"))
+	if (world.get("worked", []) as Array).is_empty():
+		push_error("BAKE: %s/state/world_served.json has no worked map: run node bridge/tools/baseline-world.mjs %s" % [base, start])
 	var marks: Variant = JSON.parse_string(FileAccess.get_file_as_string(base + "/state/marks.json")) if FileAccess.file_exists(base + "/state/marks.json") else null
 	if marks is Array and not world.has("marks"):
 		world["marks"] = marks
@@ -319,6 +322,7 @@ func _lives_of(world: Dictionary, map: Dictionary) -> int:
 ## What a new reign stands over its land besides the towns and roads, as main.gd stands it, so the navigation packed
 ## after it is what play opens with (2026-12-04 frame report: 54 walk chunks of every new chronicle differed from the
 ## pack, nav_world.why.shapes, and ~17 s of Recast rebaked them; the bake had never stood these):
+##   the land the towns work (land_use.gd: strip fields, their hedges and clump trees, the woods felled under them);
 ##   the farmsteads (countryside.gd, by patch, kept: a launch reads every one back), given the roads (2026-12-03: the bake
 ##   gave none, so play painted cart tracks the bake never did), their tracks painted;
 ##   the ruins of the start's war marks (ruins.gd: a razed town's walls, a sacked town's burnt ring felling its woods);
@@ -327,10 +331,28 @@ func _lives_of(world: Dictionary, map: Dictionary) -> int:
 ## Each is left standing for the pack (_pack takes them down); tools/nav_pack_probe.gd stands the same. The nodes stood.
 static func stand_opening(tree: SceneTree, world: Dictionary, terrain: Node3D, towns: Node3D, roads: Node3D, store: Node) -> Array:
 	var t0 := Time.get_ticks_msec()
+	var main := Opening.new()
+	main.terrain = terrain
+	main.towns = towns
+	main.roads = roads
+	tree.root.add_child(main)
+	# The land the towns work (land_use.gd, from the world's worked and tilled maps), laid as main.gd lays it right after
+	# the towns: its strips' hedges and clump trees stand in the ground and its fields fell the woods under them
+	# (2026-12-04 load gate, nav_world.bake 9.5 s at a new chronicle's opening: the bake never laid them, its world had
+	# no worked map, so every chunk round a working town was packed without its hedges and baked again in play).
+	var land_use: Node3D = load("res://scripts/land_use.gd").new()
+	land_use.main = main
+	main.add_child(land_use)
+	land_use.sync()
+	while (not (land_use._queue as Array).is_empty() or land_use._laying) and Time.get_ticks_msec() - t0 < ROADS_WAIT_S * 1000.0:
+		await tree.process_frame
+	print("BAKE land use: %d worked tiles laid in %.0f s" % [(land_use._tiles as Dictionary).size(), (Time.get_ticks_msec() - t0) / 1000.0])
 	var land: Node3D = load("res://scripts/countryside.gd").new()
 	land.terrain = terrain
 	land.roads = roads
 	land.towns = towns
+	land.land_use = land_use
+	main.countryside = land
 	tree.root.add_child(land)
 	await land.build(store.rec("cities", []))
 	while not roads.laid() and Time.get_ticks_msec() - t0 < ROADS_WAIT_S * 1000.0:  # the cart tracks painted
@@ -340,19 +362,12 @@ static func stand_opening(tree: SceneTree, world: Dictionary, terrain: Node3D, t
 	ruins.terrain = terrain
 	tree.root.add_child(ruins)
 	ruins.show_marks(world.get("marks", []), int(world.get("turn", 0)))
-	var stood: Array = [land, ruins]
+	var stood: Array = [land, ruins, main]  # main last: the bake reads its Roadside off stood.back()
 	var RoadsideScript := load("res://scripts/roadside.gd")
 	var roadside: Node = null
 	if RoadsideScript.on():
-		var main := Opening.new()
-		main.terrain = terrain
-		main.towns = towns
-		main.roads = roads
-		main.countryside = land
-		tree.root.add_child(main)
 		roadside = RoadsideScript.new(main)
 		main.add_child(roadside)
-		stood.append(main)
 	t0 = Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < ROADS_WAIT_S * 1000.0:
 		await tree.process_frame
@@ -366,7 +381,8 @@ static func stand_opening(tree: SceneTree, world: Dictionary, terrain: Node3D, t
 	return stood
 
 
-## What roadside.gd reads of main.gd: the land, the towns, the roads, the farmsteads (no scenes: no one is peopled).
+## What roadside.gd and land_use.gd read of main.gd: the land, the towns, the roads, the farmsteads (no scenes: no one
+## is peopled).
 class Opening extends Node:
 	var terrain: Node3D
 	var towns: Node3D
@@ -419,6 +435,7 @@ func _pack(laid: Array, stood: Array) -> void:
 	while not NavWorld.settled() and Time.get_ticks_msec() - t1 < NAV_SETTLE_S * 1000.0:
 		await process_frame
 	print("BAKE nav: %s, %d chunk layers packed in %.0f s" % ["settled" if NavWorld.settled() else "NOT settled", NavWorld.write_pack(), (Time.get_ticks_msec() - t1) / 1000.0])
+	preload("res://tools/nav_inputs_dump.gd").dump()  # NAV_DUMP=<file>: what each chunk was packed from, by owner (nav_pack_probe, load_builds_probe diff it)
 	NavWorld.stop()
 	for n2 in stood + [roads, nav]:
 		root.remove_child(n2)

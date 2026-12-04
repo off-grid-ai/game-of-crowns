@@ -91,6 +91,7 @@ func _run() -> void:
 		if stale <= 40:
 			print("PROBE stale %s: %s" % [c, ", ".join(moved)])
 	print("PROBE nav: %d of %d chunks differ from the pack %s" % [stale, NavWorld._all.size(), by])
+	print("PROBE nav inputs dumped: %d chunks (NAV_DUMP)" % preload("res://tools/nav_inputs_dump.gd").dump())
 	print("PROBE outlines: %d pieces worked out at load, %d kept in the bake" % [Ground.outlines_built(), Ground._outl.size()])
 	for why in Ground.missed:
 		print("PROBE outlines missed (%s): %d, e.g. %s" % [why, Ground.missed[why][0], Ground.missed[why][1]])

@@ -13,6 +13,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { servedWorld } from "./served-world.mjs";
+import { readSave, extractDetail } from "../savefile.js";
 
 const DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const BASE = path.join(DIR, "baseline", process.argv[2] || "aldmere");
@@ -50,8 +51,11 @@ setTimeout(() => {
   }, 250);
 }, 4000);
 
-// The baseline's /world as a new reign's first sync serves it (served-world.mjs: one rule with a saved chronicle's).
+// The baseline's /world as a new reign's first sync serves it (served-world.mjs: one rule with a saved chronicle's), with
+// the save's owners, worked and tilled maps as view.js serves them (savefile.js extractDetail): the bake lays the land the
+// towns work from them (realm land_use.gd), as play does.
 function served(world) {
   if (!fs.existsSync(path.join(BASE, "characters"))) return;
-  fs.writeFileSync(path.join(STATE, "world_served.json"), JSON.stringify(servedWorld(world, path.join(BASE, "characters"), { fill: true })));
+  const { owners, worked, tilled } = extractDetail(readSave(save));
+  fs.writeFileSync(path.join(STATE, "world_served.json"), JSON.stringify({ ...servedWorld(world, path.join(BASE, "characters"), { fill: true }), owners, worked, tilled }));
 }
