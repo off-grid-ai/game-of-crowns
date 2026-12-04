@@ -82,8 +82,9 @@ func _run() -> void:
 			main.ui.top_bar._toggle_pause()
 		_clear(root)
 		_clear(main)
-		if field.get_node_or_null("BattleOrdersBar"):
-			field.get_node("BattleOrdersBar").visible = false
+		var bar: Node = field.get_node_or_null("BattleOrdersBar")
+		if bar:
+			_clear(bar)  # a plain node holding the orders bar's layer
 		for h in main.get_children():
 			if h is Node3D and h.get("battle") is Dictionary and (h.get("battle") as Dictionary).has("host"):
 				(h as Node3D).visible = false  # the realm's own hosts on the march kept out of the film
