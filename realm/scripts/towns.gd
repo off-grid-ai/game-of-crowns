@@ -226,7 +226,15 @@ func _on_tier(key: Variant, tier: int) -> void:
 			get_tree().create_timer(Data.num("towns", "stream.shell_after", 8.0)).timeout.connect(func() -> void:
 				if int(_tier.get(id, -1)) == ViewTier.FAR and towns.has(id) and is_instance_valid(towns[id]["node"]):
 					_shell(id))
-		elif tier != ViewTier.OFF:
+		elif tier == ViewTier.OFF:
+			# Off screen a while, shelled too (T19, audit 2026-12-05: only FAR towns were, so a sideways pan left every
+			# town it passed whole, +1.3 GB): a longer wait than FAR's (towns.json stream.shell_after_off), so a glance
+			# away and back never pays the free and the read from disk. What it frees is only what FAR hides anyway.
+			get_tree().create_timer(Data.num("towns", "stream.shell_after_off", 20.0)).timeout.connect(func() -> void:
+				var now := int(_tier.get(id, -1))
+				if (now == ViewTier.OFF or now == ViewTier.FAR) and towns.has(id) and is_instance_valid(towns[id]["node"]):
+					_shell(id))
+		else:
 			_revive(id)
 
 
@@ -244,17 +252,37 @@ func _shell(id: int) -> void:
 	if t.get("shell", false) or _queue.has(id) or id == _raising_id or not FileAccess.file_exists(String(t.get("path", ""))):
 		return
 	var root: Node3D = t["node"]
+	t["shell"] = true
+	t["shelling"] = true
+	var t0 := Time.get_ticks_usec()
 	_put_out(root)  # its flames and smoke: never in the file, lit again on revive (relight)
+	# Freed a piece at a time on the frame's staging pot (audit T12: a town's whole detail freed in one frame, from a
+	# timer, so charged to nothing); a revive meanwhile frees the rest at once and reads the town back (_revive).
 	for g in root.find_children("*", "GeometryInstance3D", true, false):
+		if not ViewTier.spend_ok(&"towns.shell"):
+			PerfTools.add("towns.shell", Time.get_ticks_usec() - t0)
+			await PerfTools.next_frame(&"towns.shell")
+			t0 = Time.get_ticks_usec()
+			if not bool(t.get("shelling", false)) or not is_instance_valid(root):
+				return
 		if is_instance_valid(g) and _detail_only(g, root):
 			g.free()
-	t["shell"] = true
+	PerfTools.add("towns.shell", Time.get_ticks_usec() - t0)
+	t["shelling"] = false
 
 
 func _revive(id: int) -> void:
 	var t: Dictionary = towns[id]
 	if not t.get("shell", false):
 		return
+	if bool(t.get("shelling", false)):
+		# Shelled part way: the rest of its detail goes now, so what is read back never stands twice.
+		t["shelling"] = false
+		var half: Node3D = t["node"]
+		if is_instance_valid(half):
+			for g in half.find_children("*", "GeometryInstance3D", true, false):
+				if is_instance_valid(g) and _detail_only(g, half):
+					g.free()
 	t["shell"] = false
 	var path := String(t.get("path", ""))
 	if not TownStore.ask(path):
