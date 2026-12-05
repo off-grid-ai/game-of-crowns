@@ -53,6 +53,9 @@ var _px := Pixels.new()
 var _ops: Array = []  # wear waiting for the next job: [at] a footprint, [at, r, amount, hold] a soft brush
 var _out := false  # a job is out
 var _up_due := false  # the next job also grows a patch back and hands the changed patches back
+var _people: Array[Node] = []  # the people group as last read (W5)
+var _people_ms := -100000
+const PEOPLE_MS := 2000
 
 
 func _process_timed(delta: float) -> void:
@@ -64,7 +67,13 @@ func _process_timed(delta: float) -> void:
 		# the drill or a stall stamped the same pixels four times a second and wore a 1.5 m square of bare
 		# earth under himself (batch 7 review #13: the bailey's figures on brown blob pads).
 		var seen := {}
-		for n in get_tree().get_nodes_in_group("people"):
+		var now := Time.get_ticks_msec()
+		if now - _people_ms >= PEOPLE_MS:  # the group read again every PEOPLE_MS, not on every stamp (W5)
+			_people_ms = now
+			_people = get_tree().get_nodes_in_group("people")
+		for n in _people:
+			if not is_instance_valid(n):
+				continue
 			var p := n as Node3D
 			if p and p.is_visible_in_tree() and not p.has_meta("mounted"):
 				var id := p.get_instance_id()
@@ -100,7 +109,7 @@ func _landed(out: Dictionary) -> void:
 		return
 	var changed: Dictionary = out.get("changed", {})
 	for key: Vector2i in changed:
-		var img := Image.create_from_data(PX, PX, false, Image.FORMAT_LA8, changed[key])
+		var img: Image = changed[key]  # made on the worker (W5): only the upload is the main thread's
 		var t: Dictionary = _tiles.get(key, {})
 		if t.is_empty():
 			_new_tile(key, img)
@@ -292,7 +301,7 @@ class Pixels extends RefCounted:
 		for key: Vector2i in tiles:
 			var t: Patch = tiles[key]
 			if t.dirty:
-				changed[key] = t.data.duplicate()
+				changed[key] = Image.create_from_data(PX, PX, false, Image.FORMAT_LA8, t.data)  # copies the bytes
 				t.dirty = false
 		return {"changed": changed}
 
