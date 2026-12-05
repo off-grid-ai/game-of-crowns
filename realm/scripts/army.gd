@@ -1115,6 +1115,7 @@ func _dress(r: Dictionary) -> void:
 			vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, yaws[s]).scaled(Vector3.ONE * tall * sizes[s]), p))
 			_blot(r, s, p, xf)
 	r["marks"] = marks
+	r.erase("span")  # its men's reach worked out again from the new marks (_span)
 	r["men_still"] = false  # a new mark (a turn at ease, a reshape): its men go to it
 	r["tall_k"] = tall
 	r["dressed_at"] = xf.origin
@@ -2127,6 +2128,13 @@ func _follow(r: Dictionary, dt: float) -> void:
 		or not xf.basis.is_equal_approx(was_xf.basis))
 	if r.get("men_still", false) and not moving:
 		return
+	# Off the screen its men are not walked: each one's place is only ever drawn (men_world, men_at and men_yaw are
+	# read by this and field_host.gd alone), and seen again he is set back on his mark (follow.snap). Walked anywhere,
+	# every man of every moving regiment in the realm cost a height read, a transform write and a blot move every frame
+	# (audit 2026-12-05, M1).
+	if not ViewTier.on_screen(xf.origin, _span(r, marks)):
+		r["men_still"] = false  # put right the frame it is seen
+		return
 	var yaws: PackedFloat32Array = r["yaws"]
 	var sizes: PackedFloat32Array = r["sizes"]
 	var alive: PackedByteArray = r.get("alive", PackedByteArray())
@@ -2202,6 +2210,17 @@ func _follow(r: Dictionary, dt: float) -> void:
 	r["men_at"] = at
 	r["men_yaw"] = face
 	r["men_still"] = still
+
+
+## How far a regiment's men stand from its middle (its marks' farthest, kept while its marks are the same), plus a man.
+func _span(r: Dictionary, marks: PackedVector3Array) -> float:
+	if int(r.get("span_of", -1)) != marks.size() or not r.has("span"):
+		var most := 0.0
+		for m in marks:
+			most = maxf(most, Vector2(m.x, m.z).length())
+		r["span"] = most + float(r.get("tall_k", 1.0)) * Data.num("army", "man", 0.22)
+		r["span_of"] = marks.size()
+	return float(r["span"])
 
 
 ## Men laid again on the land under them once their regiment has moved (each man's own height; _dress), a few
