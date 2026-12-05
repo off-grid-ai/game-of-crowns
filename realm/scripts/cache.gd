@@ -24,7 +24,15 @@ extends RefCounted
 ##
 ## Thread-safe: makers on worker threads (SceneCache's lives slices) put and get under the cache's mutex.
 
-static var _all: Array = []  # every cache made: the sweep's list and the report's
+static var _all: Array = []  # every cache made: the sweep's list and the report's. Copy on write under _all_lock: a
+## cache is made from a script's static initialiser, which runs on whichever thread first loads the script (a loader
+## thread reading a scene), while the main thread's sweep walks the list.
+static var _all_lock := Mutex.new()
+static func _every() -> Array:
+	_all_lock.lock()
+	var a := _all
+	_all_lock.unlock()
+	return a
 static var _turn := 0  # which cache the sweep looks at next
 ## Video memory in use and the budget (bytes, 0 = off), when set: the probe fakes pressure through these. Unset (the
 ## game): Performance and data/cache.json. No lambdas kept in statics: one outliving its script crashed the exit.
@@ -56,7 +64,9 @@ static func make(cache_name: String, idle: float, held := Callable(), dropped :=
 	c._held = held
 	c._dropped = dropped
 	c._stale = stale
-	_all.append(c)
+	_all_lock.lock()
+	_all = _all + [c]  # a new list: a walk of the old one is never grown under it
+	_all_lock.unlock()
 	return c
 
 
@@ -179,7 +189,7 @@ static func _pressure_step(until_usec: int) -> int:
 	var now := Time.get_ticks_msec()
 	if _lru.is_empty() and now - _lru_made >= LRU_REBUILD_MS:
 		_lru_made = now
-		for c in _all:
+		for c in _every():
 			c._mutex.lock()
 			for k in c._v:
 				_lru.append([int(c._used.get(k, now)), c, k])
@@ -206,9 +216,10 @@ static func _pressure_step(until_usec: int) -> int:
 static func sweep(until_usec: int) -> int:
 	var gone := _pressure_step(until_usec)
 	var tried := 0
-	while tried < _all.size() and Time.get_ticks_usec() < until_usec:
-		_turn = (_turn + 1) % _all.size()
-		gone += _all[_turn]._step(until_usec)
+	var all := _every()
+	while tried < all.size() and Time.get_ticks_usec() < until_usec:
+		_turn = (_turn + 1) % all.size()
+		gone += all[_turn]._step(until_usec)
 		tried += 1
 	return gone
 
@@ -216,6 +227,6 @@ static func sweep(until_usec: int) -> int:
 ## Every cache's held/evicted counts, for the probe's PERF line.
 static func report() -> String:
 	var out := PackedStringArray()
-	for c in _all:
+	for c in _every():
 		out.append("%s %d/%d" % [c.name, c.size(), c.evicted] + (" (+%d lru)" % c.lru_evicted if c.lru_evicted > 0 else ""))
 	return " ".join(out)

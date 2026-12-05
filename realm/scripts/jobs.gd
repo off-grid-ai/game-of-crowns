@@ -57,6 +57,9 @@ var _grid := {}  # the height grid heights() samples: values, w, h, per_unit, an
 
 func _ready() -> void:
 	process_priority = -1000  # applied before the views draw on the frame
+	# The kept fingerprint, made once here on the main thread before any worker can be its first asker (kept.gd code():
+	# its lazy first call sweeps user://kept with no lock; two workers asking at once would both run it).
+	preload("res://scripts/kept.gd").code()
 
 
 # --- resource reads, on Jobs' own threads (never the worker pool: see the top) -------------------------------------
@@ -315,6 +318,7 @@ var _sweep_at := 0.0  # seconds to the next step of the caches' one sweep (cache
 
 func _process(_delta: float) -> void:
 	_reap()
+	preload("res://scripts/perf_tools.gd").reap_loose()  # fire-and-forget pool tasks waited on once done (never leaked)
 	_ld_apply()
 	preload("res://scripts/assets.gd").pump()  # the asset pipeline's finished reads handed to their tickets
 	# Every cache's eviction, one sweep (cache.gd), a short step four times a second on the frame's pot.

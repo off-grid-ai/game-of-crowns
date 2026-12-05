@@ -39,6 +39,7 @@ const Heraldry := preload("res://scripts/heraldry.gd")
 const Awareness := preload("res://scripts/awareness.gd")  # the season's length: the field keeps its dead a season
 const Fire := preload("res://scripts/fire.gd")
 const F := "battle"  # data/battle.json, its field block
+static var _STRIDE_HOLD: float = preload("res://scripts/data.gd").num(F, "field.cells.stride_hold", 0.6)  # read once: asked per man per tick
 const FieldCells := preload("res://scripts/field_cells.gd")  # the field as cells: the one decider of where every man stands
 const Troops := preload("res://scripts/troops.gd")  # each regiment as its Troop: the battle asks the troop, never its role
 const Formation := preload("res://scripts/army_formation.gd")  # a regiment's formation templates (horse: the wedge)
@@ -1324,7 +1325,7 @@ func _walk_men_timed(r: Dictionary) -> void:
 		# next, or a breath behind the man ahead, never stops his legs.
 		var strides: Dictionary = r.get("stride_until", {})
 		if far or m["c"] != m["from"]:
-			strides[s] = clock + Data.num(F, "field.cells.stride_hold", 0.6)
+			strides[s] = clock + _STRIDE_HOLD
 		r["stride_until"] = strides
 		var want := "walk" if clock < float(strides.get(s, -1.0)) else "ready"
 		if m["fight"]:

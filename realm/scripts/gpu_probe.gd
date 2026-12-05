@@ -9,7 +9,8 @@ extends RefCounted
 ##                               sdfgiconv (0-5), cascades, shadowdist, splits (1|2|4)
 ## Results go to <hand dir>/gpu.csv as label,median,mean,min,max.
 
-static var _ms: PackedFloat32Array = []
+static var _ms: PackedFloat32Array = []  # appended on the render thread (_read): every touch under _ms_lock
+static var _ms_lock := Mutex.new()
 
 
 static func step(main: Node, w: PackedStringArray, out: String) -> String:
@@ -24,13 +25,17 @@ static func step(main: Node, w: PackedStringArray, out: String) -> String:
 			RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 			for i in 20:
 				await RenderingServer.frame_post_draw
+			_ms_lock.lock()
 			_ms.clear()
+			_ms_lock.unlock()
 			for i in n:
 				await RenderingServer.frame_post_draw
 				RenderingServer.call_on_render_thread(_read.bind(vp.get_viewport_rid()))
 			await RenderingServer.frame_post_draw
 			await RenderingServer.frame_post_draw
+			_ms_lock.lock()
 			var s := _ms.duplicate()
+			_ms_lock.unlock()
 			s.sort()
 			if s.is_empty():
 				return "gpu ms %s: no samples" % label
@@ -56,7 +61,10 @@ static func step(main: Node, w: PackedStringArray, out: String) -> String:
 
 
 static func _read(rid: RID) -> void:
-	_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
+	var v := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_ms_lock.lock()
+	_ms.append(v)
+	_ms_lock.unlock()
 
 
 static func _apply(main: Node, vp: Viewport, key: String, a: PackedStringArray) -> String:

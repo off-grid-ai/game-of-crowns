@@ -165,6 +165,19 @@ static func done() -> bool:
 static func of(path: String) -> Resource:
 	if Assets.has(path):
 		return Assets.peek(path)
+	# Off the main thread (a Jobs.group worker: people._measure, _height_of): only the read itself. `cold` and the
+	# store's tickets are the main thread's; landing it here would emit a ticket's `ready` on the worker, resuming a
+	# main-thread coroutine there (thread_safe_apis: the tree and its signals belong to the main thread).
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		if not ResourceLoader.exists(path):
+			return null
+		Jobs.request(path, "", false, true)
+		var got := Jobs.take(path)
+		var land := func() -> void:
+			if not Assets.has(path):
+				Assets.keep(path, got)  # stored on the main thread, as any read
+		land.call_deferred()
+		return got
 	cold[path] = int(cold.get(path, 0)) + 1
 	if int(cold[path]) == 1 and OS.get_environment("GOC_PERF_PROBE") == "1":
 		print("SCENE-COLD %s %s" % [path, get_stack().slice(1, 5)])
