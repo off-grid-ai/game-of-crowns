@@ -30,7 +30,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | T9 | Bridge scenes (siege, sack, feast, refugees, handover) staged whole in one `play()`, even off screen (178 ms) | scenes.gd 95-117; scene_kinds/* | C G | fixed: refugees none for a far place and paced df9f246b; a sack's torches one a frame and a siege off screen held until seen 49bdfd93 (scenes:stage 364 to 18 ms; sack and siege 176/169 to 0) |
 | T10 | Restoring a kept Life: two unpaced whole-tree walks; `_restate`'s `hit.has` quadratic | people_store.gd 310-346; town_life.gd `_restate` | B C | open |
 | T11 | One mind's behaviour tree built per step can be long (81 ms) | town_scenes.gd 998-1012 | C | open: share trees per post; warm at load |
-| T12 | `_shell` frees a town's detail in one frame; revive re-reads it from disk | towns.gd 213-249 | C H | open: pace frees; keep recent towns |
+| T12 | `_shell` frees a town's detail in one frame; revive re-reads it from disk | towns.gd 213-249 | C H | in work: frees paced on the frame budget (towns.shell), not yet exercised by a run, held back from commits |
 | T13 | Villager crowds freed past the view and made again on return; re-heighted every second | villagers.gd 194-390 | A H F C | open: pool and hide |
 | T14 | Every castle dressed live, seen or not, a mesh each | castle_life.gd; house_builder.gd 188-197 | A G H | open: bake castle dressing; share meshes |
 | T15 | Mill wheels turned on the CPU every frame | works.gd 405-450 | D F | open: shader |
@@ -50,7 +50,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | M6 | FindPartner scans every mind in the realm; the room grid rebuilt from all people whenever asked | npc_mind.gd 232-249, 1273; awareness.gd 536 | F H | open: per-town lists; incremental grid |
 | M7 | Battle runners steer every frame off screen (the UNSEEN_S rule never applies to steering) | army_field.gd 908-917; mover.gd 1113 | B G |in work (this round): a steering fighter out of sight steps four times a second, carrying what he is owed (people.json lod.steer_unseen_s) |
 | M8 | Crowd flush reads every member's transform every frame; one batch per body kind per town, culled whole | vat_crowd.gd 382-388; bulk.gd 311-318 | D E F | open: dirty list; batches by cell |
-| M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | open: bake formations; pace |
+| M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | fixed earlier (stale): raised a regiment a frame on the budget, 1-3 ms each (2026-12-05 runs) |
 | M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H |fixed: a moving batch's box fitted again to its copies once they have each moved about twice |
 | M11 | A `_process` per walker; carts scan all people every 0.1 s | mover.gd 852-870, 1081 | F | open |
 | M12 | Per-man state machines built from JSON and updated every frame anywhere | army_mind.gd; army_assault.gd 183 | A F G | open |
@@ -90,7 +90,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 
 | # | Issue | Where | Class | Status |
 |---|---|---|---|---|
-| W1 | Land use rebuilt on every launch (fields, soil paint, crops, hedges, fellings) outside the bake and outside `WorldStore.missing` | land_use.gd 211-317; land3d.gd 847-870 | A C H | open: bake per tile |
+| W1 | Land use rebuilt on every launch (fields, soil paint, crops, hedges, fellings) outside the bake and outside `WorldStore.missing` | land_use.gd 211-317; land3d.gd 847-870 | A C H | in work: the strip's ground texture is the cost (pan run 2026-12-05: land.tex 548 of land.field 559 ms over 6 strips; one tiled.build, so the rest is the nearest-kept lookup's loads); next: time tiled.near/tiled.missing, then serve fields from a few kept sizes |
 | W2 | Ground paint as ~1000 Decals a town plus road and wear decals drawn out to 175-210 units | terrain.gd 1152; roads.gd 1119; wear.gd 222 | E D | open: into Terrain3D maps / a ground shader |
 | W3 | A texture per size for every field, road and square (132 files, 261 MB); new ones drawn per pixel on the main thread | terrain.gd 1240-1310; kept_texture.gd | A C E | in work (this round): in play a length the bake never made takes the nearest kept one (a road stretch trimmed at a town held a frame ~1 s, battle and siege runs at 125 s); tiling in a shader still the end state |
 | W4 | Rain and winter add a second pass over every building (material_overlay) and every leaf (next_pass) | weather_fx.gd 241-277; terrain.gd 229-246 | E G F | open: read the wet/snow globals in the shaders |
@@ -110,7 +110,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | # | Issue | Where | Class | Status |
 |---|---|---|---|---|
 | U1 | Royal works' progress read off the clock in /world: the towns record changed every poll, so towns, land use, units, scenes and the map's labels re-synced every second | bridge/view.js 70 | H F C | fixed d69bc18c: twentieths |
-| U2 | Borders painted per tile on the CPU, main thread, vassal search over every tile on any change (66 ms) | political_overlay.gd 123-310 | A B C D | open: owner-id texture + shader |
+| U2 | Borders painted per tile on the CPU, main thread, vassal search over every tile on any change (66 ms) | political_overlay.gd 123-310 | A B C D | small now: under 1 ms in play, 41 ms worst (2026-12-05 runs) |
 | U3 | The owner grid parsed three times (borders, minimap, overview), the minimap per pixel | minimap.gd 136; realm_map.gd 253 | H A D | open |
 | U4 | Houses table rebuilt whole every turn though its drawer is closed (22 ms) | houses_panel.gd 108-150 | C F G | fixed 72ce9572: closed drawer fills only the grant popup |
 | U5 | One heavy sync step takes a whole frame (67 ms) | main.gd 1223 | C | open |

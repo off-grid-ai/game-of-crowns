@@ -600,6 +600,9 @@ func _process_timed(delta: float) -> void:
 ## field.play.aftermath seasons; then the field is clear.
 func _aftermath() -> void:
 	_after = true
+	var t_after := Time.get_ticks_usec()
+	print("AFTERMATH begins at %.1f s" % (Time.get_ticks_msec() / 1000.0))  # B17: the freeze after a battle, placed
+	tree_exited.connect(func(): print("AFTERMATH field freed at %.1f s" % (Time.get_ticks_msec() / 1000.0)))
 	remove_from_group(&"field_battles")  # no longer fighting: field.play.most counts the battles still on
 	# The day done, nothing of it runs on (audit 2026-12-05, battle #7: for a whole season every regiment's mind still
 	# ticked, its runners walked, every figure was written each frame and the near men stayed skinned): each mind
@@ -610,6 +613,7 @@ func _aftermath() -> void:
 			Mind.stop(r)
 			_free_runners(r)
 	get_tree().create_timer(4.0, false).timeout.connect(func() -> void:
+		print("AFTERMATH near men cleared at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 		if is_instance_valid(_near) and _near.has_method("clear"):
 			_near.clear()
 		for a in sides:
@@ -638,6 +642,7 @@ func _aftermath() -> void:
 			if n is Node3D and is_instance_valid(n):
 				(n as Node3D).visible = false  # the host's standard goes with the living
 	get_tree().create_timer(maxf(1.0, Awareness.season_seconds * Data.num(F, "field.play.aftermath", 1.0)), false).timeout.connect(queue_free)
+	print("AFTERMATH set in %.1f ms" % ((Time.get_ticks_usec() - t_after) / 1000.0))
 
 
 ## Every regiment's men brought back to their stance after a one-shot, and its fallen kept where they fell while it
@@ -676,7 +681,7 @@ func _day() -> void:
 		if men[i] == 0:
 			loser = i
 			_over = true
-			print("BATTLE the %s fall; the %s hold the field at t=%.0f" % ["crown's men" if i == 0 else "foe", "foe" if i == 0 else "crown's men", clock])
+			print("BATTLE the %s fall; the %s hold the field at t=%.0f (%.1f s)" % ["crown's men" if i == 0 else "foe", "foe" if i == 0 else "crown's men", clock, Time.get_ticks_msec() / 1000.0])
 			_say({}, "The day is %s" % ("lost" if i == 0 else "won"))
 			cells.reform(1 - i)  # the winners walk back into their troops' squares (field_cells.gd reform; Mac 2026-11-17: both hosts, each marches on)
 			for r in (sides[1 - i] as Army).rows():

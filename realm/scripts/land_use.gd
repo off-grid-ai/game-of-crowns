@@ -258,11 +258,15 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 				break
 		if c == Vector3.INF:
 			continue  # within the town's edge, on its ways, or in water all the way in
+		var t_p := Time.get_ticks_usec()
 		terrain.clear_around(c, fsize.length() * 0.5)  # the woods felled where the land is worked
+		preload("res://scripts/perf_tools.gd").add("land.fell", Time.get_ticks_usec() - t_p)  # W1: the parts of a strip, for the probe
 		c.y = terrain.height_at(c.x, c.z)
 		var b := Basis(Vector3.UP, yaw)
 		var crop: Array = crops[(crop_at + i) % crops.size()]
+		t_p = Time.get_ticks_usec()
 		_field(rec, node, c, fsize, yaw, crop, kind, rng)
+		preload("res://scripts/perf_tools.gd").add("land.field", Time.get_ticks_usec() - t_p)
 		rec["fields"].append([c, fsize, yaw])
 		# A hedge on the edge it shares with the next strip, and across both its ends.
 		_hedge(hedges, c + b * Vector3(fsize.x * 0.5 + 0.03, 0, 0), b * Vector3(0, 0, 1), fsize.y, k, rng)
@@ -275,13 +279,17 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 	_laying = false
 	if corner != Vector3.INF and rng.randf() < float(k.get("clump", 0.25)):
 		_clump(hedges, corner, k.get("clump_trees", [3, 7]), rng)
+	var t_b := Time.get_ticks_usec()
 	_batch(node, hedges, float(k.get("hedge_reach", 30.0)))
+	preload("res://scripts/perf_tools.gd").add("land.batch", Time.get_ticks_usec() - t_b)
+	t_b = Time.get_ticks_usec()
 	# Its hedges and clump trees are in the way (ground.gd, Mac 2026-11-15: entities through hedges and trees).
 	var area := Rect2(t.x * TILE, t.y * TILE, TILE, TILE)
 	for e in node.get_meta("bulk", []):
 		var at: Vector3 = node.global_transform * (e[1] as Transform3D).origin
 		area = area.expand(Vector2(at.x, at.z))
 	Ground.stands(node, area.grow(1.0))
+	preload("res://scripts/perf_tools.gd").add("land.stands", Time.get_ticks_usec() - t_b)
 
 
 ## The crops a tile's strips take in turn: [ground texture, tint, the crop that grows].
@@ -304,17 +312,24 @@ func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: floa
 	var terrain: Node3D = main.terrain
 	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/terrain3d/dirt-paint.png")
 	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
-	var decal: Decal = terrain.paint(node, terrain.tiled(tex, reps.x, reps.y, field_edge()), node.to_local(c), fsize, yaw, Color.WHITE, 1.5, float(Data.num("land_use", "fields.fade", 60.0)))
+	var t_t := Time.get_ticks_usec()
+	var ftex: Texture2D = terrain.tiled(tex, reps.x, reps.y, field_edge())
+	preload("res://scripts/perf_tools.gd").add("land.tex", Time.get_ticks_usec() - t_t)
+	var decal: Decal = terrain.paint(node, ftex, node.to_local(c), fsize, yaw, Color.WHITE, 1.5, float(Data.num("land_use", "fields.fade", 60.0)))
 	decal.set_meta("reps", reps)
 	Fields.mark_field(decal, String(crop[0]), c)  # its painted crop turns with the season too (countryside.gd _ground_season)
 	if kind == "pasture":
 		return
 	if terrain.land3d and terrain.land3d.land:
+		t_t = Time.get_ticks_usec()
 		Fields.plough(terrain, c, fsize, yaw)
+		preload("res://scripts/perf_tools.gd").add("land.plough", Time.get_ticks_usec() - t_t)
 		decal.albedo_mix = Fields.FIELD_MIX
 		rec["soil"].append([c, fsize, yaw])
 	if kind != "fallow":
+		t_t = Time.get_ticks_usec()
 		Fields.sow(node, terrain, Vector3.ZERO, Fields.crop_for(String(crop[0]), rng), c, fsize, yaw, rng)
+		preload("res://scripts/perf_tools.gd").add("land.sow", Time.get_ticks_usec() - t_t)
 
 
 ## Whether a strip may lie here: outside its town's edge and off its ways, on dry land.
