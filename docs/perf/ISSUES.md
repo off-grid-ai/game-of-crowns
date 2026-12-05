@@ -1,0 +1,109 @@
+# Performance issues: the full list
+
+FPS is a consequence; this is the list of causes. Each issue is checked against eight questions (Mac 2026-12-05):
+
+- **A** built in play when the bake could make it
+- **B** main thread when it could be a worker's
+- **C** one thing taking a whole frame
+- **D** CPU work that belongs on the GPU
+- **E** drawing what isn't in frame
+- **F** over-computation (every frame for what rarely changes, no cache, polling)
+- **G** computing for what isn't in frame
+- **H** a bug that wastes work
+
+Built from five read-only code audits on 2026-12-05 (world and rendering; towns and town life; minds, armies and
+animation; UI, main loop, sound and bridge; the measured costs of /tmp/goc-gpu2), each finding with its file:line.
+Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lists what the audits found done.
+
+## Towns and their life (the biggest group: most of the 30-180 ms steps in play)
+
+| # | Issue | Where | Class | Status |
+|---|---|---|---|---|
+| T1 | A town panned back into view cast its whole Life live: unstage leaves a bare Life, so `opening` was false and the bake's kept Life was never read | town_life.gd unstage, `opening` | A H F | fixed (this round) |
+| T2 | Any change to a town's sig (the season's turn, a market day, a mood) recast its whole Life: dressings, works, every body and mind | town_life.gd sig, restage | A F | fixed (this round): passing states go through `_restate`; only a new frame (work, works, ruler) casts |
+| T3 | A building site found and built in one step: 36 plot probes, model, poles, props, builders | town_life.gd `_construction` | A C | open: bake site plots per town; pace `_site` |
+| T4 | Spot finding: 8 rings x ~50 points, each against every placed person, `on_lane`, `_fires` | town_life.gd `_spot`; town_scenes.gd `_stops` | F C | open: spatial hash; baked lane mask |
+| T5 | Square spots worked out in play; `open_spots` hashes every footprint per ask; `cover_people` uncached flood fill | town_scenes.gd 378-591 | A F | open: bake both into the town file |
+| T6 | A whole read-back town added to the tree in one frame (63 ms) | towns.gd 466-472 | C | open: add children on the pot, as `_revive` does |
+| T7 | Towns missing from the bake or growing are laid out live (`real_lots`, `layout.grow`, one step) | towns.gd 450-633, 2831 | A B C | open: bake growth stages; layout on a worker |
+| T8 | Passing scenes: every 2 s every staged town starts up to 4 scenes in one frame, unpaced | town_scenes.gd 76-100, 1567-1791 | C F | open: queue the starts |
+| T9 | Bridge scenes (siege, sack, feast, refugees, handover) staged whole in one `play()`, even off screen (178 ms) | scenes.gd 95-117; scene_kinds/* | C G | open: paced `play()`; stage only when the place is NEAR |
+| T10 | Restoring a kept Life: two unpaced whole-tree walks; `_restate`'s `hit.has` quadratic | people_store.gd 310-346; town_life.gd `_restate` | B C | open |
+| T11 | One mind's behaviour tree built per step can be long (81 ms) | town_scenes.gd 998-1012 | C | open: share trees per post; warm at load |
+| T12 | `_shell` frees a town's detail in one frame; revive re-reads it from disk | towns.gd 213-249 | C H | open: pace frees; keep recent towns |
+| T13 | Villager crowds freed past the view and made again on return; re-heighted every second | villagers.gd 194-390 | A H F C | open: pool and hide |
+| T14 | Every castle dressed live, seen or not, a mesh each | castle_life.gd; house_builder.gd 188-197 | A G H | open: bake castle dressing; share meshes |
+| T15 | Mill wheels turned on the CPU every frame | works.gd 405-450 | D F | open: shader |
+| T16 | Roadside life: up to `most_sites` sites' bodies and minds in one unpaced call (140 ms); a sig string every frame | roadside.gd 762-830, 118 | C A F | open |
+| T17 | Visibility ranges set on every Life child in play | town_life.gd 1021-1029 | F A | open: in the kept Life |
+
+## Minds, armies, crowds and animation
+
+| # | Issue | Where | Class | Status |
+|---|---|---|---|---|
+| M1 | Field battles: every man of every moving regiment written to the GPU one call at a time every frame, plus a height read and a blot move; no visibility gating | army.gd 2168-2200, 1266 | D F G | open: one buffer per regiment; skip off-screen/FAR |
+| M2 | Near battle: up to 240 skinned soldiers built in one frame; reads transforms back from the RenderingServer every frame; no hysteresis | army_near.gd 43-96 | A C H | open: pool, pace, read army.gd's own arrays |
+| M3 | Whole townsfolk made on the main thread at the 6-unit ring; flip whole/hollow as the camera moves | anim_lod.gd 367-378; people.gd whole | A C H | open: pool bodies; wider hysteresis |
+| M4 | Held-item crowd batches keyed by each man's float transform: a batch and materials per man, never freed; custom-channel surfaces refused ("Invalid array format") | vat_crowd.gd 556-557, 709-719 | H A | fixed (this round): key snapped to 0.001; custom formats kept; empty surfaces skipped |
+| M5 | `_think` visits every mind every frame though ~1/30 are due; one update can blow the budget | anim_lod.gd 471-508 | F B C | open: timing wheel; scoring on a worker |
+| M6 | FindPartner scans every mind in the realm; the room grid rebuilt from all people whenever asked | npc_mind.gd 232-249, 1273; awareness.gd 536 | F H | open: per-town lists; incremental grid |
+| M7 | Battle runners steer every frame off screen (the UNSEEN_S rule never applies to steering) | army_field.gd 908-917; mover.gd 1113 | B G | open |
+| M8 | Crowd flush reads every member's transform every frame; one batch per body kind per town, culled whole | vat_crowd.gd 382-388; bulk.gd 311-318 | D E F | open: dirty list; batches by cell |
+| M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | open: bake formations; pace |
+| M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H | open |
+| M11 | A `_process` per walker; carts scan all people every 0.1 s | mover.gd 852-870, 1081 | F | open |
+| M12 | Per-man state machines built from JSON and updated every frame anywhere | army_mind.gd; army_assault.gd 183 | A F G | open |
+| M13 | VAT addon: an empty `_process` per regiment; one fade tween per man | addons/godot_vat 107; army_field.gd | H F | open |
+| M14 | Siege camp stakes: a scene and a synchronous load each, in one call | siege_camp.gd 301-327 | A C E | open |
+| M15 | Horses and beasts processed every frame off screen; CPU skeletons | horse.gd 338-360; animals.gd 153 | G D | open |
+| M16 | `Weigh` loads on each enter; team colours walk every roof while one eases | npc_mind.gd 1003; team_colour.gd 241 | F | open |
+| M17 | `_give_way`: every villager of every town x travellers every 0.25 s | villagers.gd 462-468 | F G | open |
+
+## World, ground and rendering
+
+| # | Issue | Where | Class | Status |
+|---|---|---|---|---|
+| W1 | Land use rebuilt on every launch (fields, soil paint, crops, hedges, fellings) outside the bake and outside `WorldStore.missing` | land_use.gd 211-317; land3d.gd 847-870 | A C H | open: bake per tile |
+| W2 | Ground paint as ~1000 Decals a town plus road and wear decals drawn out to 175-210 units | terrain.gd 1152; roads.gd 1119; wear.gd 222 | E D | open: into Terrain3D maps / a ground shader |
+| W3 | A texture per size for every field, road and square (132 files, 261 MB); new ones drawn per pixel on the main thread | terrain.gd 1240-1310; kept_texture.gd | A C E | open: tiling in a shader |
+| W4 | Rain and winter add a second pass over every building (material_overlay) and every leaf (next_pass) | weather_fx.gd 241-277; terrain.gd 229-246 | E G F | open: read the wet/snow globals in the shaders |
+| W5 | Wear: walks all people every 0.25 s; uploads decal textures every 3 s | wear.gd 67, 109, 222 | G F H E | open |
+| W6 | Showing/hiding a town's Life re-keys every nav chunk round it, though Life is never carved | ground.gd 1020-1033; nav_world.gd 1317 | H F | in work |
+| W7 | Chunk trees re-settled on each load though the bake settled them | realm_chunks.gd 361-375 | A F | open |
+| W8 | `Bulk.lighter` reads meshes back from the GPU on the main thread | bulk.gd 222-257 | C H | open |
+| W9 | SDFGI (4 cascades) + SSIL + SSAO + volumetric fog + glow; SSIL largely repeats SDFGI | project.godot 47-56 | E G | open: measure, then drop SSIL |
+| W10 | A terrain occluder per chunk under a top-down camera | realm_chunks.gd 135, 302 | D E | open: measure |
+| W11 | FADE_SELF bands draw two tiers transparent at once | fade.gd; forest.gd 155 | E | open |
+| W12 | Grading and mud per-vertex loops on the main thread | terrain.gd 276-330; land3d.gd 805-845 | B C | open |
+| W13 | Polling: roadside sig string every frame; `_sync_towns` every frame; field_work task every 0.5 s with the camera still | roadside.gd 118; ground.gd 595; field_work.gd 72 | F | open |
+| W14 | Far woods' impostor atlases baked opaque (the dark squares) and with the albedo as normal/ORM | impostor_bake.gd; photostudio.gd | H | fixed 3f3fdb79 |
+
+## UI, main loop, sound and the bridge
+
+| # | Issue | Where | Class | Status |
+|---|---|---|---|---|
+| U1 | Royal works' progress read off the clock in /world: the towns record changed every poll, so towns, land use, units, scenes and the map's labels re-synced every second | bridge/view.js 70 | H F C | fixed (this round): twentieths |
+| U2 | Borders painted per tile on the CPU, main thread, vassal search over every tile on any change (66 ms) | political_overlay.gd 123-310 | A B C D | open: owner-id texture + shader |
+| U3 | The owner grid parsed three times (borders, minimap, overview), the minimap per pixel | minimap.gd 136; realm_map.gd 253 | H A D | open |
+| U4 | Houses table rebuilt whole every turn though its drawer is closed (22 ms) | houses_panel.gd 108-150 | C F G | open |
+| U5 | One heavy sync step takes a whole frame (67 ms) | main.gd 1223 | C | open |
+| U6 | The perf probe's census runs when the card is off under GOC_PERF_PROBE, inflating measurements | fps_meter.gd 43-99 | E F | solved for players; open for measuring |
+| U7 | ~99 KB /world every second, never "unchanged"; a new HTTPRequest per call | bridge/server.js 457; bridge.gd 45-73 | B F | open: generation number / 304 |
+| U8 | Minimap redrawn every frame (rings always present); processes while hidden | minimap.gd 182-272 | D F G | open |
+| U9 | Map marks redraw every frame | map_marks.gd 41 | F E | open |
+| U10 | Portraits decoded on the main thread and fetched twice | likeness.gd 31-89; main.gd 508 | B H | open |
+| U11 | Town labels sorted, projected and measured every moving frame | map_labels.gd 63-100 | F | open (eased by U1) |
+| U12 | `_sync_pass` work when nothing changed; /court every second | main.gd 1228-1347 | F | open |
+| U13 | Music mood scans towns and players at 4 Hz | main.gd 1020-1052 | F | open |
+| U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | open |
+| U15 | Chronicle entries and the minimap's seen-scenes never pruned | chronicle_panel.gd 90; minimap.gd 95 | H | open |
+| U16 | Voice clips turned into audio on the main thread | bridge.gd 163-170 | B | open |
+
+## Already solved (the audits' evidence)
+
+Visibility ranges and HLOD on towns; small things cast no shadow; people shadows within 6 units; occluders; towns
+stopped OFF; Life only NEAR; GPU crowd (VAT) past 6 units; poses on worker lanes; scenes and chatter only for near
+towns; one frame budget (view_tier spend_ok); chunk instancing, road routing, mover routes and nav bakes on workers;
+nav idle when nothing changed; camera-at-rest skips; bridge JSON parsed on a worker; panels redraw only on key change;
+soundscape at 10 Hz in slices; decisions_world dirty sets; traffic re-reads only on sync; units by notifier events;
+the frame-rate card off for players.
