@@ -225,6 +225,44 @@ static func task(what: String, f: Callable, high := false, desc := "") -> int:
 		worker(what, Time.get_ticks_usec() - t0), high, desc if desc != "" else what)
 
 
+## A task nobody waits on (fire and forget): as task(), and reaped by reap_loose() once it has finished. Godot's
+## WorkerThreadPool docs: every task must be waited on, or its entry and its bound arguments (a chunk's faces, a
+## pack's bytes) are never freed. Its callable is held here until after the wait, so what it holds is let go on the
+## main thread, never inside the pool's lock (Jobs.HELD, kept.gd).
+static var _loose: Array = []  # [task id, the callable], main thread only
+static func loose(what: String, f: Callable, high := false, desc := "") -> int:
+	var job := func() -> void:
+		var t0 := Time.get_ticks_usec()
+		f.call()
+		worker(what, Time.get_ticks_usec() - t0)
+	var id := WorkerThreadPool.add_task(job, high, desc if desc != "" else what)
+	_loose.append([id, job])
+	return id
+
+
+## Waits on (frees) every loose task that has finished; `all`: every one, finished or not (a realm torn down).
+## Main thread, once a frame (jobs.gd _process).
+static func reap_loose(all := false) -> void:
+	if all:
+		_log_mutex.lock()
+		var fid := _flush_id if not _log_flushing else -1
+		if fid >= 0:
+			_flush_id = -1
+		_log_mutex.unlock()
+		if fid >= 0:
+			WorkerThreadPool.wait_for_task_completion(fid)
+	if _loose.is_empty():
+		return
+	var left: Array = []
+	for e: Array in _loose:
+		var id := int(e[0])
+		if all or WorkerThreadPool.is_task_completed(id):
+			WorkerThreadPool.wait_for_task_completion(id)
+		else:
+			left.append(e)
+	_loose = left  # the finished callables dropped here, on the main thread
+
+
 ## WorkerThreadPool.add_group_task, its time tallied to `what`.
 static func group_task(what: String, f: Callable, count: int, tasks := -1, high := false, desc := "") -> int:
 	return WorkerThreadPool.add_group_task(func(i: int) -> void:
@@ -276,9 +314,22 @@ static func log_lines(lines: PackedStringArray) -> void:
 	_log_buf.append_array(lines)
 	var start := not _log_flushing
 	_log_flushing = true
+	var prev := _flush_id if start else -1
+	if start:
+		_flush_id = -2  # being started: nobody else waits on the old one
 	_log_mutex.unlock()
 	if start:
-		WorkerThreadPool.add_task(_flush_log)
+		# The last flush has cleared _log_flushing as its final step, so it is done or about to be: waited on (freed),
+		# never leaked (WorkerThreadPool: every task must be waited on).
+		if prev >= 0:
+			WorkerThreadPool.wait_for_task_completion(prev)
+		var id := WorkerThreadPool.add_task(_flush_log)
+		_log_mutex.lock()
+		_flush_id = id
+		_log_mutex.unlock()
+
+
+static var _flush_id := -1  # the last flush task, under _log_mutex
 
 
 static func _flush_log() -> void:

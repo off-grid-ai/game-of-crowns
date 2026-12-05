@@ -198,7 +198,7 @@ static func start(land: Node3D, ways: Node) -> void:
 	for id in Ground._claims:
 		Ground.claims_changed[id] = true  # held ground already standing is looked at once (_hold)
 	if not Kept.baking:
-		preload("res://scripts/perf_tools.gd").task("nav_world", _sweep_chunk_files, false, "nav sweep")
+		preload("res://scripts/perf_tools.gd").loose("nav_world", _sweep_chunk_files, false, "nav sweep")
 	var pack := reign_pack_path()
 	if pack == "" or not FileAccess.file_exists(pack):
 		pack = pack_path()
@@ -218,7 +218,7 @@ static func start(land: Node3D, ways: Node) -> void:
 		if _aw:
 			_aw.record_changed.connect(_on_record)
 			_aw.synced.connect(_on_synced)
-		preload("res://scripts/perf_tools.gd").task("nav_world", _unpack.bind(_gen, pack), false, "nav pack")
+		preload("res://scripts/perf_tools.gd").loose("nav_world", _unpack.bind(_gen, pack, _chunks.keys(), _all.duplicate()), false, "nav pack")  # copies: stop() clears both while it may still run
 		return
 	for c in _all:
 		_dirty[c] = true  # no pack (the bake, a probe): each chunk judged, so baked
@@ -301,14 +301,14 @@ static func _write_snapshot(snap: Dictionary, path: String) -> int:
 
 
 ## On a worker: the pack at `path` handed back chunk by chunk as if each were just baked (_land_done lays them).
-static func _unpack(gen: int, path: String) -> void:
+static func _unpack(gen: int, path: String, kinds: Array, every: Array[Vector2i]) -> void:
 	var t0 := Time.get_ticks_usec()
 	var data: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
 	var got := {}
 	if data is Dictionary:
 		for kind_s: String in data:
 			var kind := StringName(kind_s)
-			if not _chunks.has(kind):
+			if not kinds.has(kind):
 				continue
 			for c: Vector2i in data[kind_s]:
 				var e: Array = data[kind_s][c]
@@ -328,8 +328,8 @@ static func _unpack(gen: int, path: String) -> void:
 	# A chunk the pack lacks (a map added since the bake): named at the opening and left unbaked (_dispatch:
 	# WorldStore.missing): play never bakes what the pack should hold.
 	_lock.lock()
-	for kind in _chunks:
-		for c in _all:
+	for kind in kinds:
+		for c in every:
 			if not got.has([kind, c]):
 				_done.append([kind, c, "", {}, 0, gen])
 	_lock.unlock()
@@ -957,7 +957,7 @@ static func _dispatch() -> void:
 			fords = (terrain.get("_fords") as Dictionary).values().duplicate(true)
 			fords_read = true
 			PerfTools.add("nav_world.fords", Time.get_ticks_usec() - d0)
-		preload("res://scripts/perf_tools.gd").task("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords), false, "nav %s %s" % [kind, c])
+		preload("res://scripts/perf_tools.gd").loose("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords), false, "nav %s %s" % [kind, c])
 	if gone.is_empty():
 		return
 	var left: Array = []
@@ -1191,7 +1191,7 @@ static func _base_of(c: Vector2i, wait: bool) -> Array:
 		_base[c] = kept
 		return kept
 	_reads[c] = true
-	preload("res://scripts/perf_tools.gd").task("nav_world", _read_task.bind(_gen, c, snap), false, "nav read %s" % c)
+	preload("res://scripts/perf_tools.gd").loose("nav_world", _read_task.bind(_gen, c, snap), false, "nav read %s" % c)
 	return []
 
 
