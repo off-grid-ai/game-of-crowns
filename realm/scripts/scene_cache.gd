@@ -22,6 +22,8 @@ const Data := preload("res://scripts/data.gd")
 
 const Assets := preload("res://scripts/assets.gd")  # the one pipeline: what is read, held and let go
 static var cold := {}  # path -> times asked by a maker before any ticket named it (the probe's count; 0 in play)
+static var hearing := false  # tools/ticket_cover_probe.gd: every path asked of of() is listed in `heard` (off in play)
+static var heard := PackedStringArray()
 
 
 ## Play's models by group, from the data and the makers' own tables: the cast's and the crowd's bodies
@@ -163,6 +165,8 @@ static func done() -> bool:
 ## The resource held for `path` (null: nothing there). Asked before any ticket named it, it is a bug (a maker with no
 ## ticket): printed with its caller in probe runs, counted in `cold`, and read on the loader threads and waited for.
 static func of(path: String) -> Resource:
+	if hearing and not heard.has(path):
+		heard.append(path)
 	if Assets.has(path):
 		return Assets.peek(path)
 	# Off the main thread (a Jobs.group worker: people._measure, _height_of): only the read itself. `cold` and the

@@ -21,6 +21,40 @@ static func on() -> bool:
 	return bool(Data.value("castle_folk", "on", true)) or OS.get_cmdline_user_args().has("--castle-folk=on")
 
 
+## The props the bailey sets out by name (the butts' barrel and shield target, the smith's anvil, the stores' goods;
+## the stores' cart's load is town_life.gd horse_cart's sacks).
+const BAILEY_PROPS := ["Barrel", "Shield_Wooden", "Anvil", "Crate_Wooden", "Bag", "Barrel_Apples"]
+## The moves the bailey's folk play themselves (the smith's hammer, the helper's bellows, the stores' and servants'
+## shuttles, a carrier setting his load down, the carter's talk, the sergeant's calls), as their tools are held.
+const BAILEY_CLIPS := ["Hammer_Swing", "Pushing", "Box_Walk", "Carrying", "Walk", "PickUp_Table", "Idle", "Idle_Talking",
+	"Yelling", "Pointing_Forward", "Sword_Idle", "Bow_Draw", "Bow_Aim", "Bow_Shoot", "Bow_Idle"]
+
+
+## The files the bailey's folk are made from (dress; P12: what it uses, not whole groups): the drill's, the butts' and
+## the gate's soldiers, the smith (a townsman), his helper, the carters, servants and grooms (peasants), the fire's
+## groom (castle_folk.json fire_groom.kind), the grooms' and the cart's horses, BAILEY_PROPS and the butts' own kit
+## model (archers.butt), and the tools their moves put in hand (BAILEY_CLIPS, the drill's moves, the fire groom's).
+static func uses() -> PackedStringArray:
+	var K: Dictionary = Data.read("castle_folk")
+	var Fg: Dictionary = K.get("fire_groom", {})
+	var out := People.uses(["soldier", "townsfolk:m", "peasant", String(Fg.get("kind", "peasant")) + ":m"])
+	out.append_array(preload("res://scripts/horse.gd").uses())
+	for name in BAILEY_PROPS:
+		out.append(_prop_path(name))
+	var butt_row: Array = (K.get("archers", {}) as Dictionary).get("butt", [])
+	if butt_row.size() >= 2:
+		out.append(_prop_path(String(butt_row[0])))
+	var clips: Array = BAILEY_CLIPS.duplicate()
+	clips.append_array((K.get("drill", {}) as Dictionary).get("moves", ["SS_Slash_1", "Spear_Thrust", "SS_Slash_4", "SS_Attack_4"]))
+	clips.append(String(Fg.get("clip", "Idle")))
+	out.append_array(preload("res://scripts/weapons.gd").for_clips(clips))
+	var seen := PackedStringArray()
+	for p in out:
+		if not seen.has(p):
+			seen.append(p)
+	return seen
+
+
 ## Peoples the bailey of the castle framed by `xf` (castle metres to the world), built to `sp` (castle_builder's spec).
 ## `host`: the node that holds them (castle_life); `d`: its record of what it made (d["nodes"]).
 ## How many of the training yard's lines drill: one for each of the lord's companies Freeciv has standing in the town
@@ -50,15 +84,9 @@ static func dress(host: Node, main: Node, xf: Transform3D, sp: Dictionary, colou
 		return
 	var K: Dictionary = Data.read("castle_folk")
 	# Its own ticket (assets.gd), on the castle's record of its people (castle_life: freed with them): the men, the
-	# horses, the props and the arms, and the butts' kit model (props/yard is no group: it was read cold). Dressed once in.
-	var paths := PackedStringArray()
-	var groups: Dictionary = preload("res://scripts/scene_cache.gd").groups()
-	for g in ["people", "horse", "props", "arms"]:
-		paths.append_array(groups.get(g, PackedStringArray()))
-	var butt_row: Array = (K.get("archers", {}) as Dictionary).get("butt", [])
-	if butt_row.size() >= 2:
-		paths.append(_prop_path(String(butt_row[0])))
-	var assets: RefCounted = preload("res://scripts/assets.gd").want(paths)
+	# horses, the props and the tools in hand, and the butts' kit model (uses: what it makes, not whole groups; P12).
+	# Dressed once in.
+	var assets: RefCounted = preload("res://scripts/assets.gd").want(uses())
 	d["folk_assets"] = assets
 	if not assets.done():
 		await assets.ready

@@ -318,6 +318,16 @@ var _assets: RefCounted = null  # the crowd's ticket (assets.gd), held while any
 ## A town's crowd is made from the frame's one staging pot (ViewTier.spend_ok; camera.json view_tier.stage_ms): a whole town at once held one frame 400 ms (FPS P0, the supervisor's fps1 run: "spent: villagers 396").
 
 
+## The files a crowd is made from (its ticket; P12: what it uses, not whole groups): its stations' bodies and outfits
+## (_spawn: farmers, carters, grooms, porters and water carriers as peasants, the pious as clergy, a gentlewoman as a
+## noble lady, the rest as townsfolk) and every tool a move may put in hand (their errands and minds pick the moves).
+const STATIONS := ["peasant", "townsfolk", "clergy", "noble:f"]
+static func uses() -> PackedStringArray:
+	var out := People.uses(STATIONS)
+	out.append_array(Weapons.tools())
+	return out
+
+
 ## A town's crowd, made from the frame's staging pot (ViewTier.spend_ok). Nobody is seen until all are made: each is hidden until set
 ## down on the walk map, and only a town in `crowds` is set down (_step), so the crowd still appears as one.
 func _spawn(id: int) -> void:
@@ -329,7 +339,7 @@ func _spawn(id: int) -> void:
 	# Its own ticket (assets.gd): the bodies, their hair and dye masks, and what they carry in hand. Held while any
 	# town's crowd stands (_refresh lets it go when none does).
 	if _assets == null:
-		_assets = SceneCache.want(["people", "arms"])
+		_assets = preload("res://scripts/assets.gd").want(uses())
 	var assets: RefCounted = _assets
 	while not assets.done() or Jobs.status(People.LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"villagers:reads")

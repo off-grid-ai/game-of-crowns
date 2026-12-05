@@ -236,6 +236,13 @@ func _dress(id: int, root: Node3D, castle: Node3D) -> void:
 			d["nodes"].append(well)
 
 
+## The files the castle's own people are made from (_people, _guard, _walker: soldiers on the walks, at the door and
+## the gate, peasants in and out by the gate; P12: what they use, not whole groups). Their moves hold nothing in hand.
+const ROLES := ["soldier", "peasant"]
+static func uses() -> PackedStringArray:
+	return preload("res://scripts/people.gd").uses(ROLES)
+
+
 ## The castle's people, made over frames within the staging budget (paced) when its tier asks (_tick): a guard on each curtain's walk, the folk through
 ## the gate, the door's guards at the top of the steps, and the bailey lived in (castle_folk.gd: drill, the butts,
 ## the smith, the stores' cart, servants and grooms). All of them kept in d["folk"], freed together by _unpeople.
@@ -243,8 +250,9 @@ func _people(d: Dictionary, full := true) -> void:
 	var f := {"nodes": [], "level": 2 if full else 1}
 	d["folk"] = f
 	# Its own ticket (assets.gd), on its record so it goes with them (_unpeople): the guards', walkers' and door
-	# guards' bodies, their spears, a walker's led horse. Nobody is made before every file is in.
-	var assets: RefCounted = preload("res://scripts/scene_cache.gd").want(["people", "arms", "horse"])
+	# guards' bodies (uses; their spears and shields are scenes.gd's own). The bailey's folk ask theirs (castle_folk.gd).
+	# Nobody is made before every file is in.
+	var assets: RefCounted = preload("res://scripts/assets.gd").want(uses())
 	f["assets"] = assets
 	if not assets.done():
 		await assets.ready

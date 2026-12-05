@@ -222,19 +222,27 @@ func _people() -> void:
 	_wanted = false
 
 
-## The miners' ticket (assets.gd): their bodies and the tools in their hands (gold_mines.json jobs holds). Asked when
-## a mine first wants its miners; let go when none is shown.
+## The miners' ticket (assets.gd): their bodies and the tools in their hands (uses). Asked when a mine first wants its
+## miners; let go when none is shown.
 var _assets: RefCounted = null
 var _wanted := false  # asked on this look: kept while its reads are out
 func _assets_in() -> bool:
 	_wanted = true
 	if _assets == null:
-		var paths := PackedStringArray(preload("res://scripts/scene_cache.gd").groups().get("people", PackedStringArray()))
-		for job in _d.get("jobs", []):
-			if job is Dictionary and String((job as Dictionary).get("hold", "")) != "":
-				paths.append(Real.path_of(String(job["hold"])))
-		_assets = preload("res://scripts/assets.gd").want(paths)
+		_assets = preload("res://scripts/assets.gd").want(uses(_d))
 	return _assets.done()
+
+
+## The files the miners are made from (_people_in; P12: what they use, not whole groups): peasants' bodies and outfits,
+## the tools their jobs hold (gold_mines.json jobs hold, the catalogue's), and every tool a move may put in hand (each
+## miner's mind picks his: cut, barrow, carry). `d`: gold_mines.json as read.
+static func uses(d: Dictionary) -> PackedStringArray:
+	var out := People.uses(["peasant"])
+	for job in d.get("jobs", []):
+		if job is Dictionary and String((job as Dictionary).get("hold", "")) != "":
+			out.append(Real.path_of(String(job["hold"])))
+	out.append_array(preload("res://scripts/weapons.gd").tools())
+	return out
 
 
 func _people_in(s: Dictionary) -> void:

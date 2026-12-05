@@ -152,21 +152,46 @@ func _ready_sig() -> String:
 	return "%d:%d" % [n, main.towns.towns.size()]
 
 
-## The roadside's ticket (assets.gd): its folk, horses, beasts, carts' loads and the arms and tools in their hands
-## (roadside.json life holds). Held for the roadside's life: its traffic and sites' life come and go all play long.
+## The roadside's ticket (assets.gd): its folk, horses, beasts and the tools in their hands (uses). Held for the
+## roadside's life: its sites' life and herds come and go all play long. (The travellers' ticket is scenes.gd's.)
 var _assets: RefCounted = null
 func _assets_in() -> bool:
 	if _assets == null:
-		var paths := PackedStringArray()
-		var groups: Dictionary = SceneCache.groups()
-		for g in ["people", "horse", "beasts", "props", "arms"]:
-			paths.append_array(groups.get(g, PackedStringArray()))
-		for kind in (_d.get("kinds", {}) as Dictionary).values():
-			for spec in (kind as Dictionary).get("life", []) if kind is Dictionary else []:
-				if spec is Dictionary and (spec as Dictionary).has("hold"):
-					paths.append(Real.path_of(String(spec["hold"])))
-		_assets = preload("res://scripts/assets.gd").want(paths)
+		_assets = preload("res://scripts/assets.gd").want(uses(_d))
 	return _assets.done()
+
+
+## The files the roadside's life is made from (_people_site, _herd; P12: what it uses, not whole groups): each site
+## kind's life (roadside.json kinds.<kind>.life: a horse at the rail, a beast of its `animal`, folk of their `role`
+## with what they `hold`, the catalogue's), the herds' drovers (peasants) and beasts (traffic.herd.beasts), and every
+## tool a move may put in hand (the folk's posts give them minds). A kit in hand is scenes.gd's own (Scenes.arm).
+## `d`: roadside.json as read.
+static func uses(d: Dictionary) -> PackedStringArray:
+	var roles: Array = ["peasant"]
+	var beasts: Array = []
+	var horse := false
+	var holds := PackedStringArray()
+	for kind in (d.get("kinds", {}) as Dictionary).values():
+		for spec in (kind as Dictionary).get("life", []) if kind is Dictionary else []:
+			if not spec is Dictionary:
+				continue
+			var who := String((spec as Dictionary).get("who", "folk"))
+			if who == "horse":
+				horse = true
+			elif who == "animal":
+				beasts.append(String(spec.get("animal", "sheep")))
+			else:
+				roles.append(String(spec.get("role", "peasant")))
+				if (spec as Dictionary).has("hold"):
+					holds.append(Real.path_of(String(spec["hold"])))
+	beasts.append_array(((d.get("traffic", {}) as Dictionary).get("herd", {}) as Dictionary).get("beasts", ["cow"]))
+	var out := preload("res://scripts/people.gd").uses(roles)
+	if horse:
+		out.append_array(Horse.uses())
+	out.append_array(preload("res://scripts/animals.gd").uses(beasts))
+	out.append_array(holds)
+	out.append_array(preload("res://scripts/weapons.gd").tools())
+	return out
 
 
 ## Whether the roadside stands whole for the realm as it is: laid out over the whole network, every site raised or read

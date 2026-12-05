@@ -1,5 +1,6 @@
 extends RefCounted
 const SceneCache := preload("res://scripts/scene_cache.gd")  # every model a town's life sets down, read ahead and held
+const Assets := preload("res://scripts/assets.gd")  # the one pipeline: a ticket for the files a Life or a site uses
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const Particles := preload("res://scripts/particles.gd")  # smoke and fire on the GPU
@@ -136,18 +137,117 @@ func unstage(root: Node3D) -> void:
 
 
 ## The town life's ticket (assets.gd): the bodies, horses, beasts, props, arms and the mills' paint every Life (its
-## works, the director's scenes, a kept Life made again, a growing house's site) is made from. Held while any town's
-## Life is shown (_shown), let go when the last is unstaged; asked again (at once, if still in the store) after.
+## works, the director's scenes, a kept Life made again) is made from (life_uses: the files it uses, not whole groups;
+## P12). Held while any town's Life is shown (_shown), let go when the last is unstaged; asked again (at once, if still
+## in the store) after. A growing house's site has its own, smaller ticket (site_assets).
 var _assets: RefCounted = null
 var _shown := {}  # town root instance id -> true: Lives staged and not unstaged
 
+## Every station a Life's people are made as (its works' crews and lines, the director's scenes' `who`, the posted
+## guards, the feasts' drinkers: people.gd make reads any other as a peasant) and every cast post they may work.
+const LIFE_ROLES := ["peasant", "townsfolk", "soldier", "archer", "noble", "knight", "clergy"]
+## Every prop a Life sets out by name (_prop: the stalls' goods, the market's heaps, the armoury's stand and rack, the
+## well's candles, the treasury's table, the forge's anvil and trough, the lamps, the benches, the long tables' ware,
+## the mill's and granary's sacks, a cart's load and a porter's bag).
+const LIFE_PROPS := ["Anvil", "Bag", "Barrel", "Barrel_Apples", "Bench", "Bucket_Metal", "Candle_1", "Chalice", "Chest_Wood",
+	"Coin_Pile", "Crate_Wooden", "FarmCrate_Apple", "FarmCrate_Carrot", "FarmCrate_Empty", "Lantern_Wall", "Mug", "Pot_1",
+	"Scroll_1", "Shield_Wooden", "Sword_Bronze", "Table_Large", "Table_Plate", "WeaponStand"]
+## The arms a Life puts in hand itself (the drill's sword and shield); the director's scenes name theirs
+## (town_scenes.json roles' arm.kind).
+const LIFE_ARMS := ["sword"]
+## A building site's people (_site: three builders at their set moves, no minds): peasants, nothing in hand.
+const SITE_ROLES := ["peasant"]
 
-## Whether every file a Life is made from is in now (asks for them if not): a caller that cannot wait (raise_site's
-## caller) waits a frame on this, never reads.
+
+## The files every Life is made from (its ticket): LIFE_ROLES' bodies and outfits with every cast post, the horses
+## (paddock, inn rail, carts), the beasts of its yard (works.json yard.kinds) and of the director's scenes
+## (town_scenes.json roles' beast), LIFE_PROPS and the market pile's (crowd.json square_agents.pile.props), the arms
+## its people hold and every tool a move may put in hand (their minds pick moves as they live), and the mills' paint.
+static func life_uses() -> PackedStringArray:
+	var D := preload("res://scripts/data.gd")
+	var out := People.uses(LIFE_ROLES, People.all_posts())
+	out.append_array(preload("res://scripts/horse.gd").uses())
+	var scenes := {"beast": [], "arm": [], "who": []}
+	_scene_names(D.read("town_scenes"), scenes)
+	var kinds: Array = []
+	for row in D.value("works", "yard.kinds", [["cow", 3], ["sheep", 4], ["pig", 2]]):
+		kinds.append(String(row[0]))
+	kinds.append_array(scenes["beast"])
+	out.append_array(preload("res://scripts/animals.gd").uses(kinds))
+	var W := preload("res://scripts/weapons.gd")
+	out.append_array(W.uses(LIFE_ARMS + scenes["arm"], true))
+	out.append_array(W.tools())
+	var props: Array = LIFE_PROPS.duplicate()
+	props.append_array((D.value("crowd", "square_agents.pile", {}) as Dictionary).get("props", ["Bag", "FarmCrate_Apple"]))
+	for name in props:
+		out.append(PROPS % String(name))
+	for paint in (D.value("works", "mill.paint", {}) as Dictionary).values():
+		if paint is Dictionary and String(paint.get("texture", "")) != "":
+			out.append(String(paint["texture"]))
+	return _unique(out)
+
+
+## The beasts, arms and people the director's scenes name (town_scenes.json, any depth: roles' beast, arm.kind, who).
+static func _scene_names(v: Variant, into: Dictionary) -> void:
+	if v is Dictionary:
+		for k in v:
+			var x: Variant = v[k]
+			if String(k) == "beast" and x is String:
+				into["beast"].append(x)
+			elif String(k) == "arm" and x is Dictionary and String((x as Dictionary).get("kind", "")) != "":
+				into["arm"].append(String(x["kind"]))
+			_scene_names(x, into)
+	elif v is Array:
+		for x in v:
+			_scene_names(x, into)
+
+
+static func _unique(ps: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	for p in ps:
+		if p != "" and not out.has(p):
+			out.append(p)
+	return out
+
+
+## The files a building site is made from (raise_site, _site): its builders' bodies, outfits, hair and masks. The
+## rising building, its timber, cart and ladder are the catalogue's (realistic.gd: their own tickets).
+static func site_uses() -> PackedStringArray:
+	return People.uses(SITE_ROLES)
+
+
+## Whether every file a Life is made from is in now (asks for them if not): a caller that cannot wait
+## (town_scenes' bodies) waits a frame on this, never reads.
 func assets_ready() -> bool:
 	if _assets == null:
-		_assets = SceneCache.want(["people", "horse", "beasts", "props", "arms", "mill"])
+		_assets = Assets.want(life_uses())
 	return _assets.done()
+
+
+## A growing house's site's ticket (site_uses: its builders only, never the whole Life's; P12, a town growing behind
+## the title held ~166 models for three builders). Asked when the first site is raised; held while any site stands
+## (_sites, pruned as sites go) and let go after.
+var _site_assets: RefCounted = null
+var _sites := {}  # site holder instance id -> true: sites raised and standing
+
+
+## Waits, frame by frame, until a site's files are in (site_assets). False if the town went meanwhile is the caller's.
+func want_site_assets() -> bool:
+	_prune_sites()
+	if _site_assets == null:
+		_site_assets = Assets.want(site_uses())
+	var t: RefCounted = _site_assets
+	if not t.done():
+		await t.ready
+	return true
+
+
+func _prune_sites() -> void:
+	for k in _sites.keys():
+		if not is_instance_id_valid(int(k)):
+			_sites.erase(k)
+	if _sites.is_empty() and _site_assets != null and _site_assets.done():
+		_site_assets = null  # no site stands: its files go once nothing else holds them (assets.gd IDLE_S)
 
 
 ## Waits, frame by frame, until every file a Life is made from is in (assets_ready). False if let go meanwhile.
@@ -1231,6 +1331,13 @@ func raise_site(town_node: Node3D, plot: Transform3D, building: String, seasons:
 	holder.set_meta("raising", true)  # kept when the town's life is staged anew or freed (_bare_life)
 	holder.set_meta("standing", (life.get_meta("standing", PackedVector2Array()) as PackedVector2Array).duplicate())  # its builders stand clear of whoever stands in the town (_stand)
 	life.add_child(holder)
+	# Its builders' files are held by the sites' ticket while it stands (want_site_assets, which its caller waited on).
+	var holder_id := holder.get_instance_id()
+	_sites[holder_id] = true
+	holder.tree_exiting.connect(func():
+		if holder.is_queued_for_deletion():
+			_sites.erase(holder_id)
+		_prune_sites.call_deferred())
 	# Its builders keep their set moves: _mind would join them to whichever town was dressed last.
 	var was_on := _town_on
 	_town_on = false

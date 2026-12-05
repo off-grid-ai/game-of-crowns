@@ -165,9 +165,10 @@ func _ready() -> void:
 	# Raised a regiment at a time on the one frame budget (ViewTier.spend_ok), never in the sync that made it (round11:
 	# units.sync 232 ms over 7 calls, army.raise.host 154 ms over 3 hosts, all inside the sync's frame).
 	await get_tree().process_frame
-	# Its own ticket (assets.gd): the baked soldiers, the scouts' horses, the carters and their carts' loads, the arms in
-	# hand. Held while the host stands (freed with it); its men are made only once every file is in, never read here.
-	_assets = SceneCache.want(["army", "horse", "people", "props", "arms"])
+	# Its own ticket (assets.gd): its own units' baked soldiers, the scouts' and carts' horses, the scouts, carters and
+	# camp's men, the camp's canvas (uses: what it makes, not whole groups; P12). Held while the host stands (freed with
+	# it); its men are made only once every file is in, never read here.
+	_assets = preload("res://scripts/assets.gd").want(uses(specs))
 	var assets: RefCounted = _assets
 	if not assets.done():
 		await assets.ready
@@ -1005,7 +1006,25 @@ static func colour_mode() -> String:
 
 
 ## A unit's row, with its mesh's fields under it (meshes.<asset>) and its own over them.
-func _unit(name: String) -> Dictionary:
+## The files a host of `specs` (its regiments: army_field.gd's or made up) is made from: each regiment's baked
+## soldier (army_visual.gd uses, by its unit's row), the scouts' ridden horses and the baggage carts' and camp's
+## horses, the scouts and camp's sitters (soldiers) and the carters (peasants), and the camp's canvas (camp_kit.gd
+## cloth: the props kit's banner). Their moves hold nothing in hand.
+const CAMP_CLOTH := "res://assets/props/Banner_1.gltf"
+static func uses(specs: Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	for spec in specs:
+		var row := _unit(String((spec as Dictionary).get("unit", "")))
+		for p in Visual.uses(String(row["asset"]), row):
+			if not out.has(p):
+				out.append(p)
+	out.append_array(Horse.uses(true))
+	out.append_array(preload("res://scripts/people.gd").uses(["soldier", "peasant"]))
+	out.append(CAMP_CLOTH)
+	return out
+
+
+static func _unit(name: String) -> Dictionary:
 	var row: Dictionary = (Data.value("army", "units", {}) as Dictionary).get(name, {})
 	var asset := String(row.get("asset", KNIGHT))  # the baked soldier this kind wears
 	var out: Dictionary = ((Data.value("army", "meshes", {}) as Dictionary).get(asset, {}) as Dictionary).duplicate(true)

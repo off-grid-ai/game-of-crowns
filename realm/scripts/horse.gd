@@ -89,6 +89,17 @@ var _rearing := false
 var _idle_life: Array = []  # standing about, the moves of its idle life (animals.gd): its own idle isn't forced over them
 
 
+## The files a horse is made from (_init), with the riding pose when it is ridden (mount) and the lance when one is
+## borne (bear_lance) (P12: a ticket names what its maker uses).
+static func uses(ridden := false, lance := false) -> PackedStringArray:
+	var out := PackedStringArray([MODEL])
+	if ridden:
+		out.append(SEAT)
+	if lance:
+		out.append(LANCE)
+	return out
+
+
 func _init(coat := -1) -> void:
 	add_to_group(&"sounding", true)  # heard by sound_v2.gd (SOUNDING): no walk of the scene to find it
 	_model = (SceneCache.of(MODEL) as PackedScene).instantiate()

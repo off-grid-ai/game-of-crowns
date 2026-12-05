@@ -195,13 +195,35 @@ func _look_done() -> void:
 	_flock_look(_look_args[0], season, _look_args[3], _look_args[4])
 
 
-## The field work's ticket (assets.gd): its workers, the plough teams and flocks, the tools in hand. Asked only when
-## there is work to show; let go when none is (_flock_look).
+## The field work's ticket (assets.gd): its workers, the plough teams and flocks, the tools in hand (uses). Asked
+## only when there is work to show; let go when none is (_flock_look).
 var _assets: RefCounted = null
 func _assets_in() -> bool:
 	if _assets == null:
-		_assets = preload("res://scripts/scene_cache.gd").want(["people", "beasts", "arms"])
+		_assets = preload("res://scripts/assets.gd").want(uses())
 	return _assets.done()
+
+
+## The files the field work is made from (P12: what it uses, not whole groups): every job's hands (fieldwork.json
+## jobs.<job>.roles, of its sex), the ploughman and the shepherd (peasants), the plough teams' and the flock's beasts
+## (jobs.<job>.team, flock.beast), and every tool a move may put in hand (the hands' minds pick their moves).
+static func uses() -> PackedStringArray:
+	var roles: Array = ["peasant"]
+	var beasts: Array = [String(Data.value("fieldwork", "flock.beast", "sheep"))]
+	var jobs: Dictionary = Data.value("fieldwork", "jobs", {})
+	for job in jobs:
+		var spec: Variant = jobs[job]
+		if not spec is Dictionary:
+			continue
+		var sex := String((spec as Dictionary).get("sex", ""))
+		for r in (spec as Dictionary).get("roles", ["peasant"]):
+			roles.append(String(r) + (":" + sex if sex != "" else ""))
+		if String(job) == "plough" or (spec as Dictionary).has("team"):
+			beasts.append(String(spec.get("team", "cow")))
+	var out := People.uses(roles)
+	out.append_array(Animals.uses(beasts))
+	out.append_array(preload("res://scripts/weapons.gd").tools())
+	return out
 
 
 func _exit_tree() -> void:

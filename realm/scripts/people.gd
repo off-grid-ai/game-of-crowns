@@ -5,6 +5,7 @@ extends RefCounted
 
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const SceneCache := preload("res://scripts/scene_cache.gd")  # every body, hair and mask read ahead and held (never load() here)
+const Assets := preload("res://scripts/assets.gd")  # the one pipeline: a ticket for the files a maker uses
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 const S := Units.M  # same scale as the towns: a 1.8 m person is ~0.22 units
@@ -620,9 +621,9 @@ func _bodies(role: String, sex: String, coloured: bool, crowd: bool) -> Array:
 	var cast := cast_of_age(role, "", sex)
 	if not cast.is_empty():
 		return cast
-	var pool := BODIES.keys().filter(func(b): return not b in NEVER and role in BODIES[b]["roles"] and (not crowd or BODIES[b]["crowd"]) and (not coloured or not BODIES[b]["cloth"].is_empty()) and _usable(b))
-	# Never the other sex: with no body of theirs, they wear an outfit instead.
-	return pool.filter(func(b): return sex == "" or BODIES[b]["sex"] == sex.left(1))
+	# Never the other sex: with no body of theirs, they wear an outfit instead. Whether a body is usable is asked last,
+	# of the bodies that could stand for them only (it reads the body's file: uses() names those, P12).
+	return BODIES.keys().filter(func(b): return not b in NEVER and role in BODIES[b]["roles"] and (not crowd or BODIES[b]["crowd"]) and (not coloured or not BODIES[b]["cloth"].is_empty()) and (sex == "" or BODIES[b]["sex"] == sex.left(1)) and _usable(b))
 
 
 ## The cast: Meshy characters brought in by tools/cast_import.py (realm/assets/people/mixamo/cast_*), each a body
@@ -645,7 +646,7 @@ static func body_info(body: String) -> Dictionary:
 ## one is asked: the cast's children play in the square and its old folk sit on the benches.
 func cast_of_age(role: String, age: String, sex := "") -> Array:
 	var want := age if age in ["child", "elder"] else ""
-	return cast_members().filter(func(b): return role in body_info(b)["roles"] and String(body_info(b)["age"]) == want and _usable(b) and (sex == "" or body_info(b)["sex"] == sex.left(1)))
+	return cast_members().filter(func(b): return role in body_info(b)["roles"] and String(body_info(b)["age"]) == want and (sex == "" or body_info(b)["sex"] == sex.left(1)) and _usable(b))  # usable asked last: it reads the body's file
 
 
 ## The cast member who works a post (cast.json posts: the smith at the forge, the miller at the mill, the crier at
@@ -686,6 +687,74 @@ static func has_skeleton(scene: PackedScene) -> bool:
 		if st.get_node_name(i) == &"GeneralSkeleton":
 			return true
 	return false
+
+
+## The files people of `roles` may be made from (make, make_body, again; P12, ISSUES.md: a ticket names what its maker
+## uses, never the whole people group): every body make could cast for the role, any age (the cast's members who play
+## it, then the Mixamo bodies), with their dye masks; every outfit it could fall back to, with its base body, hair and
+## beard; and the peasant outfit of each body's sex that its height is measured against (_height_of). A role may name
+## one sex ("noble:f": make's `sex` argument as its caller passes it); a role make doesn't know is a peasant, as make
+## reads it. `posts`: the cast's posts its people may work (cast_for_post), each poster's body and mask.
+static func uses(roles: Array, posts: Array = []) -> PackedStringArray:
+	var out := PackedStringArray()
+	var add := func(p: String) -> void:
+		if p != "" and not out.has(p):
+			out.append(p)
+	var body_files := func(b: String) -> void:
+		var info := body_info(b)
+		add.call(_path(b))
+		add.call(String(info.get("mask", "")))
+		add.call("res://assets/people/%s_Peasant.gltf" % ("Male" if String(info["sex"]) == "m" else "Female"))
+	for r in roles:
+		var role := String(r).get_slice(":", 0)
+		var only := String(r).get_slice(":", 1).left(1) if String(r).contains(":") else ""
+		if not MIXAMO_SHARE.has(role):
+			role = "peasant"
+		# Bodies: whoever cast_of_age and _bodies could give, of any age (their _usable reads each one's file).
+		for b in cast_members() + BODIES.keys():
+			if String(b) in NEVER or not role in body_info(String(b))["roles"]:
+				continue
+			if only != "" and String(body_info(String(b))["sex"]) != only:
+				continue
+			body_files.call(String(b))
+		# Outfits: the one _make falls back to for this role and sex (its own fallback to any of the role's if none).
+		var outfit_role := "soldier" if role in SOLDIERLY or (role == "noble" and only != "f") else "peasant"
+		var outfits: Array = OUTFITS[outfit_role].filter(func(o): return (only == "" or o[1] == only) and not o[0] in NEVER)
+		if outfits.is_empty():
+			outfits = OUTFITS[outfit_role].filter(func(o): return not o[0] in NEVER)
+		for o in outfits:
+			add.call("res://assets/people/%s.gltf" % o[0])
+			add.call("res://assets/people/base/Superhero_%s_FullBody.gltf" % ("Male" if o[1] == "m" else "Female"))
+			for st in HAIR[o[1]]:
+				if String(st) != "":
+					add.call("res://assets/people/hair/%s.gltf" % st)
+			if o[1] == "m":
+				add.call("res://assets/people/hair/Hair_Beard.gltf")
+	for post in posts:
+		for b in cast_members():
+			if String(post) in body_info(String(b))["posts"] and not String(b) in NEVER:
+				body_files.call(String(b))
+	return out
+
+
+## Every cast post (cast.json posts): a maker whose people may work any of them (the town's Life) names them all.
+static func all_posts() -> Array:
+	var out: Array = []
+	for b in cast_members():
+		for p in body_info(String(b))["posts"]:
+			if not out.has(String(p)):
+				out.append(String(p))
+	return out
+
+
+## The files the bodies' measures read (warm_measures, _measure): every body and the peasant outfits it is measured
+## against (_height_of). Asked only when the kept measures are stale.
+static func measure_uses() -> PackedStringArray:
+	var out := PackedStringArray(["res://assets/people/Male_Peasant.gltf", "res://assets/people/Female_Peasant.gltf"])
+	for b in _all_bodies():
+		if not out.has(_path(String(b))):
+			out.append(_path(String(b)))
+	return out
 
 
 static func _path(body: String) -> String:
@@ -837,7 +906,7 @@ static func warm_measures() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	# The bodies on a ticket of their own (assets.gd), held until every body is measured (_take_measures lets it go):
 	# the measuring workers peek them from the store (SceneCache.of), never read one.
-	var assets: RefCounted = SceneCache.want(["people"])
+	var assets: RefCounted = Assets.want(measure_uses())  # the bodies and the outfits they are measured against, no more (P12)
 	_measure_assets = assets
 	warm()
 	if not assets.done():

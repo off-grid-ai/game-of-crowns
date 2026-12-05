@@ -91,6 +91,20 @@ static func soldier(asset: String, row: Dictionary, quiet := false) -> Dictionar
 	return entry
 
 
+## The files a unit row's soldier is made from (soldier, as it falls back to the knight when its folder is not baked):
+## his mesh, his vertex offsets and normals, his paint and, worn by mask, his team mask (P12: a host's ticket names
+## its own units' files, never every baked soldier).
+static func uses(asset: String, row: Dictionary) -> PackedStringArray:
+	if not ResourceLoader.exists("res://assets/%s/soldier.glb" % asset) and asset != KNIGHT:
+		asset = KNIGHT
+		row = row_for_mesh(asset, row)
+	var dir := "res://assets/%s/" % asset
+	var out := PackedStringArray([dir + "soldier.glb", dir + "offsets.exr", dir + "normals.png", dir + String(row.get("albedo", "albedo.png"))])
+	if String(row.get("team", "rects")) == "mask" and ResourceLoader.exists(dir + "mask.png"):
+		out.append(dir + "mask.png")
+	return out
+
+
 ## A unit row put on another mesh: that mesh's paint, colour and clips, the unit's role and numbers kept.
 static func row_for_mesh(asset: String, row: Dictionary) -> Dictionary:
 	var out := row.duplicate(true)

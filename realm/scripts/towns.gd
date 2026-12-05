@@ -756,9 +756,9 @@ func _grow(old: Dictionary, homes_before: Array, node: Node3D, c: Dictionary) ->
 			show.call()  # past the sites: it simply stands
 			continue
 		await _pace()
-		# Its builders' and props' files in on the town life's ticket (town_life.gd want_assets) before the site is
-		# raised: raise_site makes them at once and must never read one.
-		var got: bool = await life.want_assets()
+		# Its builders' files in on the sites' own ticket (town_life.gd want_site_assets: the builders only, never the
+		# whole Life's; P12) before the site is raised: raise_site makes them at once and must never read one.
+		var got: bool = await life.want_site_assets()
 		if not is_instance_valid(node):
 			return
 		if not got:

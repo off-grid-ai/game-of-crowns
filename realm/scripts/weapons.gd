@@ -72,6 +72,52 @@ static var _on_disk := {}  # tool -> whether its model is there
 static var LOADS: Dictionary = preload("res://scripts/data.gd").value("people", "loads", {})
 
 
+## The file of a weapon's or a tool's model ("" when there is no such kind).
+static func path_of(kind: String) -> String:
+	var k: Dictionary = _spec(kind)
+	if k.is_empty():
+		return ""
+	return String(k.get("path", DIR + String(k.get("file", "")) + "/scene.gltf"))
+
+
+## The files `kinds` (KINDS and TOOLS names) are made from, as arm puts them in hand: a sword's or a spear's shield
+## with it when `shield`, a bow's quiver (P12: a ticket names what its maker uses). One not on disk yet (the lute) is
+## never held (can_play), so never asked.
+static func uses(kinds: Array, shield := false) -> PackedStringArray:
+	var out := PackedStringArray()
+	for k in kinds:
+		var more: Array = [String(k)]
+		if String(k) == "bow":
+			more.append("quiver")
+		elif shield and not String(k) in TWO_HANDED:
+			more.append("shield")
+		for m in more:
+			var p := path_of(String(m))
+			if p != "" and not out.has(p) and ResourceLoader.exists(p):
+				out.append(p)
+	return out
+
+
+## The tools the moves `clips` put in hand (CLIP_TOOLS, and any calling's load for them: LOADS), as hold_for does.
+static func for_clips(clips: Array) -> PackedStringArray:
+	var kinds: Array = []
+	for c in clips:
+		var row: Array = CLIP_TOOLS.get(String(c), [])
+		if not row.is_empty():
+			kinds.append(row[0])
+			for calling in LOADS:
+				var load: Variant = (LOADS[calling] as Dictionary).get(String(c), "") if LOADS[calling] is Dictionary else ""
+				if load is String and TOOLS.has(load):
+					kinds.append(load)
+	return uses(kinds)
+
+
+## Every tool any move puts in hand: a maker whose people have minds (npc_mind.gd picks their moves as they live)
+## names them all, its fallback where the moves are not known ahead.
+static func tools() -> PackedStringArray:
+	return for_clips(CLIP_TOOLS.keys())
+
+
 ## Whether a move can be played as it should be: it needs nothing in hand, or
 ## what it needs is there. A move that can't is never picked (the minds'
 ## activities, the villagers' chores), and comes back once its model lands.

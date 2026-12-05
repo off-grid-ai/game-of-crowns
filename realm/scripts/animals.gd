@@ -93,6 +93,18 @@ static func live(model: Node3D, kind: String, rng: RandomNumberGenerator, busy :
 ## its walk. Whoever moves it says so with walk(beast, true): its idle life waits meanwhile. The one
 ## place a beast is made (the roadside, a town's yard, the fields and flocks). null with no model.
 static var _fits := {}  # kind -> [scale, lift]
+## The files beasts of `kinds` are made from (_make, and roadside.gd beast_fit measuring them): each kind's own model
+## (animals.json kinds.<kind>.model) or the catalogue's (P12: a ticket names what its maker uses).
+static func uses(kinds: Array) -> PackedStringArray:
+	var out := PackedStringArray()
+	for kind in kinds:
+		var own := String(Data.value("animals", "kinds.%s.model" % kind, ""))
+		var path := own if own != "" else preload("res://scripts/realistic.gd").path_of(String(kind))
+		if path != "" and not out.has(path):
+			out.append(path)
+	return out
+
+
 static func make(kind: String, rng: RandomNumberGenerator, walking := false) -> Node3D:
 	var was := [rng.seed, rng.state]
 	var root := _make(kind, rng, walking)
