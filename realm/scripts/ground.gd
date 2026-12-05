@@ -1021,15 +1021,25 @@ static func _switch(rec: Dictionary, on: Dictionary) -> void:
 	if on == rec["on"]:
 		return
 	rec["on"] = on
-	if not (rec["bins"] as Dictionary).is_empty():
-		shapes_rev += 1
-		if PerfTools.probing:  # a root shown or hidden, its town's or its life's (perf.log jobs: ground.rev.switch.*)
-			PerfTools.add("ground.rev.switch.%s%s" % ["town" if on["town"] else "", "life" if on["life"] else ""], 0)
+	# Only a town's bins whose place in the space flips are a change to what stands (nav_world's chunks round it are
+	# keyed by it): a life's bins never are (nav_world NOT_CARVED), nor a bin already where it is put. Every bin marked
+	# on each show and hide re-keyed every nav chunk round a town as the view crossed NEAR, for the same maps (audit
+	# 2026-12-05, W6).
+	var flipped := false
 	for bk: Vector3i in rec["bins"]:
 		var body: RID = rec["bins"][bk]["body"]
-		_changed_at(body)
 		var want: bool = on["life" if bk.z == 1 else "town"] and PhysicsServer3D.body_get_shape_count(body) > 0
-		PhysicsServer3D.body_set_space(body, _space if want else RID())
+		var to: RID = _space if want else RID()
+		if PhysicsServer3D.body_get_space(body) == to:
+			continue
+		if bk.z != 1:
+			_changed_at(body)
+			flipped = true
+		PhysicsServer3D.body_set_space(body, to)
+	if flipped:
+		shapes_rev += 1
+		if PerfTools.probing:  # a root shown or hidden that changed what stands (perf.log jobs: ground.rev.switch.*)
+			PerfTools.add("ground.rev.switch.%s%s" % ["town" if on["town"] else "", "life" if on["life"] else ""], 0)
 
 
 ## One piece's outlines (nav_ground.gd: it and all under it, `deep`) as prisms in its root's bins (BIN world
