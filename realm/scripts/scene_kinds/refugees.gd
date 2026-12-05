@@ -6,6 +6,8 @@ extends "res://scripts/scene_kind.gd"
 const Data := preload("res://scripts/data.gd")
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const Mover := preload("res://scripts/mover.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget, and what the lens sees
+const PerfTools := preload("res://scripts/perf_tools.gd")
 
 
 func play(s: Dictionary, at: Vector3, _houses: Dictionary) -> Node3D:
@@ -14,7 +16,12 @@ func play(s: Dictionary, at: Vector3, _houses: Dictionary) -> Node3D:
 
 
 ## `count` refugees flee from `at` toward land.
+## Only where the lens sees it, and one refugee a step on the frame budget: every one made in the sync that staged
+## the scene, seen or not, was a sack's 176 ms frame (audit 2026-12-05, T9). A town's fire and its damage stand
+## whether or not its flight was seen (fire.gd, the realm's damage fact).
 func flee(at: Vector3, count: int) -> void:
+	if count <= 0 or ViewTier.of(at, 3.0) <= ViewTier.FAR:
+		return
 	var r: RandomNumberGenerator = stage.rng(at)
 	# Flee toward land: try directions until one leads somewhere walkable.
 	var ang := r.randf() * TAU
@@ -32,6 +39,10 @@ func flee(at: Vector3, count: int) -> void:
 		if is_instance_valid(band) and band.get_children().all(func(c): return c.is_queued_for_deletion()):
 			band.queue_free()
 	for i in count:
+		if i > 0 and not ViewTier.spend_ok(&"scenes"):
+			await PerfTools.next_frame(&"scenes:flee")
+			if not is_instance_valid(band) or not is_instance_valid(stage):
+				return
 		var f: Node3D = stage.people.make(r, "peasant", Color(0.75, 0.72, 0.68))
 		var start := at + Vector3(cos(ang), 0, sin(ang)) * (2.0 + i * 0.12) + Vector3(r.randf_range(-0.1, 0.1), 0, r.randf_range(-0.1, 0.1))
 		var goal := start + Vector3(cos(ang), 0, sin(ang)) * out
