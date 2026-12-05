@@ -263,11 +263,22 @@ func _process(delta: float) -> void:
 ## Drawn again only when what it draws moved (Mac 2026-12-03: the main thread only applies; the map was redrawn every
 ## frame with the camera still): the view marker's camera, its size, the schemes, or a ring still pulsing.
 var _draw_sig: Array = []
+const PULSE_HZ := 15.0
+var _pulse_wait := 0.0
 func _process_timed(delta: float) -> void:
 	var aw: Object = Engine.get_meta("awareness") if Engine.has_meta("awareness") else null
 	var sig: Array = [rig.target, rig.distance, rig.yaw, size, aw.realm.get_var(&"intrigue", [], false) if aw else null] if rig else [size]
-	if not _pings.is_empty() or not _bursts.is_empty() or sig != _draw_sig:
+	# Hidden, nothing is drawn (audit U8: it redrew every frame, hidden or not); the steady rings (hunger, disorder,
+	# the objective: nearly always some) pulse slowly, so they are redrawn PULSE_HZ a second, not every frame; new
+	# news bursts and the view marker as ever.
+	_pulse_wait -= delta
+	if not is_visible_in_tree():
+		_draw_sig = []  # shown again, it is drawn afresh at once
+	var pulse := not _pings.is_empty() and _pulse_wait <= 0.0
+	if is_visible_in_tree() and (pulse or not _bursts.is_empty() or sig != _draw_sig):
 		_draw_sig = sig
+		if pulse:
+			_pulse_wait = 1.0 / PULSE_HZ
 		queue_redraw()  # the view marker follows the camera
 	if _flood_t >= 0.0:
 		_flood_t += delta
