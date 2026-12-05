@@ -101,7 +101,10 @@ static func save(root: Node3D, path: String, layout_only := false) -> bool:
 					return false
 			if is_instance_valid(c) and c.get_parent() == root and c.has_meta("_layout") and not (c is GPUParticles3D or c is CPUParticles3D):
 				var t_dup := Time.get_ticks_usec()
-				copy.add_child(c.duplicate())
+				var piece := copy_piece(c)
+				copy.add_child(piece)
+				if CHECK_COPY:
+					_check_copy(c, piece)
 				if PerfTools.probing and Time.get_ticks_usec() - t_dup > 100000:
 					print("TOWN-COPY-SLOW %d ms %s %s children=%d" % [(Time.get_ticks_usec() - t_dup) / 1000, c.name, c.get_class(), c.get_child_count()])
 		PerfTools.add("towns.save_copy", Time.get_ticks_usec() - t0)
@@ -158,6 +161,123 @@ static func save(root: Node3D, path: String, layout_only := false) -> bool:
 	Kept.keep(scene, path)
 	root.set_meta("kept_file", path)  # the file it is kept in (kept_name): what is made once for it is kept by it
 	return true
+
+
+## A standing town's piece copied off the tree for its file (save) without one question to the RenderingServer.
+## Node.duplicate() reads every property a node lists, and a GeometryInstance3D lists its instance shader parameters
+## by asking the render thread (instance_geometry_get_shader_parameter_list, _default_value, _parameter): each a sync
+## that waits out the frame the render thread is drawing (gate r4: this copy made 271 such syncs, each up to a whole
+## draw long, ~13 ms a copying frame in the allied battle). Here a node's stored properties are read from its class's
+## and script's own lists (ClassDB, no renderer), a mesh's surface overrides and blend shapes through its own API, and
+## its instance shader parameters from the "_isp" meta their setters keep (shader_param; _make for a town read back).
+## A piece instanced whole from a file, or one Godot builds the insides of (a skeleton, an animation player), is
+## duplicated as before: its packed state is the file's.
+static var CHECK_COPY := OS.get_environment("GOC_TOWN_COPY_CHECK") == "1"  # each copy checked against duplicate() (a test aid)
+static var _class_props := {}  # class -> the names of its stored properties
+static var _script_props := {}  # script -> the names of its stored properties
+static func copy_piece(n: Node) -> Node:
+	if n.scene_file_path != "" or n is Skeleton3D or n is AnimationMixer:
+		return n.duplicate()
+	var c: Node = ClassDB.instantiate(n.get_class())
+	var scr: Script = n.get_script()
+	if scr:
+		c.set_script(scr)
+	c.name = n.name
+	for p: StringName in _stored(n.get_class(), scr):
+		var v: Variant = n.get(p)
+		c.set(p, v.duplicate(true) if v is Array or v is Dictionary else v)
+	if n is Node3D:
+		(c as Node3D).transform = (n as Node3D).transform  # Node3D stores its rotation by its edit mode (a dynamic list)
+	for m in n.get_meta_list():
+		var v: Variant = n.get_meta(m)
+		c.set_meta(m, v.duplicate(true) if v is Array or v is Dictionary else v)
+	for g in n.get_groups():
+		c.add_to_group(g, true)
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			(c as MeshInstance3D).set_surface_override_material(i, mi.get_surface_override_material(i))
+		for i in mi.get_blend_shape_count():
+			(c as MeshInstance3D).set_blend_shape_value(i, mi.get_blend_shape_value(i))
+	if n is GeometryInstance3D and n.has_meta(&"_isp"):
+		var isp: Dictionary = n.get_meta(&"_isp")
+		for k in isp:
+			(c as GeometryInstance3D).set_instance_shader_parameter(k, isp[k])
+	for ch in n.get_children():
+		if ch is GPUParticles3D or ch is CPUParticles3D:
+			continue  # never kept (_owned): towns.gd relights them
+		c.add_child(copy_piece(ch))
+	return c
+
+
+static func _stored(cls: String, scr: Script) -> Array:
+	var out: Array = _class_props.get(cls, [])
+	if not _class_props.has(cls):
+		# A blank one's own list, not ClassDB's: a class turns some on for itself (_validate_property: a decal's
+		# sorting_offset). Once a class, off the tree (a blank geometry's instance parameters are none).
+		var blank: Object = ClassDB.instantiate(cls)
+		for d in blank.get_property_list():
+			if int(d["usage"]) & PROPERTY_USAGE_STORAGE and String(d["name"]) != "script":
+				out.append(StringName(d["name"]))
+		if blank is Node:
+			(blank as Node).free()
+		_class_props[cls] = out
+	if scr == null:
+		return out
+	if not _script_props.has(scr):
+		var sp: Array = []
+		for d in scr.get_script_property_list():
+			if int(d["usage"]) & PROPERTY_USAGE_STORAGE:
+				sp.append(StringName(d["name"]))
+		_script_props[scr] = sp
+	return out + (_script_props[scr] as Array)
+
+
+## A GeometryInstance3D's instance shader parameter set and kept in its "_isp" meta, so a town's copy (copy_piece)
+## carries it without asking the renderer. Every setter of a parameter a kept town can hold goes through here.
+static func shader_param(g: GeometryInstance3D, param: StringName, v: Variant) -> void:
+	g.set_instance_shader_parameter(param, v)
+	var isp: Dictionary = g.get_meta(&"_isp", {})
+	if v == null:
+		isp.erase(param)
+	else:
+		isp[param] = v
+	if isp.is_empty():
+		g.remove_meta(&"_isp")
+	else:
+		g.set_meta(&"_isp", isp)
+
+
+## GOC_TOWN_COPY_CHECK=1: the piece's copy against duplicate()'s, every stored property, mismatches printed (TOWN-COPY-DIFF).
+static func _check_copy(src: Node, mine: Node) -> void:
+	var dup := src.duplicate()
+	var diffs := PackedStringArray()
+	_diff(dup, mine, "", diffs)
+	dup.free()
+	print("TOWN-COPY-CHECK %s %s: %s" % [src.name, src.get_class(), "same" if diffs.is_empty() else "DIFF " + "; ".join(diffs.slice(0, 12))])
+
+
+static func _diff(a: Node, b: Node, at: String, out: PackedStringArray) -> void:
+	if a.get_class() != b.get_class() or a.get_script() != b.get_script():
+		out.append("%s class %s/%s" % [at, a.get_class(), b.get_class()])
+		return
+	for d in a.get_property_list():
+		if not (int(d["usage"]) & PROPERTY_USAGE_STORAGE) or String(d["name"]) == "script":
+			continue
+		var va: Variant = a.get(d["name"])
+		var vb: Variant = b.get(d["name"])
+		if typeof(va) != typeof(vb) or va != vb:
+			out.append("%s.%s %s/%s" % [at, d["name"], str(va).left(40), str(vb).left(40)])
+	for m in a.get_meta_list():
+		if not b.has_meta(m) or typeof(a.get_meta(m)) != typeof(b.get_meta(m)) or (typeof(a.get_meta(m)) != TYPE_OBJECT and a.get_meta(m) != b.get_meta(m)):
+			out.append("%s meta %s" % [at, m])
+	var ka := a.get_children().filter(func(x): return not (x is GPUParticles3D or x is CPUParticles3D))
+	var kb := b.get_children()
+	if ka.size() != kb.size():
+		out.append("%s children %d/%d" % [at, ka.size(), kb.size()])
+		return
+	for i in ka.size():
+		_diff(ka[i], kb[i], at + "/" + String(ka[i].name), out)
 
 
 ## The town's own nodes, each owned by the town so it is packed. A model placed whole from a file (a mill's sails, the
@@ -233,6 +353,18 @@ static func _make(scene: PackedScene, path: String, out: Array) -> void:
 	if root == null:
 		return
 	root.set_meta("kept_file", path)  # read back from this file (kept_name)
+	# Its meshes' instance shader parameters as the file holds them, kept in "_isp" (shader_param) for its next copy.
+	var state := scene.get_state()
+	for i in state.get_node_count():
+		var isp := {}
+		for k in state.get_node_property_count(i):
+			var pn := String(state.get_node_property_name(i, k))
+			if pn.begins_with("instance_shader_parameters/"):
+				isp[StringName(pn.trim_prefix("instance_shader_parameters/"))] = state.get_node_property_value(i, k)
+		if not isp.is_empty():
+			var g := root.get_node_or_null(state.get_node_path(i)) as GeometryInstance3D
+			if g:
+				g.set_meta(&"_isp", isp)
 	for n in [root] + root.find_children("*", "", true, false):
 		for g in n.get_meta("_groups", PackedStringArray()):
 			n.add_to_group(g)

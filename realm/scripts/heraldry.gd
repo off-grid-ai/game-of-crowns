@@ -241,8 +241,8 @@ static func standard(house: Dictionary, fallback: Color, height: float) -> Node3
 	q.center_offset = Vector3(w * 0.5 + r * 1.1, 0, 0)
 	flag.mesh = q
 	flag.material_override = cloth(house, fallback)
-	flag.set_instance_shader_parameter("span", w)
-	flag.set_instance_shader_parameter("phase", randf() * TAU)  # no two flags on the same beat
+	preload("res://scripts/town_store.gd").shader_param(flag, &"span", w)  # kept for a town's copy (town_store.gd)
+	preload("res://scripts/town_store.gd").shader_param(flag, &"phase", randf() * TAU)  # no two flags on the same beat
 	flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	flag.position = Vector3(0, height - w, 0)
 	flag.name = "Banner"

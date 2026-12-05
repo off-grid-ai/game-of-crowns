@@ -47,6 +47,30 @@ A missing run, log or metric fails.
 - Frame budgets: the owner's target in every run: worst frame at most 250 ms, at most 5 frames over 200 ms.
   Pan and battle fail these today; they are listed in `known_open`.
 - `SCENE-COLD` 0, script errors 0.
+- Steady play (pan and battle): the spike budgets above miss a game that is slow every frame (r4: battle at a median
+  81 ms, 12 fps, passed none of them yet failed nothing new). Measured on the **play frames** only: from the first frame
+  with 300 or more draw calls (the realm on screen) to the run's end; the title and loading frames before it run at
+  300 fps and hid the slowness in the run's median.
+  - `frame_p50_ms` 16.7 and `frame_p90_ms` 33.3: wall time between frames (`frames.tsv` `ms`).
+  - `process_p90_ms` 16: the `process_ms` column, Godot's `TIME_PROCESS`. Read it with care: the engine reports the
+    **slowest** process step (every node's `_process`, navigation, `RenderingServer.sync` and the draw call) of the
+    last second, refreshed once a second, so p90 16 means about nine seconds in ten have no frame whose process step
+    took over 16 ms. It is not a per-frame time.
+  - `smooth` at least 80: the share (%) of play time spent in frames of 16.7 ms or less. A floor, written
+    `{"min": 80}` in `budgets.json`.
+  - Also measured and written to `gate.json` (`measured`), not budgeted: `frame_p99_ms`, `gpu_p50_ms`, `gpu_p90_ms`,
+    `play_frames`.
+
+### Where a slow frame's time went (`frames.tsv`, `GOC_PERF_PROBE=1`)
+
+Besides the columns above, each line ends with the frame's main-thread phases (`perf_tools.gd` `_phase`):
+`phys_n` physics steps run, `phys_ms` their wall time (physics scripts, navigation, the physics server's step),
+`listen_ms` process_frame listeners (our staged coroutines), `nodes_ms` every node's `_process` (and the engine's own
+internal process: animation mixers on the engine's clock, agents, particles), `after_ms` from the last node to the draw
+call (deferred calls, timers, tweens, navigation, and `RenderingServer.sync`: the wait for the render thread),
+`gap_ms` from the last draw call to this frame's start (audio, input, work done at the draw point), `rt_draw_ms` the
+render thread's draw of the last frame. `GOC_PERF_CENSUS=1` adds a `census` every 300 frames (animation mixers,
+skeletons, particles, agents, bodies, 3D audio players, multimesh instances, nodes): a tree walk, so it is off in gate runs.
 
 `evaluate.py` prints metric, budget, actual, result, writes `gate.json` in each run dir and
 `perf_gate_summary.json` in their common parent. Exit **0** pass, **2** every failure is `known_open`, **1** anything else (including a failed mechanics pre-step).

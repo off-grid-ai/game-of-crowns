@@ -47,8 +47,60 @@ func _stage_marks() -> void:
 	RenderingServer.frame_post_draw.connect(stage.bind("post_draw"))
 
 
+## The frame's phases on the main thread (GOC_FRAME_LOG columns, probing): physics steps run and their wall time (with
+## their scripts, navigation and the physics server's step), process_frame listeners, every node's _process (engine
+## internal process too: animation players, skeletons, agents), what runs after them up to the draw (deferred calls,
+## timers, tweens, navigation process and RenderingServer.sync: the wait on the render thread), the gap from the last
+## draw call to this frame's start (audio, input, the engine's frame end), and the render thread's own draw.
+static var _ph_n := 0  # physics steps so far this frame
+static var _ph_at := 0  # the first one's start
+static var _ph_pre := 0  # the last frame_pre_draw (main thread)
+static var _ph_cur := [0, 0, 0, 0, 0, 0]  # this frame: steps, physics, listeners, nodes, after, gap (usec)
+static var ph_done := [0, 0, 0, 0, 0, 0]  # the last frame complete
+static var _rt_q := 0  # render thread: when the draw was queued, and how long the last one took (under _render_lock)
+static var rt_draw := 0
+static var _ph_pf := 0  # this frame's process_frame, first and last marks (the stage marks' own _marks is reset on the render thread)
+static var _ph_first := 0
+static var _ph_last := 0
+## A census of what the engine animates and simulates (GOC_PERF_CENSUS=1, every 5 s): written on that frame's line.
+static var census := ""
+static func _phase(tag: String, now: int) -> void:
+	match tag:
+		"physics_frame":
+			if _ph_n == 0:
+				_ph_at = now
+			_ph_n += 1
+		"process_frame":
+			var start := _ph_at if _ph_n > 0 else now
+			_ph_cur = [_ph_n, now - _ph_at if _ph_n > 0 else 0, 0, 0, 0, start - _ph_pre if _ph_pre > 0 else 0]
+			_ph_n = 0
+			_ph_pf = now
+		"first":
+			_ph_first = now
+			_ph_cur[2] = now - _ph_pf
+		"last":
+			_ph_last = now
+			_ph_cur[3] = now - _ph_first
+		"pre_draw":
+			_ph_cur[4] = now - _ph_last
+			ph_done = _ph_cur.duplicate()
+			_ph_pre = now
+			_render_lock.lock()
+			_rt_q = now
+			_render_lock.unlock()
+		"post_draw":  # on the render thread when it is on
+			_render_lock.lock()
+			if _rt_q > 0:
+				rt_draw = now - _rt_q
+			_render_lock.unlock()
+
+
 static func stage(tag: String) -> void:
 	var now := Time.get_ticks_usec()
+	if probing:
+		_phase(tag, now)
+		if tag == "physics_frame":
+			return
 	if tag == "process_frame" and _marks.has("post_draw") and not _marks.has("process_frame"):
 		_add_stage("1 physics+input", now - int(_marks["post_draw"]))
 	_marks[tag] = now
@@ -578,14 +630,59 @@ static func _frame_line(took: float) -> void:
 		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), (took * 1000000.0 - named) / 1000.0, " ".join(parts), jobs,
 		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
 		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0])
+	_render_lock.lock()
+	var rtd := rt_draw
+	_render_lock.unlock()
+	var ph: Array = ph_done
+	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, census]
+	census = ""
 	if _frame_buf.size() >= 120:
 		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)
 		if f:
 			if f.get_length() == 0:
-				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb")
+				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb\tphys_n\tphys_ms\tlisten_ms\tnodes_ms\tafter_ms\tgap_ms\trt_draw_ms\tcensus")
 			f.seek_end()
 			f.store_string("\n".join(_frame_buf) + "\n")
 		_frame_buf.clear()
+
+
+static var census_on := OS.get_environment("GOC_PERF_CENSUS") == "1"
+static var _census_at := 0
+## What the engine itself works on each frame: animation mixers (all; the engine's own clock; playing ones it
+## processes; anim_lod's manual ones), skeletons (all; visible in tree), particles emitting, navigation agents,
+## physics bodies awake (the physics server's count) and nodes processing.
+func _census() -> String:
+	var root := main.get_tree().root
+	var mixers := root.find_children("*", "AnimationMixer", true, false)
+	var mix_engine := 0
+	var mix_playing := 0
+	for m in mixers:
+		var am := m as AnimationMixer
+		if am.active and am.callback_mode_process != AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL and am.is_inside_tree():
+			mix_engine += 1
+			if am is AnimationPlayer and (am as AnimationPlayer).is_playing() or am is AnimationTree:
+				mix_playing += 1
+	var skels := root.find_children("*", "Skeleton3D", true, false)
+	var skel_vis := 0
+	for k in skels:
+		if (k as Node3D).is_visible_in_tree():
+			skel_vis += 1
+	var parts := 0
+	for p in root.find_children("*", "GPUParticles3D", true, false):
+		if (p as GPUParticles3D).emitting:
+			parts += 1
+	var cparts := 0
+	for p in root.find_children("*", "CPUParticles3D", true, false):
+		if (p as CPUParticles3D).emitting:
+			cparts += 1
+	var agents := root.find_children("*", "NavigationAgent3D", true, false).size()
+	var bodies := root.find_children("*", "CollisionObject3D", true, false).size()
+	var audio := root.find_children("*", "AudioStreamPlayer3D", true, false).size()
+	var mmi := root.find_children("*", "MultiMeshInstance3D", true, false).size()
+	return "mix=%d engine=%d playing=%d skel=%d vis=%d gpart=%d cpart=%d agents=%d bodies=%d awake=%d nav_agents=%d audio3d=%d mmi=%d nodes=%d" % [
+		mixers.size(), mix_engine, mix_playing, skels.size(), skel_vis, parts, cparts, agents, bodies,
+		int(Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS)), int(Performance.get_monitor(Performance.NAVIGATION_AGENT_COUNT)),
+		audio, mmi, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))]
 
 
 func _log_perf(delta: float) -> void:
@@ -601,6 +698,13 @@ func _log_perf(delta: float) -> void:
 			var jobs := _prev_order.duplicate()
 			_mutex.unlock()
 			print("SLOW-FRAME %d ms at %.1f s (stage %s); spent: %s; the frame before's jobs %s" % [int(took * 1000.0), Time.get_ticks_msec() / 1000.0, Engine.get_meta("stage", ""), _dear(int(took * 1000000.0)), ",".join(jobs)])
+		# Every 5 s once the loading card is off: under the card a census each second broke its 3 s steady run and held
+		# the card up to its 90 s cap (the walk takes tens of ms).
+		if census_on and _marked.has("loading screen off") and Time.get_ticks_msec() >= _census_at:
+			_census_at = Time.get_ticks_msec() + 5000
+			var tc := Time.get_ticks_usec()
+			census = _census()
+			add("perf.census", Time.get_ticks_usec() - tc)
 		if frame_log != "":
 			_frame_line(took)
 		_frame_cost.clear()

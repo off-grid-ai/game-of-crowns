@@ -16,6 +16,53 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 VIDEO_RE = re.compile(r"\bvideo=(\d+)MB")
 MS_COL = 2  # frames.tsv: frame, t_s, ms, ...
+PLAY_DRAWS = 300  # play frames: from the first frame drawing this many draw calls (the realm on screen) to the run's end
+SMOOTH_MS = 1000.0 / 60.0  # a frame at 60 fps or better
+
+
+def pct(sorted_vals, p):
+    """The p-th percentile (0..100) of a sorted list, nearest rank."""
+    if not sorted_vals:
+        return None
+    i = min(len(sorted_vals) - 1, max(0, int(round(p / 100.0 * len(sorted_vals) + 0.5)) - 1))
+    return sorted_vals[i]
+
+
+def play_metrics(header, rows):
+    """Steady-play frame metrics: frame ms p50/p90/p99, process ms p90, gpu ms p50/p90, and smooth (the share of play
+    time, in %, spent in frames of 16.7 ms or less). Frames before the realm is first drawn (title, loading) are left
+    out: they are fast and hid steady slowness in the run's median."""
+    col = {name: i for i, name in enumerate(header)}
+    start = None
+    for i, cols in enumerate(rows):
+        try:
+            if int(cols[col["draws"]]) >= PLAY_DRAWS:
+                start = i
+                break
+        except (KeyError, IndexError, ValueError):
+            continue
+    if start is None:
+        return {}
+    def series(name):
+        out = []
+        if name not in col:
+            return out
+        for cols in rows[start:]:
+            try:
+                out.append(float(cols[col[name]]))
+            except (IndexError, ValueError):
+                pass
+        return sorted(out)
+    ms = series("ms")
+    if not ms:
+        return {}
+    proc, gpu = series("process_ms"), series("gpu_ms")
+    total = sum(ms)
+    r1 = lambda v: None if v is None else round(v, 1)
+    return {"play_frames": len(ms), "frame_p50_ms": r1(pct(ms, 50)), "frame_p90_ms": r1(pct(ms, 90)),
+            "frame_p99_ms": r1(pct(ms, 99)), "process_p90_ms": r1(pct(proc, 90)),
+            "gpu_p50_ms": r1(pct(gpu, 50)), "gpu_p90_ms": r1(pct(gpu, 90)),
+            "smooth": r1(100.0 * sum(v for v in ms if v <= SMOOTH_MS) / total) if total > 0 else None}
 
 
 def read_lines(path):
@@ -29,7 +76,8 @@ def read_lines(path):
 def measure(run_dir):
     """Every metric the gate knows for one run dir; a metric is None when its source is missing."""
     m = dict.fromkeys(["video_mb", "peak_video_mb", "worst_frame_ms", "frames_over_200ms",
-                       "scene_cold", "script_errors"])
+                       "scene_cold", "script_errors", "play_frames", "frame_p50_ms", "frame_p90_ms", "frame_p99_ms",
+                       "process_p90_ms", "gpu_p50_ms", "gpu_p90_ms", "smooth"])
     notes = []
     log = read_lines(os.path.join(run_dir, "game.log"))
     if log is None:
@@ -47,6 +95,8 @@ def measure(run_dir):
     if frames is None or len(frames) < 2:
         notes.append("no frames.tsv")
     else:
+        header = frames[0].split("\t")
+        m.update(play_metrics(header, [line.split("\t") for line in frames[1:]]))
         ms = []
         for line in frames[1:]:
             cols = line.split("\t")
@@ -81,9 +131,11 @@ def main():
         for metric, budget in budgets.items():
             key = f"{run}.{metric}"
             val = actual.get(metric)
+            # A budget is a ceiling (actual <= budget), or {"min": x} for a floor (smooth: actual >= x).
+            floor = budget.get("min") if isinstance(budget, dict) else None
             if val is None:
                 result = "MISSING"
-            elif val <= budget:
+            elif (val >= floor) if floor is not None else (val <= budget):
                 result = "PASS"
             else:
                 result = "FAIL"
@@ -91,7 +143,7 @@ def main():
                    "known_open": known.get(key) if result == "FAIL" else None}
             run_rows.append(row)
         rows += run_rows
-        per_run[run] = {"dir": d, "notes": notes, "rows": run_rows}
+        per_run[run] = {"dir": d, "notes": notes, "rows": run_rows, "measured": actual}
         if os.path.isdir(d):
             with open(os.path.join(d, "gate.json"), "w") as f:
                 json.dump(per_run[run], f, indent=1)
@@ -101,8 +153,10 @@ def main():
     print("-" * (w + 34))
     for r in rows:
         act = "-" if r["actual"] is None else r["actual"]
+        bud = r["budget"]
+        bud = ">=%s" % bud["min"] if isinstance(bud, dict) else bud
         tag = r["result"] + (f"  (known: {r['known_open']})" if r["known_open"] else "")
-        print(f"{r['metric']:<{w}}  {r['budget']:>8}  {act:>9}  {tag}")
+        print(f"{r['metric']:<{w}}  {bud:>8}  {act:>9}  {tag}")
     for run, info in per_run.items():
         for n in info["notes"]:
             print(f"note: {run}: {n} ({info['dir']})")
