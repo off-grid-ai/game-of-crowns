@@ -7,6 +7,8 @@ extends RefCounted
 ## half-filled file never breaks the game.
 
 static var _files := {}  # name -> its parsed Dictionary, read once
+static var _found := {}  # "file:path" -> the value there (null: none), found once (value)
+const _UNSEEN := &"__data_unseen__"
 
 
 ## The whole file, parsed once ({} when it's missing or malformed).
@@ -20,9 +22,16 @@ static func read(name: String) -> Dictionary:
 
 ## A value by its dotted path in a file ("hit.victors"), or the fallback.
 static func value(name: String, path: String, fallback: Variant) -> Variant:
-	var v: Variant = read(name)
-	for k in path.split("."):
-		v = (v as Dictionary).get(k) if v is Dictionary else null
+	# Found once a file and path (audit 2026-12-05, battle #11: asked inside per-man loops every frame, each ask split
+	# its path and walked the file again). The files are read once and never changed, so a found value stands; what
+	# is not there is kept as not there, and each ask gets its own fallback.
+	var key := name + ":" + path
+	var v: Variant = _found.get(key, _UNSEEN)
+	if is_same(v, _UNSEEN):
+		v = read(name)
+		for k in path.split("."):
+			v = (v as Dictionary).get(k) if v is Dictionary else null
+		_found[key] = v
 	return fallback if v == null else v
 
 

@@ -11,6 +11,8 @@ const Awareness := preload("res://scripts/awareness.gd")
 const Data := preload("res://scripts/data.gd")
 const Heraldry := preload("res://scripts/heraldry.gd")
 const SiegeCamp := preload("res://scripts/siege_camp.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # what the lens sees
+const PARK_R := 8.0  # world units round a town that count as its siege being in view
 
 var sieges := {}  # city id -> {root, until, front, assault}: one camp per besieged town, kept while the host stays
 
@@ -47,6 +49,15 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 		# Pitched once the town stands; until then, where it will be.
 		sieges[id] = {"root": null, "until": 0.0, "front": stage.ground(approach)}
 		stage.get_tree().create_timer(1.0).timeout.connect(besiege.bind(id, at, approach, size, engines, foe, held, turn_secs, seasons))
+		return
+	# Pitched only where the lens can see it (audit 2026-12-05, T9/G: the camp, its engines, every defender and both
+	# assault parties built in one call for a town across the realm, scenes.play.siege 169 ms): until then it is held
+	# as a record, kept alive by the bridge's reports, and pitched when the camera comes near.
+	if ViewTier.of(at, PARK_R) <= ViewTier.FAR:
+		var parked: bool = sieges.has(id) and bool(sieges[id].get("parked", false))
+		sieges[id] = {"root": null, "until": Time.get_ticks_msec() / 1000.0 + turn_secs * 1.5, "front": stage.ground(approach), "parked": true}
+		if not parked:
+			_park(id, at, approach, size, engines, foe, held, turn_secs, seasons)
 		return
 	var root := Node3D.new()
 	root.name = "Siege"
@@ -297,6 +308,23 @@ static func _block(c: Vector3, toward: Vector3, hw: float, hd: float) -> PackedV
 ## Freeciv's assault on the siege of town `id` (the storm scene; the shot harness's --siege=taken|held): its parties
 ## and massed host storm, and it ends as Freeciv decided (army_assault.gd storm). A siege still being pitched (its
 ## town not up yet) storms once it stands.
+## A siege held off screen: looked at each second; pitched once its town comes into view, forgotten once the bridge
+## stops reporting it.
+func _park(id: int, at: Vector3, approach: Vector3, size: int, engines: int, foe: Dictionary, held: Dictionary, turn_secs: float, seasons: int) -> void:
+	while stage != null and stage.is_inside_tree():
+		await stage.get_tree().create_timer(1.0).timeout
+		var rec: Dictionary = sieges.get(id, {})
+		if not bool(rec.get("parked", false)):
+			return
+		if Time.get_ticks_msec() / 1000.0 > float(rec.get("until", 0.0)):
+			sieges.erase(id)
+			return
+		if ViewTier.of(at, PARK_R) > ViewTier.FAR:
+			sieges.erase(id)
+			besiege(id, at, approach, size, engines, foe, held, turn_secs, seasons)
+			return
+
+
 func storm(id: int, taken: bool) -> void:
 	var s: Dictionary = sieges.get(id, {})
 	if s.is_empty():

@@ -39,6 +39,7 @@ var _tick := 0.0
 ## it stood (raised, or built anew: towns.gd's town_stood), or a fire of its own went out or a spread ended; every
 ## town only on a new chronicle. A due town off the screen waits there till it's seen.
 const ViewTier := preload("res://scripts/view_tier.gd")
+const PerfTools := preload("res://scripts/perf_tools.gd")  # next_frame
 const SEEN_R := 6.0  # world units round a town's heart that count as the town being on screen
 var _due := {}  # town id -> true
 var _all := true
@@ -276,7 +277,12 @@ func _ignite(at: Vector3, seconds: float, razed: bool) -> bool:
 			continue
 		lit.append(h)
 		left.erase(h)
-		_alight(root, "%d:%d" % [best, h], homes[h], best)
+		# The first torch now, the others on the frames after (audit 2026-12-05, T9: three houses' flames, smoke and char
+		# in one call, scenes.play.sack 176 ms).
+		if lit.size() == 1:
+			_alight(root, "%d:%d" % [best, h], homes[h], best)
+		else:
+			_alight_paced(root, "%d:%d" % [best, h], homes[h], best)
 	_spreads[best] = {"left": left, "lit": lit, "root": root, "pace": pace}
 	if not left.is_empty():
 		_queue_next(best)
@@ -759,6 +765,15 @@ static func _drift() -> Vector3:
 ## over it), burning (full flames on the roof, up the walls and out of the front, embers, the tall column, the
 ## roof falling in), collapse (the roof drops, a burst of sparks, the flames fall back), smouldering (a thin grey
 ## wisp, the char's embers glowing out); then out, the charred shell left standing.
+## A house lit on a later frame, on the one frame budget; never twice.
+func _alight_paced(root: Node3D, key: String, h: Array, town: int) -> void:
+	await PerfTools.next_frame(&"fire:torch")
+	while not ViewTier.spend_ok(&"fire"):
+		await PerfTools.next_frame(&"fire:torch")
+	if is_instance_valid(root) and not _burning.has(key):
+		_alight(root, key, h, town)
+
+
 func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 	var d := knobs()
 	var b: Dictionary = _char(root, key, h)
