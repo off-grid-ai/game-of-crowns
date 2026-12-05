@@ -1968,7 +1968,7 @@ func _process_timed(delta: float) -> void:
 		_follow(r, delta)
 		match String(r["state"]):
 			"reform":
-				r["t"] = minf(1.0, float(r["t"]) + delta / maxf(Data.num("army", "line.reform", 5.0), 0.1))
+				r["t"] = minf(1.0, float(r["t"]) + delta / _LINE_REFORM)
 				var e := smoothstep(0.0, 1.0, float(r["t"]))
 				var from: PackedVector3Array = r["from"]
 				var to: PackedVector3Array = r["to"]
@@ -2121,6 +2121,16 @@ func _unclaim() -> void:
 ## he drifts a little about his place (follow.sway at follow.sway_hz, his own phase), so a marching block is men, not
 ## a stamp. Further than follow.snap from his mark he is set on it. The fallen stay where they fell. A block whose men
 ## all stand on their marks and that has not moved is not touched.
+## army.json follow.* read once (the data files are read once and never change in play): _follow runs per regiment
+## per frame, and each Data lookup builds its key string and takes Data's lock (CPU optimization: no lookups by name
+## in a per-frame loop).
+static var _FOLLOW_PACE: float = Data.num("army", "follow.pace", 1.6)
+static var _FOLLOW_VARY: float = Data.num("army", "follow.vary", 0.15)
+static var _FOLLOW_SNAP: float = Data.num("army", "follow.snap", 1.5)
+static var _FOLLOW_TURN: float = Data.num("army", "follow.turn", 7.0)
+static var _FOLLOW_SWAY: Array = Data.value("army", "follow.sway", [0.03, 0.05])
+static var _FOLLOW_SWAY_HZ: float = Data.num("army", "follow.sway_hz", 0.35)
+static var _LINE_REFORM: float = maxf(Data.num("army", "line.reform", 5.0), 0.1)
 func _follow(r: Dictionary, dt: float) -> void:
 	var node: Node3D = r["node"]
 	var marks: PackedVector3Array = r.get("marks", PackedVector3Array())
@@ -2167,12 +2177,12 @@ func _follow(r: Dictionary, dt: float) -> void:
 			at[s] = inv * world[s]
 			face[s] = wrapf(face[s] + was_yaw - node_yaw, -PI, PI)
 	var mo: Node = node.get_node_or_null("Mover")
-	var pace := maxf(float(mo.get("speed")) if mo else 0.2, 0.12) * Data.num("army", "follow.pace", 1.6)
-	var vary := Data.num("army", "follow.vary", 0.15)
-	var snap := Data.num("army", "follow.snap", 1.5)
-	var turn := Data.num("army", "follow.turn", 7.0)
-	var sw: Array = Data.value("army", "follow.sway", [0.03, 0.05])
-	var hz := Data.num("army", "follow.sway_hz", 0.35)
+	var pace := maxf(float(mo.get("speed")) if mo else 0.2, 0.12) * _FOLLOW_PACE
+	var vary := _FOLLOW_VARY
+	var snap := _FOLLOW_SNAP
+	var turn := _FOLLOW_TURN
+	var sw: Array = _FOLLOW_SWAY
+	var hz := _FOLLOW_SWAY_HZ
 	var now := Time.get_ticks_msec() / 1000.0
 	var vat: VATMultiMeshInstance3D = r["vat"]
 	var tall := float(r.get("tall_k", 1.0))
