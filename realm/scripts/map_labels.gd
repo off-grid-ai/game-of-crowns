@@ -41,6 +41,8 @@ var _thoughtful := false  # a name standing shows a town's talk, which turns ove
 var layouts := 0  # layouts made (the probe counts them)
 var laid_out := 0  # towns looked at by layouts
 var refreshed := 0  # tags whose words were rewritten
+var _in_was: Array = []  # the towns under the frame at the last layout (U11)
+var _order: Array = []  # those, most important first
 
 func _ready() -> void:
 	layer = 0  # under the interface, over the world
@@ -184,13 +186,20 @@ func _in_view(cam: Camera3D, view: Rect2) -> Array:
 
 func _layout(cam: Camera3D, view: Rect2, d: float, placed: Array[Rect2]) -> void:
 	layouts += 1
+	var ranked := not _rank_dirty.is_empty()
 	for id in _rank_dirty:
 		if towns.towns.has(id) and _tags.has(id):
 			_rank_of[id] = _rank(id)
 	_rank_dirty.clear()
-	# Most important first: seats, then by size.
-	var order := _in_view(cam, view)
-	order.sort_custom(func(a, b): return float(_rank_of.get(a, 0.0)) > float(_rank_of.get(b, 0.0)))
+	# Most important first: seats, then by size; sorted again only when the towns under the frame or a rank changed
+	# (U11: sorted on every moving frame).
+	var cells := _in_view(cam, view)
+	if ranked or cells != _in_was:
+		_in_was = cells
+		_order = cells.duplicate()
+		_order.sort_custom(func(a, b): return float(_rank_of.get(a, 0.0)) > float(_rank_of.get(b, 0.0)))
+	var order := _order
+	var tick := int(Time.get_ticks_msec() / 1000.0 / float(_thought_cfg().get("cycle_sec", 6.0)))
 	var now := {}
 	_thoughtful = false
 	for id in order:
@@ -198,25 +207,36 @@ func _layout(cam: Camera3D, view: Rect2, d: float, placed: Array[Rect2]) -> void
 		var tag: Dictionary = _tags[id]
 		var box: Control = tag["box"]
 		var data: Dictionary = towns.towns[id]["data"]
+		# Its words (name, the King's doing, its talk) and their size worked out again only when they may have changed:
+		# a town's record or the houses (_gen), the talk's turn, or the lens crossing where talk shows (U11: every name
+		# re-formatted and measured on every moving frame).
+		var near_talk := d < float(_thought_cfg().get("near", 30.0))
+		var words := [_gen, tick, near_talk]
+		var fresh: bool = tag.get("words") != words
+		if fresh:
+			tag["words"] = words
+			tag["mine"] = _mine(data)
 		var cap: bool = data.get("capital", false)
 		# Seats read from across the realm; a small town only once you're near.
 		# What the King started here (his works, his siege) reads from as far as a seat.
-		var mine := _mine(data)
+		var mine: String = tag["mine"]
 		var far := 400.0 if cap or mine != "" else _far(int(data.get("size", 1)))
 		var a := smoothstep(far, far * 0.8, d) * smoothstep(7.0, 10.0, d)
 		var at: Vector3 = towns.towns[id]["node"].global_position + Vector3(0, 0.35, 0)
 		if a <= 0.01 or cam.is_position_behind(at):
 			box.visible = false
 			continue
-		_refresh(tag, data)
-		# The map carries names only, never the engine's progress ("Choosing
-		# envoys · 50%"): only what the King himself started shows under a name,
-		# with how long it has left, so his open matters are always in sight.
-		tag["doing"].text = mine
-		tag["doing"].visible = mine != ""
-		_think(tag, data, d)
+		if fresh or not tag.has("size"):
+			_refresh(tag, data)
+			# The map carries names only, never the engine's progress ("Choosing
+			# envoys · 50%"): only what the King himself started shows under a name,
+			# with how long it has left, so his open matters are always in sight.
+			tag["doing"].text = mine
+			tag["doing"].visible = mine != ""
+			_think(tag, data, d)
+			tag["size"] = box.get_combined_minimum_size()
 		var p := cam.unproject_position(at)
-		var size := box.get_combined_minimum_size()
+		var size: Vector2 = tag["size"]
 		var rect := Rect2(p - Vector2(size.x * 0.5, size.y), size)
 		# A name shows whole or not at all: never a fragment cut by the screen's edge.
 		if not view.grow(-4).encloses(rect) or placed.any(func(r): return r.grow(GAP).intersects(rect)):

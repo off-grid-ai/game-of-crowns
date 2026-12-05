@@ -119,7 +119,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | U8 | Minimap redrawn every frame (rings always present); processes while hidden | minimap.gd 182-272 | D F G | in work (this round): not drawn while hidden; steady rings redrawn 15 times a second, bursts and the view marker as ever |
 | U9 | Map marks redraw every frame | map_marks.gd 41 | F E | fixed 72ce9572: redrawn only while shown |
 | U10 | Portraits decoded on the main thread and fetched twice | likeness.gd 31-89; main.gd 508 | B H | open |
-| U11 | Town labels sorted, projected and measured every moving frame | map_labels.gd 63-100 | F | open (eased by U1) |
+| U11 | Town labels sorted, projected and measured every moving frame | map_labels.gd 63-100 | F | fixed: the towns under the frame sorted only when that set or a rank changed; each label's words and size worked out only when its words may have changed (_gen, the talk's turn, talk distance), a moving frame only projects and places. Drawn A/B /tmp/goc-small-3base vs -2: map_labels 0.0374 to 0.0334 ms/call |
 | U12 | `_sync_pass` work when nothing changed; /court every second | main.gd 1228-1347 | F | open |
 | U13 | Music mood scans towns and players at 4 Hz | main.gd 1020-1052 | F | open |
 | U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | fixed: the director processes only while active (a setter on active); a map seat sets visible and scale only when they change. Drawn A/B /tmp/goc-small-3base vs -2: director 0.0060 ms/call to not processed, map_seat 0.0040 to 0.0020 ms/call |
