@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cj8674lldtpir"
-path="res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.ctex"
+path.bptc="res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.bptc.ctex"
+path.astc="res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/brown_mud_03/brown_mud_03_rough_2k.jpg"
-dest_files=["res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.ctex"]
+dest_files=["res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.bptc.ctex", "res://.godot/imported/brown_mud_03_rough_2k.jpg-29dce5d09564d070e568799ce69dc274.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

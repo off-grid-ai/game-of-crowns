@@ -13,7 +13,17 @@ const Kept := preload("res://scripts/kept.gd")  # what is made once and kept (th
 const Heraldry := preload("res://scripts/heraldry.gd")
 const KNIGHT := "armies/meshy_knight"  # the fallback a regiment wears when its folder is not baked yet (the Meshy knight, docs/art/army)
 
-static var _cache := {}  # asset dir -> {asset, mesh, mat, tracks, index, height, tall, roles}
+## asset dir -> {asset, mesh, mat, tracks, index, height, tall, roles}, on the one cache (cache.gd): a soldier let go
+## once no regiment draws his mesh or wears his material and no host has asked in 120 s (his mesh reads back from its
+## kept file, his textures from SceneCache).
+static var _cache: RefCounted = preload("res://scripts/cache.gd").make("army soldiers", 120.0, _soldier_parts)
+
+
+## What a soldier entry is made of, for the cache's rule: his mesh (held by the entry) and his material (held by the
+## entry and by each of the mesh's surfaces).
+static func _soldier_parts(e: Dictionary) -> Array:
+	var mesh: Mesh = e.get("mesh")
+	return [[mesh, 1], [e.get("mat"), 1 + (mesh.get_surface_count() if mesh else 0)]]
 
 
 ## A unit's baked soldier (res://assets/<asset>/: soldier.glb, offsets.exr, normals.png, tracks.json, its paint
@@ -24,8 +34,9 @@ static func soldier(asset: String, row: Dictionary, quiet := false) -> Dictionar
 		push_warning("ARMY %s is not baked yet; its regiments wear the knight" % asset)
 		asset = KNIGHT
 		row = row_for_mesh(asset, row)
-	if _cache.has(asset):
-		return _cache[asset]
+	var had: Variant = _cache.get_or(asset)
+	if had is Dictionary:
+		return had
 	var dir := "res://assets/%s/" % asset
 	var mesh := _soldier_mesh(dir, quiet)
 	if mesh == null:
@@ -74,9 +85,10 @@ static func soldier(asset: String, row: Dictionary, quiet := false) -> Dictionar
 		mesh.surface_set_material(i, mat)
 	# A body's own height: the model's, or meshes.<dir>.body where a carried prop stands above the man (the pikeman's
 	# upright pike made the model 3.9 tall to his 1.6, and drew every pikeman at 40% size: group render g5, host5.jpg).
-	_cache[asset] = {"asset": asset, "mesh": mesh, "mat": mat, "tracks": tracks, "index": index, "height": maxf(float(row.get("body", mesh.get_aabb().size.y)), 0.01), "tall": float(row.get("tall", Data.num("army", "man", 0.22))),
+	var entry := {"asset": asset, "mesh": mesh, "mat": mat, "tracks": tracks, "index": index, "height": maxf(float(row.get("body", mesh.get_aabb().size.y)), 0.01), "tall": float(row.get("tall", Data.num("army", "man", 0.22))),
 		"roles": row.get("tracks", {})}
-	return _cache[asset]
+	_cache.put(asset, entry)
+	return entry
 
 
 ## A unit row put on another mesh: that mesh's paint, colour and clips, the unit's role and numbers kept.

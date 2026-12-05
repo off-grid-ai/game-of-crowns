@@ -9,6 +9,9 @@ extends RefCounted
 ##   2. nothing outside the cache still holds what it keeps: each RefCounted it is made of is back at the reference
 ##      count the cache alone gives it (its owner says what those are and how many holds its own value structure
 ##      takes, `held`); or at once when the owner's `stale(key, value)` says so (what it describes is gone).
+##   3. or, while video memory is over budget (data/cache.json video_budget_mb, 0 = off), least recently used first
+##      across every cache, whatever its idle_s; still only when nothing outside holds it (rule 2). P8, 2026-12-05:
+##      idle time alone let a long session fill the card while every entry was still "recent".
 ## The owner's `dropped(key, value)` does its own teardown (a template node freed, a side table cleared).
 ## Letting go is memory-safe either way: a holder outside keeps a resource alive; the cache just stops pointing at it.
 ##
@@ -16,16 +19,26 @@ extends RefCounted
 ##   static var models := Cache.make("models", 90.0, held, dropped)
 ##   models.put(key, value)      models.get_or(key, default)     models.has(key)      models.peek(key)  (no touch)
 ##   models.erase(key)           models.size()                   models.keys()
-##   Cache.sweep(until_usec)     Cache.report()  -> "models 41/12 scenes 380/0" (held/evicted, for the probe)
+##   Cache.sweep(until_usec)     Cache.report()  -> "models 41/12 (+3 lru) scenes 380/0" (held/evicted, +let go
+##                                                      under video pressure, for the probe)
 ##
 ## Thread-safe: makers on worker threads (SceneCache's lives slices) put and get under the cache's mutex.
 
 static var _all: Array = []  # every cache made: the sweep's list and the report's
 static var _turn := 0  # which cache the sweep looks at next
+## Video memory in use and the budget (bytes, 0 = off), when set: the probe fakes pressure through these. Unset (the
+## game): Performance and data/cache.json. No lambdas kept in statics: one outliving its script crashed the exit.
+static var video_used := Callable()
+static var video_budget := Callable()
+const LRU_PER_STEP := 4  ## let go at most this many a sweep step under pressure: freeing lands on the render thread later
+const LRU_REBUILD_MS := 1000  ## the oldest-first list is remade at most this often (it walks every cache's keys)
+static var _lru: Array = []  # [used ms, cache, key] oldest first: the pressure pass's queue
+static var _lru_made := -LRU_REBUILD_MS
 
 var name: String
 var idle_s: float
 var evicted := 0
+var lru_evicted := 0  # let go under video pressure (rule 3), apart from evicted
 var _held: Callable  # held(value) -> Array of [RefCounted, holds the value's own structure takes]; default below
 var _dropped: Callable  # dropped(key, value): the owner's teardown
 var _stale: Callable  # stale(key, value) -> bool: what it describes is gone, let go now
@@ -143,17 +156,55 @@ func _step(until_usec: int) -> int:
 		if not stale:
 			if idle_s <= 0.0 or now - used < int(idle_s * 1000.0) or not _unheld(value):
 				continue
-		erase(key)
-		if _dropped.is_valid():
-			_dropped.call(key, value)
+		_let_go(key, value)
 		gone += 1
 	evicted += gone
 	return gone
 
 
+func _let_go(key: Variant, value: Variant) -> void:
+	erase(key)
+	if _dropped.is_valid():
+		_dropped.call(key, value)
+
+
+## Under video pressure: lets go of up to LRU_PER_STEP unheld entries, oldest use first across every cache, until
+## `until_usec`. An entry asked for since the list was made, or held outside, is passed over.
+static func _pressure_step(until_usec: int) -> int:
+	var budget := float(video_budget.call()) if video_budget.is_valid() else preload("res://scripts/data.gd").num("cache", "video_budget_mb", 6000.0) * 1048576.0
+	var used := float(video_used.call()) if video_used.is_valid() else Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)
+	if budget <= 0.0 or used <= budget:
+		_lru.clear()
+		return 0
+	var now := Time.get_ticks_msec()
+	if _lru.is_empty() and now - _lru_made >= LRU_REBUILD_MS:
+		_lru_made = now
+		for c in _all:
+			c._mutex.lock()
+			for k in c._v:
+				_lru.append([int(c._used.get(k, now)), c, k])
+			c._mutex.unlock()
+		_lru.sort_custom(func(a, b): return a[0] < b[0])
+		_lru.reverse()  ## oldest at the back: pop_back is cheap
+	var gone := 0
+	while gone < LRU_PER_STEP and not _lru.is_empty() and Time.get_ticks_usec() < until_usec:
+		var e: Array = _lru.pop_back()
+		var c: RefCounted = e[1]
+		c._mutex.lock()
+		var there: bool = c._v.has(e[2]) and int(c._used.get(e[2], -1)) == int(e[0])
+		var value: Variant = c._v.get(e[2])
+		c._mutex.unlock()
+		if not there or not c._unheld(value):
+			continue
+		c._let_go(e[2], value)
+		c.lru_evicted += 1
+		gone += 1
+	return gone
+
+
 ## One step of the one sweep over every cache, until `until_usec` (Time.get_ticks_usec). Jobs._process calls it.
 static func sweep(until_usec: int) -> int:
-	var gone := 0
+	var gone := _pressure_step(until_usec)
 	var tried := 0
 	while tried < _all.size() and Time.get_ticks_usec() < until_usec:
 		_turn = (_turn + 1) % _all.size()
@@ -166,5 +217,5 @@ static func sweep(until_usec: int) -> int:
 static func report() -> String:
 	var out := PackedStringArray()
 	for c in _all:
-		out.append("%s %d/%d" % [c.name, c.size(), c.evicted])
+		out.append("%s %d/%d" % [c.name, c.size(), c.evicted] + (" (+%d lru)" % c.lru_evicted if c.lru_evicted > 0 else ""))
 	return " ".join(out)

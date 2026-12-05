@@ -13,6 +13,7 @@ extends Node
 ##        envoy on the road), lift units above it, for as long as it lasts
 ##   unpin(control)
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const GAP := 26.0  # pixels between the place and its card
 const EDGE := 12.0  # pixels kept clear of the window's edges
 
@@ -43,13 +44,13 @@ func pinned(card: Control) -> bool:
 	return _pins.has(card)
 
 
-func _process(_delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(_delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(_delta)
-	preload("res://scripts/perf_tools.gd").add("world_anchor", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame on the one tick (ticker.gd) while any card is pinned; none pinned, nothing.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed, Ticker.VIEW, _where)
+
+
+func _where() -> int:
+	return Ticker.Relevance.NOW if not _pins.is_empty() else Ticker.Relevance.HIDDEN
 
 
 ## A card is placed again only when what places it changed (Mac 2026-12-03: the main thread only applies; every pin

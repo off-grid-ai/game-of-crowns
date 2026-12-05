@@ -331,6 +331,9 @@ func keep_painted() -> int:
 ## the main thread's pieces only, never the frames spent waiting on the loader or the worker (2026-12-04 18:16 new
 ## chronicle: "1.58 s in one frame" was a read's whole wait, and every painting that had come in was laid in
 ## one frame: the probe's 40, 48 ms; tools/roads_read_frame_probe.gd).
+## Left on Jobs, not the pipeline (assets.gd): a painting is read, taken apart on a worker and let go at once, never
+## held while shown (its pieces are), so a ticket would only keep a dead PackedScene in the store; and two roads may
+## share one file, each taking the loader's copy in turn (the re-ask below).
 func _read_painted(job: Array) -> void:
 	_reads += 1
 	var path := String(job[7])
@@ -878,10 +881,22 @@ func ways_rev_in(area: Rect2) -> int:
 ## What the roads over `area` are (world XZ): the stretches touching it, in a fixed order, hashed. The same roads give
 ## the same number in the bake and in play, however they came to be laid (ways_rev_in counts the changes, so it
 ## differs between a run that routed the roads and one that read them back).
+## Kept by the area and its cells' change count (ways_rev_in): the stretches there are rewritten to text, sorted and
+## hashed only when one of them was laid or taken up, never on every ask (P9: town_scenes open_spots asks it for each
+## square's stage, and the roads seldom change). A stretch is never edited in place (_remember, _forget_road).
 func ways_sig_in(area: Rect2) -> int:
+	var rev := ways_rev_in(area)
+	var kept: Variant = _ways_sig_kept.get(area)
+	if kept is Array and int(kept[0]) == rev:
+		return int(kept[1])
 	var ways := segments_in(area).map(func(st: Array) -> String: return var_to_str(st))
 	ways.sort()
-	return hash(ways)
+	var sig := hash(ways)
+	_ways_sig_kept[area] = [rev, sig]
+	return sig
+
+
+var _ways_sig_kept := {}  # area (Rect2) -> [its ways_rev_in, its ways_sig_in] when last worked out
 
 
 ## Every stretch of road and track laid, as [from, to (world XZ), half width]: the navigation's ways (nav_world.gd).

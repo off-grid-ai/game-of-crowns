@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Data := preload("res://scripts/data.gd")  # the one loader of realm/data (data.gd)
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe
 ## Town names on the map, the way a good strategy map draws them: flat on the
@@ -51,15 +52,12 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.theme = T.get_theme()
 	add_child(_root)
+	Ticker.add(self, _process_timed, Ticker.VIEW, _where)
 
 
-func _process(_delta: float) -> void:
-	if not PerfTools.probing:
-		_process_timed(_delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(_delta)
-	PerfTools.add("map_labels", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame while the names show and the realm is drawn (ticker.gd); nothing under the painted map or a cover.
+func _where() -> int:
+	return Ticker.Relevance.NOW if visible and Ticker.Relevance.drawn() else Ticker.Relevance.HIDDEN
 
 
 func _process_timed(_delta: float) -> void:

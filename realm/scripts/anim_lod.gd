@@ -174,7 +174,8 @@ func _enter_tree() -> void:
 		_crowd = VatCrowd.new()
 		_crowd.name = "FarCrowd"
 		add_child(_crowd)
-	VatCrowd.warm()  # every body's bake read now, at boot: no townsman past the ring is ever posed whole while it loads
+	# The bakes are read when a body first comes into the crowd (VatCrowd.takes: _ready_for), not all at boot: ~140 MB of
+	# video memory at the title with no crowd on screen (W15 census, 2026-12-05).
 	preload("res://scripts/people.gd").warm_measures()  # every body's stand, kneel, stride and height measured on Jobs now, never by its first maker
 
 

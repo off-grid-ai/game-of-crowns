@@ -182,14 +182,18 @@ func _bake_cpu(parts: Array, remap := {}) -> ImporterMesh:
 ## houses afresh). Callers get their own copy (they set their own materials on it: forest.gd's leaves, a castle's own),
 ## made from the bake's plain arrays (ImporterMesh) and handed to the renderer: never a copy read back from it (an
 ## ArrayMesh's duplicate() reads every surface back from the GPU, and waited past Metal's fence timeout mid-build).
-static var _baked := {}  # key -> ImporterMesh (the plain arrays)
+## key -> ImporterMesh (the plain arrays), or null when it could not be made, on the one cache (cache.gd). Every copy
+## handed out keeps its ImporterMesh held (MeshCpu.keep), so a bake is let go only once no copy of it is left anywhere
+## and nobody has asked for it in 600 s. Long, not 120 s: a miss re-bakes on the main thread (gathering, indexing,
+## meshoptimizer's levels: the freeze fps6 moved off the boot), so it waits until a realm has surely moved on.
+static var _baked: RefCounted = preload("res://scripts/cache.gd").make("house bakes", 600.0)
 
 
 static func _once(key: String, make: Callable) -> ArrayMesh:
 	if not _baked.has(key):
 		var made: Variant = make.call()
-		_baked[key] = made if made is ImporterMesh or made == null else _plain(made)
-	var im: ImporterMesh = _baked[key]
+		_baked.put(key, made if made is ImporterMesh or made == null else _plain(made))
+	var im: ImporterMesh = _baked.get_or(key)
 	if im == null:
 		return null
 	var mesh := (im.duplicate() as ImporterMesh).get_mesh()

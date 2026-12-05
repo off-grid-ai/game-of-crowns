@@ -36,7 +36,10 @@ const BOX_EVERY := 2.0  # seconds between a batch's box drawn tight again round 
 static var AT: float = Data.num("people", "lod.vat", 6.0)
 static var XFADE: float = Data.num("people", "vat.xfade", 0.2)
 static var WINDOW: float = Data.num("people", "vat.window", 0.1)
-static var _baked := {}  # body -> {state: 0 loading / 1 in / -1 none, mesh, anim, table, order, bones, fps, tall, width}
+## body -> {state: 0 loading / 1 in / -1 none, mesh, anim, clip_map, table, order, bones, fps, tall, width}, on the one
+## cache (cache.gd). A body's bake is let go once no crowd batch or material holds its mesh and textures and none has
+## asked in 120 s (it reads back from its files on a worker); a loading body is asked of every frame, so never idle.
+static var _baked: RefCounted = preload("res://scripts/cache.gd").make("crowd bakes", 120.0, _bake_parts)
 static var _missing := {}  # clips asked of the crowd and not baked: named once each (add them to people.json vat.clips)
 
 
@@ -55,6 +58,7 @@ class Batch:
 ## A townsman in the tier.
 class Rec:
 	var kind := ""
+	var bake: Dictionary  # his body's bake (_baked), read every frame without asking the cache (his batch holds it there)
 	var body: Node3D
 	var g: Gait  # how he moves (gait.gd): his clip, pace and time are read off it, never off a node
 	var view: Node  # his picture (motion.gd), when he has one; null for a townsman who is only his record
@@ -151,15 +155,18 @@ func takes(body: Node3D, cam: Camera3D) -> bool:
 	if body.global_position.distance_squared_to(cam.global_position) < at * at:
 		return false
 	_ready_for(String(body.get_meta("body")))
-	return int((_baked[String(body.get_meta("body"))] as Dictionary)["state"]) >= 0  # in, or on its way
+	return int((_baked.get_or(String(body.get_meta("body")), {}) as Dictionary).get("state", -1)) >= 0  # in, or on its way
 
 
 ## The body's bake, asked of Godot's loader on a worker the first time; true once it is in.
+## Left on Jobs, not the pipeline (assets.gd): the bake is held by its own cache ("crowd bakes", _bake_parts: the
+## mesh held once by the entry). Held in the pipeline's store too, each cache would see the other's hold and neither
+## would ever let it go (cache.gd _unheld). Moves over once assets.gd can hand a read to one owner (see report).
 static func _ready_for(kind: String) -> bool:
-	var b: Dictionary = _baked.get(kind, {})
+	var b: Dictionary = _baked.get_or(kind, {})
 	if b.is_empty():
 		b = {"state": -1}
-		_baked[kind] = b
+		_baked.put(kind, b)
 		var j: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR + kind + "/clips.json"))
 		if not j is Dictionary or not FileAccess.file_exists(DIR + kind + "/anim.res"):
 			return false
@@ -199,6 +206,11 @@ static func _ready_for(kind: String) -> bool:
 	return true
 
 
+## What a body's bake is made of, for the cache's rule: its mesh and its two textures, each held once by the entry.
+static func _bake_parts(b: Dictionary) -> Array:
+	return [[b.get("mesh"), 1], [b.get("anim"), 1], [b.get("clip_map"), 1]]
+
+
 ## Into the tier (anim_lod's look found him past AT): his skeleton hidden, with what is on its bones, a copy in his
 ## body's batch and in one for each mesh on his bones. False when he can't be (no skeleton, no bake). While his bake
 ## loads, or once the frame's pot is spent (a town's people arriving at once), he waits hidden (_waiting) and is taken
@@ -212,7 +224,7 @@ func enter(body: Node3D) -> bool:
 	if skel == null and not body.has_meta(&"rig"):
 		return false
 	if not _ready_for(kind) or not ViewTier.spend_ok(&"crowd.enter"):
-		if int((_baked[kind] as Dictionary)["state"]) < 0:
+		if int((_baked.get_or(kind, {}) as Dictionary).get("state", -1)) < 0:
 			return false
 		_waiting[id] = [body, body.get_node_or_null("Motion"), Clock.seconds()]
 		if skel:
@@ -229,6 +241,7 @@ func _enter_now(body: Node3D, kind: String, skel: Skeleton3D) -> bool:
 		return false
 	var r := Rec.new()
 	r.kind = kind
+	r.bake = _baked.get_or(kind)
 	r.body = body
 	r.g = g
 	r.view = body.get_node_or_null("Motion")
@@ -321,7 +334,7 @@ func _take_in() -> void:
 			continue
 		var kind := String((body as Node3D).get_meta("body"))
 		if not _ready_for(kind):
-			if int((_baked[kind] as Dictionary)["state"]) < 0:
+			if int((_baked.get_or(kind, {}) as Dictionary).get("state", -1)) < 0:
 				_waiting.erase(id)
 				_show(body, w[1])
 			continue
@@ -448,7 +461,7 @@ func _cadence(r: Rec, pace: float, now: float) -> void:
 		speed = maxf(Gait.STEP_FLOOR, pace / maxf(r.walk, 0.001))
 	elif pace >= r.walk * Gait.STEP_CEIL and pace < r.run:
 		speed = maxf(Gait.STEP_FLOOR, pace / maxf(r.run, 0.001))
-	var fps := float((_baked[r.kind] as Dictionary)["fps"])
+	var fps := float(r.bake["fps"])
 	var want := fps * speed
 	if r.rate <= 0.0 or absf(want - r.rate) < r.rate * 0.1:
 		return
@@ -478,7 +491,7 @@ func _step(r: Rec, now: float) -> void:
 ## His clip from his state machine as near (motion.gd held_clip: a load carried over walking legs, else the move),
 ## how fast, and from where; a new move crossfades from the last over XFADE.
 func _read(r: Rec, now: float, first: bool) -> void:
-	var b: Dictionary = _baked[r.kind]
+	var b: Dictionary = r.bake
 	var table: Dictionary = b["table"]
 	var st := r.g._now()
 	var clip := r.g.held_clip()
@@ -545,7 +558,7 @@ func _attachments(r: Rec) -> void:
 	while r.parts.size() > 1:
 		var p: Array = r.parts.pop_back()
 		_take(p[0], p[1])
-	var bones: Dictionary = (_baked[r.kind] as Dictionary)["bones"]
+	var bones: Dictionary = r.bake["bones"]
 	for at in nodes:
 		if not bones.has(String(at.bone_name)):
 			continue
@@ -688,7 +701,7 @@ static func _since(t: float) -> float:
 func _body_batch(kind: String, skel: Skeleton3D) -> Batch:
 	if _batches.has(kind):
 		return _batches[kind]
-	var b: Dictionary = _baked[kind]
+	var b: Dictionary = _baked.get_or(kind)
 	var src_mesh: Mesh = b["mesh"]
 	if src_mesh == null:
 		return null
@@ -710,7 +723,9 @@ func _held_batch(key: String, kind: String, mi: MeshInstance3D, col: int, rigid:
 	var mesh := ArrayMesh.new()
 	var src: Mesh = mi.mesh
 	for s in src.get_surface_count():
-		var arrays := src.surface_get_arrays(s)
+		# Its CPU copy (mesh_cpu.gd), read back once per mesh, never per batch: surface_get_arrays waits on the render thread,
+		# 1.26 s in one frame while a town's file was being read (town pan 2026-12-05, anim_lod 1264 ms).
+		var arrays: Array = preload("res://scripts/mesh_cpu.gd").arrays(src, s).duplicate()
 		if arrays.is_empty() or (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
 			continue  # an empty surface: nothing to draw, and no surface to give a material
 		arrays[Mesh.ARRAY_BONES] = null
@@ -746,7 +761,7 @@ func _new_batch(key: String, mesh: Mesh, owner: Variant, shadows: bool) -> Batch
 ## The crowd's material for a surface: the body's bake, and the look of `src` (cloth_dye.gdshader's uniforms copied by
 ## name, or a StandardMaterial3D's albedo, roughness, metal and normal map).
 func _material(kind: String, src: Material, col: int, rigid: Transform3D, seen_to: float) -> ShaderMaterial:
-	var b: Dictionary = _baked[kind]
+	var b: Dictionary = _baked.get_or(kind)
 	var mat := ShaderMaterial.new()
 	mat.shader = SHADER
 	mat.set_shader_parameter("texture_albedo", _white())

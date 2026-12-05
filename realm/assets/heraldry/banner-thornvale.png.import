@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://beqq6kj168seo"
-path="res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.ctex"
+path.bptc="res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.bptc.ctex"
+path.astc="res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-thornvale.png"
-dest_files=["res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.ctex"]
+dest_files=["res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.bptc.ctex", "res://.godot/imported/banner-thornvale.png-d8622df1639bada122ea5114ea03e1aa.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -122,12 +122,12 @@ A known case is listed in KNOWN below with its ISSUES id, so the check fails onl
 
 # Known cases being fixed, by issue id: the check fails only when a new one appears.
 KNOWN = {
-    "frame": {"army_assault", "army_melee", "battle_card", "battle_orders_bar", "look", "map_labels", "map_seat", "mic",
-              "realm_map", "ruins", "sound_v2", "soundscape", "team_colour", "weather_fx",
-              "world_anchor"},  # 15 left (2026-12-05); drop a name in the commit that limits it
+    "frame": set(),  # none left (2026-12-05): the last 15 moved onto the one tick (ticker.gd, P4); a new system registers there, never its own _process
     "twin": {"fire.gd:_alight"},  # one house per call is fine; the loops go through _alight_paced
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
-    "static_dicts": 162,  # a count: global dictionaries in scripts/ today (2026-12-05: 168, then the leaking nav, ground and fire caches onto Cache); every new cache is a Cache (cache.gd), so the check fails if it grows
+    "direct_reads": 75,  # a count (2026-12-05, before the callers moved onto tickets): load()/ResourceLoader.load outside jobs.gd and assets.gd (rule 5)
+    "own_threads": 2,  # a count: Thread / WorkerThreadPool tasks outside jobs.gd and perf_tools.gd (rule 6)
+    "static_dicts": 158,  # a count: global dictionaries in scripts/ today (2026-12-05: the central owners' own state added: the pipeline (assets.gd), the pool, the bake step, 152 -> 158; before: 168, then the leaking nav, ground and fire caches onto Cache; then 162 -> 152: house bakes, dressing, crowd bakes, army soldiers, undyed cloth, crops, weapon fits, heraldry x3); every new cache is a Cache (cache.gd), so the check fails if it grows
 }
 
 
@@ -176,6 +176,33 @@ def check(comps):
                         dicts += 1
     if dicts > KNOWN["static_dicts"]:
         bad.append(f"rule 4: {dicts} global dictionaries in scripts/ (was {KNOWN['static_dicts']}): a cache is a Cache (cache.gd)")
+    # Rules 5 and 6: one way to read, one way to thread (Mac 2026-12-05: "centralized way to handle loading, lazy loading,
+    # caching and eviction, delegation, multi-threading ... good software engineering practices"). A model, texture or
+    # bake is read through assets.gd tickets (on jobs.gd's loader threads); work off the main thread goes through
+    # jobs.gd (or PerfTools.task). Scripts, shaders and data files read by path are not assets. Counts may only fall.
+    reads = threads = 0
+    owners_read = {"jobs.gd", "assets.gd"}
+    owners_thread = {"jobs.gd", "perf_tools.gd"}
+    for dp, _, fs in os.walk(os.path.join(ROOT, "scripts")):
+        for f in fs:
+            if not f.endswith(".gd"):
+                continue
+            for line in open(os.path.join(dp, f), errors="replace"):
+                code = line.split("#", 1)[0]
+                if f not in owners_read:
+                    for m in re.finditer(r"(?<![A-Za-z_.])load\(([^)]*)\)|ResourceLoader\.load\(([^)]*)\)|load_threaded_request\(", code):
+                        arg = (m.group(1) or m.group(2) or "")
+                        if re.search(r'\.(gd|gdshader|json|tres|cfg)"', arg):
+                            continue
+                        reads += 1
+                if f not in owners_thread and re.search(r"Thread\.new\(|WorkerThreadPool\.add_(group_)?task\(", code):
+                    threads += 1
+    for key, n, what in (("direct_reads", reads, "rule 5: %d direct reads outside assets.gd/jobs.gd (was %d): ask a ticket (Assets.want)"),
+                         ("own_threads", threads, "rule 6: %d threads/pool tasks outside jobs.gd (was %d): Jobs.run / PerfTools.task")):
+        if KNOWN[key] is not None and n > KNOWN[key]:
+            bad.append(what % (n, KNOWN[key]))
+    if os.environ.get("SCAN_COUNTS"):
+        print(f"counts: direct_reads={reads} own_threads={threads} static_dicts={dicts}")
     return bad, missing
 
 

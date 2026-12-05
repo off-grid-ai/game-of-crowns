@@ -16,6 +16,7 @@ const Units := preload("res://scripts/world_units.gd")  # the world's one scale 
 const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock: stops while paused
 const StoneWall := preload("res://scripts/stone_wall.gd")
 const Data := preload("res://scripts/data.gd")
+const Pool := preload("res://scripts/pool.gd")  # burst nodes reused, not remade (P6)
 const CastleBuilder := preload("res://scripts/castle_builder.gd")  # the kit curtain's storey
 const S := Units.M
 
@@ -107,27 +108,35 @@ func _keep_striking(wall: Node3D, center: Vector3) -> void:
 func _throw(wall: Node3D, from: Vector3, to: Vector3) -> void:
 	_thrown[wall] = true
 	_last[wall] = WorldClock.msec()
-	var stone := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.045
-	sm.height = 0.08
-	stone.mesh = sm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.38, 0.36, 0.33)
-	stone.material_override = mat
+	var stone: MeshInstance3D = Pool.take(&"wall_stone", _make_stone)  # a throw's stone reused (P6)
 	add_child(stone)
 	stone.global_position = from
 	var top := maxf(from.y, to.y) + from.distance_to(to) * 0.3
-	var tw := stone.create_tween()
+	var tw := Pool.tween(stone)
 	tw.tween_method(func(t: float):
 		var p := from.lerp(to, t)
 		p.y = lerpf(from.y, to.y, t) + (top - maxf(from.y, to.y)) * 4.0 * t * (1.0 - t)
 		stone.global_position = p, 0.0, 1.0, float(Data.num("walls", "demo.flight_s" if not _demo.is_empty() and wall == _demo["wall"] else "strike.flight_s", 1.7)))
 	tw.tween_callback(func():
-		stone.queue_free()
+		Pool.give(stone)
 		_thrown[wall] = false
 		if is_instance_valid(wall):
 			strike(to, (to - from).normalized()))
+
+
+## A thrown stone: one sphere and one material for all (a new mesh and material a throw before P6).
+static var _stone_mesh: SphereMesh
+static func _make_stone() -> MeshInstance3D:
+	if _stone_mesh == null:
+		_stone_mesh = SphereMesh.new()
+		_stone_mesh.radius = 0.045
+		_stone_mesh.height = 0.08
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.38, 0.36, 0.33)
+		_stone_mesh.material = mat
+	var s := MeshInstance3D.new()
+	s.mesh = _stone_mesh
+	return s
 
 
 # --- the siege's volleys (scenes._volley) ------------------------------------

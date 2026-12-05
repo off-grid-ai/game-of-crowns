@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://boe053p521t7l"
-path="res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.ctex"
+path.bptc="res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.bptc.ctex"
+path.astc="res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/brown_mud_02/brown_mud_02_diff_2k.jpg"
-dest_files=["res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.ctex"]
+dest_files=["res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.bptc.ctex", "res://.godot/imported/brown_mud_02_diff_2k.jpg-911d80fe8fa47a3a3f7f7fbb56c7a046.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

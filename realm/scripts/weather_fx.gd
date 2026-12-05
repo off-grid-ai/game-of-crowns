@@ -12,6 +12,7 @@ extends Node3D
 # Per weather: cumulus and cirrus cover, fog density, wind (m/s), rain, snow, wet ground,
 # the light (sun and sky, a share of the clear day's), shade (the sun's shadow, a share)
 # and clouds (their brightness, a share): rain is seen first in the light, not the streaks.
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const LOOKS := {
 	"clear": {"cumulus": 0.35, "cirrus": 0.3, "fog": 0.0007, "wind": 1.0, "rain": 0.0, "snow": 0.0, "wet": 0.0, "light": 1.0, "shade": 1.0, "clouds": 1.0},
 	"showers": {"cumulus": 0.7, "cirrus": 0.5, "fog": 0.0012, "wind": 2.5, "rain": 0.4, "snow": 0.0, "wet": 0.6, "light": 0.75, "shade": 0.55, "clouds": 0.6},
@@ -122,14 +123,10 @@ static func dressed() -> bool:
 	return bool(Data.value("weather", "on", false))
 
 
-## Each frame, timed for the frame-cost probe (perf_tools.gd, GOC_PERF_PROBE=1; off in play).
-func _process(_delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(_delta)
-		return
-	var pt := Time.get_ticks_usec()
-	_process_timed(_delta)
-	preload("res://scripts/perf_tools.gd").add("weather_fx", Time.get_ticks_usec() - pt)
+## Every frame on the one tick (ticker.gd): the fall stays on the lens and the wind is published even while a film
+## draws the realm with the window's own 3D off.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed)
 
 
 func _process_timed(_delta: float) -> void:

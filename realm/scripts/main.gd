@@ -175,10 +175,13 @@ func _ready() -> void:
 	if PerfTools.probing and OS.get_environment("GOC_WARM") == "1":
 		Real.warm()
 		preload("res://scripts/dressing.gd").warm()
-	# Read ahead still: every body, horse, beast, prop and troop (a cold one is waited on, SceneCache.of; ~30 MB) and the
-	# people's one baked library of moves (tools/anim_library_bake.gd).
-	preload("res://scripts/scene_cache.gd").warm()
+	# The bodies, horses, beasts, props and troops are read when a maker asks for them (its own ticket, assets.gd):
+	# reading them all at boot held ~1.4 GB of video memory at the title (W15, 2026-12-05). The people's one baked library
+	# of moves is still read ahead (tools/anim_library_bake.gd).
+	if PerfTools.probing and OS.get_environment("GOC_WARM") == "1":
+		preload("res://scripts/scene_cache.gd").warm()
 	preload("res://scripts/people.gd").warm()
+	preload("res://scripts/shader_warm.gd").start(self)  ## every material drawn once behind the card (shader_warm.gd)
 	await _boot_step("land and towns set up")
 	ruins = preload("res://scripts/ruins.gd").new()  # what war leaves on the land
 	ruins.terrain = terrain
@@ -870,11 +873,13 @@ func finest_view() -> void:
 	# FXAA, MSAA 8x). A 4K window draws at its own size.
 	var win := float(maxi(DisplayServer.window_get_size().x, 1))
 	vp.scaling_3d_scale = clampf(minf(Data.num("ui", "finest_scale", 2.0), Data.num("ui", "finest_max_px", 3840.0) / win), 1.0, 2.0)
+	if _shot.has("scale"):  # --scale= for a measuring run's A/B (the quality check of the supersampling itself)
+		vp.scaling_3d_scale = float(_shot["scale"])
 	vp.msaa_3d = Viewport.MSAA_DISABLED  # no MSAA anywhere (Mac 2026-12-05: "drop the MSAA"): the supersampling smooths the edges
 	vp.use_taa = false  # TAA smeared the soldiers: their motion is in the shader, so it has no motion vectors (MSAA does the edges)
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.mesh_lod_threshold = 1.0  # every mesh at full detail (play simplifies at 4 px)
-	RenderingServer.directional_shadow_atlas_set_size(8192, true)
+	# (no shadow atlas set here: no shadows are drawn, apply_graphics keeps it at 256)
 	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 
 

@@ -174,6 +174,11 @@ func sync(houses: Dictionary) -> void:
 
 
 func _walk_some() -> void:
+	if not _assets_in():  # its men's, horses', arms' and ships' files not yet in: looked at again next frame, never read
+		if not _more:
+			_more = true
+			_walk_on.call_deferred()
+		return
 	var w := _walk
 	var tiles: Array = w["tiles"]
 	# The budget is asked before each company, not each tile (round11: resume.units 1,348 ms over 92 resumes, ~15 ms
@@ -206,6 +211,15 @@ func _walk_some() -> void:
 	_walk = {}
 	placed = true
 	preload("res://scripts/perf_tools.gd").mark("units")
+
+
+## The map's companies' ticket (assets.gd): soldiers, their horses and arms, raiders, ships and their crews. Held for
+## the units' life: companies stand on the map all play long.
+var _assets: RefCounted = null
+func _assets_in() -> bool:
+	if _assets == null:
+		_assets = preload("res://scripts/scene_cache.gd").want(["people", "horse", "arms", "ship"])
+	return _assets.done()
 
 
 func _walk_on() -> void:

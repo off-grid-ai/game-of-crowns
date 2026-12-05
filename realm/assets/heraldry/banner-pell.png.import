@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bek3pskrp5ylf"
-path="res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.ctex"
+path.bptc="res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.bptc.ctex"
+path.astc="res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-pell.png"
-dest_files=["res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.ctex"]
+dest_files=["res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.bptc.ctex", "res://.godot/imported/banner-pell.png-58c708c8707f32e5b0857af169552542.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

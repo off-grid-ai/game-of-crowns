@@ -5,6 +5,7 @@ extends Node3D
 ## its ruin stands until a town is raised on the spot again.
 ## Models: the realistic kit (realistic.gd), stumps from Poly Haven, charred.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Real := preload("res://scripts/realistic.gd")  # the asset catalogue (realm/data/assets.json)
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const PoliticalOverlay := preload("res://scripts/political_overlay.gd")  # how long a scar shows
@@ -36,7 +37,13 @@ const STUMPS_A_FRAME := 3
 var _ring := {}  # stump kind -> transforms, for the ring being stood
 
 
-func _process(_delta: float) -> void:
+## Every frame on the one tick (ticker.gd), wherever the lens is: the queue drains under the loading card and in
+## the bake too, where nothing is seen.
+func _enter_tree() -> void:
+	Ticker.add(self, _tick)
+
+
+func _tick(_delta: float) -> void:
 	var n := 0
 	while not _stumps_due.is_empty() and n < STUMPS_A_FRAME:
 		var d: Array = _stumps_due.pop_front()

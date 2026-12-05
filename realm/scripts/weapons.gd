@@ -85,7 +85,9 @@ static func can_play(clip: String) -> bool:
 		_on_disk[tool] = ResourceLoader.exists(String(spec.get("path", DIR + String(spec.get("file", "")) + "/scene.gltf")))
 	return _on_disk[tool]
 
-static var _cache := {}  # kind -> [PackedScene, Transform3D fitting it to its grip]
+## kind -> [PackedScene, Transform3D fitting it to its grip, its tip], on the one cache (cache.gd): let go once nothing
+## but this entry and SceneCache holds the scene and none has asked in 120 s (a miss instantiates it once to measure).
+static var _cache: RefCounted = preload("res://scripts/cache.gd").make("weapon fits", 120.0, func(e: Array): return [[e[0], 1]])
 
 
 ## Puts `kind` in a person's hand (a bow in the left), and a shield on the left
@@ -226,8 +228,9 @@ static func _spec(kind: String) -> Dictionary:
 
 
 static func _fitted(kind: String) -> Array:
-	if _cache.has(kind):
-		return _cache[kind]
+	var had: Variant = _cache.get_or(kind)
+	if had is Array:
+		return had
 	var k: Dictionary = _spec(kind)
 	var scene: PackedScene = preload("res://scripts/scene_cache.gd").of(String(k.get("path", DIR + String(k.get("file", "")) + "/scene.gltf")))
 	var probe: Node3D = scene.instantiate()
@@ -263,8 +266,9 @@ static func _fitted(kind: String) -> Array:
 	var fit := Transform3D(to_frame.scaled(Vector3.ONE * s), Vector3.ZERO)
 	fit.origin = -(fit.basis * grip)
 	var point: Vector3 = off + tip_dir * hi
-	_cache[kind] = [scene, fit, point]
-	return _cache[kind]
+	var entry := [scene, fit, point]
+	_cache.put(kind, entry)
+	return entry
 
 
 static func _to_root(n: Node, root: Node) -> Transform3D:

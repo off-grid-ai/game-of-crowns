@@ -97,27 +97,59 @@ func _process_timed(delta: float) -> void:
 var _task := -1
 var _crops: Array = []  # the crops the copy was taken of
 var _crop_at := PackedVector2Array()  # each one's field middle, flat
-var _crops_n := -1
-var _crops_at_ms := 0
 var _near_out: Array = []  # written by the task: the indices within reach, nearest first
 var _look_args: Array = []  # [eye, season, t, reach, keep] the look under way was asked with
-var _looked_ms := 0  # msec of the last search for fields near the eye (W13)
+var _crops_gone := 0  # crops copied that have left the tree since: with their count, the crops' edition (P9)
+var _crops_sig := Vector2i(-1, -1)  # the crops' edition the copy and the last search were taken of
+var _due_t := 2.0  # how far through the season a near field's work next changes (_next_due): looked again then
+var _due_from := 0.0  # the season's t the due time was worked out at (a held film season may turn it back)
+var _redo := false  # the near fields to be given work again, unsearched: a field let go, a flock gone, files not in
+
+
+## The crops' edition: how many stand, and how many copied have gone since (one swapped for another in a frame
+## changes it too). Was a ten-second re-copy whatever had changed (P9: recompute on inputs, never on a timer).
+func _crops_edition() -> Vector2i:
+	return Vector2i(get_tree().get_node_count_in_group("crops"), _crops_gone)
+
+
+func _crop_gone() -> void:
+	_crops_gone += 1
 
 
 func _crops_copy() -> void:
-	var n := get_tree().get_node_count_in_group("crops")
-	var now := Time.get_ticks_msec()
-	if n == _crops_n and now - _crops_at_ms < 10000:
-		return  # the same crops (taken again every ten seconds all the same, for one swapped for another)
-	_crops_n = n
-	_crops_at_ms = now
+	var sig := _crops_edition()
+	if sig == _crops_sig:
+		return  # the same crops
 	_crops = []
 	_crop_at = PackedVector2Array()
 	for crop in get_tree().get_nodes_in_group("crops"):
+		if not crop.tree_exiting.is_connected(_crop_gone):
+			crop.tree_exiting.connect(_crop_gone, CONNECT_ONE_SHOT)
 		if not crop.has_meta("field"):
 			continue
 		_crops.append(crop)
 		_crop_at.append(_flat((crop.get_meta("field") as Array)[0]))
+	_crops_sig = _crops_edition()
+
+
+## The season's t at which a crop's job (job_for) next may change: the year's rows' edges for the season and the
+## crop's own stage edge (Countryside._stage); 2.0 for none before the season ends (its change is looked at anyway).
+static func _next_due(kind: String, season: String, t: float, lag: float) -> float:
+	var out := 2.0
+	for row in Data.value("fieldwork", "year", []):
+		if String(row.get("season", "")) != season:
+			continue
+		for e in row.get("t", [0.0, 1.0]):
+			if float(e) > t:
+				out = minf(out, float(e))
+	var edge := -1.0
+	if season == "autumn":
+		edge = 0.25 + lag * 0.6  # gold until then (t < edge), stubble from it
+	elif season != "winter" and season != "spring" and kind in Countryside.STANDING:
+		edge = 0.55 + lag * 0.35 + 0.0001  # yellowing once past it (t > edge)
+	if edge > t:
+		out = minf(out, edge)
+	return out
 
 
 static func _near_fields(at: PackedVector2Array, eye: Vector2, reach: float, out: Array) -> void:
@@ -144,8 +176,29 @@ func _look_done() -> void:
 			continue
 		var job := job_for(String(crop.get_meta("kind", "")), season, t, float(crop.get_meta("lag", 0.5)))
 		if job != "":
+			# Its workers', beasts' and tools' files asked only now there is work to show (nothing is read at boot: the
+			# title held ~1.4 GB of them); started on a later look once held, never read here.
+			if not _assets_in():
+				_redo = true  # given again once its files are in, the same fields: no new search
+				return
 			_start(crop, job, t)
+	# The next look at these fields is when one's work comes due (a stage or a row of the year turns), not a timer.
+	_due_t = 2.0
+	_due_from = t
+	for i in _near_out:
+		var c: Variant = _crops[int(i)] if int(i) < _crops.size() else null
+		if is_instance_valid(c):
+			_due_t = minf(_due_t, _next_due(String(c.get_meta("kind", "")), season, t, float(c.get_meta("lag", 0.5))))
 	_flock_look(_look_args[0], season, _look_args[3], _look_args[4])
+
+
+## The field work's ticket (assets.gd): its workers, the plough teams and flocks, the tools in hand. Asked only when
+## there is work to show; let go when none is (_flock_look).
+var _assets: RefCounted = null
+func _assets_in() -> bool:
+	if _assets == null:
+		_assets = preload("res://scripts/scene_cache.gd").want(["people", "beasts", "arms"])
+	return _assets.done()
 
 
 func _exit_tree() -> void:
@@ -164,14 +217,20 @@ func _look(eye: Vector2, season: String, t: float) -> void:
 		var job := "" if gone else job_for(String(crop.get_meta("kind", "")), season, t, float(crop.get_meta("lag", 0.5)))
 		if gone or _flat(w["at"]).distance_to(eye) > keep or job != String(w["job"]):
 			_stop(crop)
+			_redo = true  # a field let go: another near one may take its place
 		elif w.has("stooks"):
 			_stooks(w, t)
-	# The camera still and the season the same: the fields within reach are the ones found last time, so no new search
-	# (a copy of every crop and a worker task) twice a second; looked again every few seconds for work coming due (W13).
-	var now := Time.get_ticks_msec()
-	if not _look_args.is_empty() and (_look_args[0] as Vector2).distance_to(eye) < 1.0 and String(_look_args[1]) == season and now - _looked_ms < 4000:
+	# The near fields are searched again only when what they depend on changed (P9): the eye moved a metre, the season
+	# turned or the crops changed. The same fields are given work again, unsearched, when one's work comes due
+	# (_due_t, worked out from the year's rows), one was let go, a flock went, or files were waiting (_redo). Was a
+	# fresh search (a copy of every crop and a worker task) every 4 s whatever had changed (W13).
+	if not _look_args.is_empty() and (_look_args[0] as Vector2).distance_to(eye) < 1.0 and String(_look_args[1]) == season and _crops_edition() == _crops_sig:
+		if _redo or t >= _due_t or t < _due_from or _flocks.any(func(fl) -> bool: return not is_instance_valid(fl["node"]) or _flat(fl["field"][0]).distance_to(eye) > keep):
+			_redo = false
+			_look_args[2] = t
+			_look_done()
 		return
-	_looked_ms = now
+	_redo = false
 	_crops_copy()
 	_look_args = [eye, season, t, reach, keep]
 	_near_out = []
@@ -352,6 +411,8 @@ func _flock_look(eye: Vector2, season: String, reach: float, keep: float) -> voi
 			if is_instance_valid(fl["node"]):
 				(fl["node"] as Node).queue_free()
 			_flocks.erase(fl)
+	if _worked.is_empty() and _flocks.is_empty():
+		_assets = null  # no work shown: its files go once nothing else holds them (assets.gd IDLE_S)
 	if _flocks.size() >= int(F.get("most", 2)) or not season in F.get("seasons", []) or not land.has_method("fallow_near"):
 		return
 	var fields: Array = land.fallow_near(eye, reach)
@@ -359,6 +420,9 @@ func _flock_look(eye: Vector2, season: String, reach: float, keep: float) -> voi
 	if fields.is_empty():
 		return
 	fields.sort_custom(func(a, b): return _flat(a[0]).distance_to(eye) < _flat(b[0]).distance_to(eye))
+	if not _assets_in():  # the shepherd's and sheep's files asked now; made on a later look once in
+		_redo = true
+		return
 	_flock(fields[0], F)
 
 

@@ -7,6 +7,7 @@ extends RefCounted
 
 const DROPS := preload("res://assets/props/blood/drops.png")
 const Later := preload("res://scripts/later.gd")
+const Pool := preload("res://scripts/pool.gd")
 const SPATTER := preload("res://assets/props/blood/spatter.png")
 const SPATTER_N := preload("res://assets/props/blood/spatter_normal.png")
 const STAINS := [
@@ -97,14 +98,14 @@ static func pool(parent: Node, at: Vector3, fell: Vector3, unit: float) -> void:
 	fell = fell.normalized() if fell.length() > 0.001 else Vector3.FORWARD
 	var pick: Array = STAINS[randi() % STAINS.size()]
 	var d := _mark(parent, at + fell * 0.45 * unit, fell, pick[0], pick[1], 0.25 * unit, 0.9)
-	var grow := d.create_tween()
+	var grow := Pool.tween(d)  # killed when the stain goes back to the pool, so a reused one never resumes it
 	grow.tween_interval(0.8)
 	grow.tween_property(d, "size", Vector3(1.3 * unit, d.size.y, 1.3 * unit), 6.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 ## A stain projected down onto whatever ground is under it.
 static func _mark(parent: Node, at: Vector3, dir: Vector3, tex: Texture2D, normal: Texture2D, size: float, strength: float) -> Decal:
-	var d := Decal.new()
+	var d: Decal = Pool.take(&"blood_stain", func(): return Decal.new())  # P6: a decal a blow was made and freed; now reused
 	d.texture_albedo = tex
 	d.texture_normal = normal
 	d.size = Vector3(size, 0.6 * size + 0.1 * absf(size), size)
@@ -121,7 +122,7 @@ static func _mark(parent: Node, at: Vector3, dir: Vector3, tex: Texture2D, norma
 	while _stains.size() > MAX_STAINS:
 		var old = _stains.pop_front()
 		if is_instance_valid(old):
-			old.queue_free()
+			Pool.give(old)  # the oldest back to the pool, for the next blow
 	return d
 
 

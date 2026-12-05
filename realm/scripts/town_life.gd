@@ -124,6 +124,7 @@ func update(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 ## Its growing houses' sites stay (towns.gd _grow: each house waits on its own to stand), in a bare Life.
 func unstage(root: Node3D) -> void:
 	_waiting.erase(root.get_instance_id())
+	_let_go(root.get_instance_id())
 	for old in root.get_children():
 		if old.has_meta("outgoing"):  # a life a restaging was replacing
 			old.free()
@@ -132,6 +133,40 @@ func unstage(root: Node3D) -> void:
 		return
 	_bare_life(root, life)
 	life.free()
+
+
+## The town life's ticket (assets.gd): the bodies, horses, beasts, props, arms and the mills' paint every Life (its
+## works, the director's scenes, a kept Life made again, a growing house's site) is made from. Held while any town's
+## Life is shown (_shown), let go when the last is unstaged; asked again (at once, if still in the store) after.
+var _assets: RefCounted = null
+var _shown := {}  # town root instance id -> true: Lives staged and not unstaged
+
+
+## Whether every file a Life is made from is in now (asks for them if not): a caller that cannot wait (raise_site's
+## caller) waits a frame on this, never reads.
+func assets_ready() -> bool:
+	if _assets == null:
+		_assets = SceneCache.want(["people", "horse", "beasts", "props", "arms", "mill"])
+	return _assets.done()
+
+
+## Waits, frame by frame, until every file a Life is made from is in (assets_ready). False if let go meanwhile.
+func want_assets() -> bool:
+	if assets_ready():
+		return true
+	var t: RefCounted = _assets
+	await t.ready
+	return _assets != null
+
+
+## A town's Life no longer shown: the ticket let go with the last (freed roots pruned).
+func _let_go(id: int) -> void:
+	_shown.erase(id)
+	for k in _shown.keys():
+		if not is_instance_id_valid(int(k)):
+			_shown.erase(k)
+	if _shown.is_empty():
+		_assets = null
 
 
 ## A bare Life in `old`'s place, with `old`'s growing houses' sites (raise_site's "raising" holders) carried over:
@@ -209,6 +244,10 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	# put right for (_restate), never cast whole again (audit 2026-12-05: a season's turn recast every town on screen,
 	# its dressings, works, bodies and minds, 45-100 ms a step).
 	var frame := "%s|%s|%d|%s" % [kind, building, hash(root.get_meta("works", {})), (c.get("ruling") as Dictionary).get("kind", "") if c.get("ruling") is Dictionary else ""]
+	# Every file its life is made from on its ticket (want_assets), in before anything of it is made: never read here.
+	_shown[root.get_instance_id()] = true
+	if not await want_assets() or not is_instance_valid(root):
+		return
 	var life: Node3D = root.get_node_or_null("Life")
 	# The town's first staging this run, or its first since it left the view (unstage leaves a bare Life, no sig): the
 	# bake's kept Life stands in either way (_world_key). Read as "no Life" only, a town panned back to cast its whole
@@ -1388,8 +1427,7 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	tick.make_prop = func(name: String, at: Vector3, yaw: float, lift: float) -> Node3D: return _work_prop(life, center, name, at, yaw, lift)
 	life.add_child(tick)
 	var n := func(what: String) -> int: return Works.count(what, active, size)
-	if not SceneCache.done() or not People.measured():  # its horses', beasts' and props' files still on the loader threads, or its bodies' measures on Jobs (people.gd warm_measures): wait, never do either here
-		await SceneCache.settled()
+	if not People.measured():  # its bodies' measures still on Jobs (people.gd warm_measures): wait, never measure here (its files are on the ticket, _stage_town)
 		await People.measures_settled()
 	await _pace("works")
 	if _gone(root, life):

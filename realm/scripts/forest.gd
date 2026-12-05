@@ -315,9 +315,11 @@ func _load_kit() -> void:
 ## instead of merging the glTF again on the main thread (part of a 1.3 s frame as the woods were planted, 2026-11-20).
 static func kept_model(builder: Object, path: String) -> ArrayMesh:
 	var Kept := preload("res://scripts/kept.gd")
-	var at := Kept.path("models", "kit_" + path.md5_text().substr(0, 16))
+	var at := kept_path(path)
 	if Kept.has(at):
-		var im := ResourceLoader.load(at, "", ResourceLoader.CACHE_MODE_IGNORE) as ImporterMesh
+		var Loader := preload("res://scripts/jobs.gd")
+		# Read ahead on Jobs' loader threads (read_ahead), else here as before.
+		var im := (Loader.take(at) if Loader.status(at) == ResourceLoader.THREAD_LOAD_LOADED else ResourceLoader.load(at, "", ResourceLoader.CACHE_MODE_IGNORE)) as ImporterMesh
 		if im:
 			var mesh := im.get_mesh()
 			preload("res://scripts/mesh_cpu.gd").keep(mesh, im)
@@ -326,10 +328,48 @@ static func kept_model(builder: Object, path: String) -> ArrayMesh:
 	if preload("res://scripts/world_store.gd").missing("forest.models", path):  # the bake's copy is missing: nothing merged in play
 		return null
 	var made: ArrayMesh = builder.bake_path(path)
-	var plain: Variant = preload("res://scripts/house_builder.gd")._baked.get("path:" + path)  # its plain arrays (_once)
+	var plain: Variant = preload("res://scripts/house_builder.gd")._baked.get_or("path:" + path)  # its plain arrays (_once)
 	if made and plain is ImporterMesh:
 		Kept.keep(plain as ImporterMesh, at)
 	return made
+
+
+## Where kept_model keeps the merged mesh of the kit model at `path`.
+static func kept_path(path: String) -> String:
+	return preload("res://scripts/kept.gd").path("models", "kit_" + path.md5_text().substr(0, 16))
+
+
+## The files the woods and the ground cover (`cover`: vegetation.gd cover_paths) read as they are planted, asked ahead
+## (terrain.gd _read_woods): each kit model's kept mesh and every far card's textures. Read on the main thread at
+## planting they were one 1043 ms frame (2026-12-05 town-pan probe: resume.terrain:59). Returns [the models asked of
+## Jobs, the cards' ticket].
+## The kept meshes stay on Jobs, each its own copy (own: CACHE_MODE_IGNORE): kept_model sets their materials per
+## reader, so a shared asset in the pipeline's store would be changed under every other holder. The cards' textures
+## are plain shared reads: on one ticket (assets.gd), held while the woods are planted (their load() finds them cached).
+static func read_ahead(cover: Array) -> Array:
+	var Loader := preload("res://scripts/jobs.gd")
+	var Kept := preload("res://scripts/kept.gd")
+	var asked := PackedStringArray()
+	var models: Array = cover.duplicate()
+	if available():
+		for kd in _kit:
+			if ResourceLoader.exists(String(kd[0])):
+				models.append(String(kd[0]))
+	for path: String in models:
+		var at := kept_path(path)
+		if Kept.has(at) and not asked.has(at):
+			Loader.request(at, "", true)
+			asked.append(at)
+	var cards := PackedStringArray()
+	if available():
+		for kd in _kit:
+			var name := String(kd[0]).get_file().get_basename()
+			for map: String in ["albedo", "normal", "depth", "orm"]:
+				var tex := IMPOSTORS + "base_%s_%s.png" % [name, map]
+				if ResourceLoader.exists(tex):
+					cards.append(tex)
+	var ticket: RefCounted = preload("res://scripts/assets.gd").want(cards)
+	return [asked, ticket]
 
 
 ## Each kit model baked twice (path -> [near, far]): the near tier's materials dissolve a crown at the lens, the far

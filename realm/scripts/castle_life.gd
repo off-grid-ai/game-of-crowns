@@ -241,6 +241,14 @@ func _dress(id: int, root: Node3D, castle: Node3D) -> void:
 func _people(d: Dictionary, full := true) -> void:
 	var f := {"nodes": [], "level": 2 if full else 1}
 	d["folk"] = f
+	# Its own ticket (assets.gd), on its record so it goes with them (_unpeople): the guards', walkers' and door
+	# guards' bodies, their spears, a walker's led horse. Nobody is made before every file is in.
+	var assets: RefCounted = preload("res://scripts/scene_cache.gd").want(["people", "arms", "horse"])
+	f["assets"] = assets
+	if not assets.done():
+		await assets.ready
+		if not is_same(d.get("folk"), f):
+			return  # emptied or fallen meanwhile
 	var xf: Transform3D = d["xf"]
 	var colour: Color = d["colour"]
 	var scale: float = d["scale"]

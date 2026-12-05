@@ -234,6 +234,7 @@ static func one(component: String) -> String:
 	return String(v[0]) if not v.is_empty() else ""
 
 const Cache := preload("res://scripts/cache.gd")
+const Assets := preload("res://scripts/assets.gd")  # the one pipeline: a model's source file read on the loader threads
 ## The made models (cache.gd: the one cache and eviction): name -> {root | scene, foot, top, parts}. A model no one has
 ## asked for in towns.json model_evict_after seconds, whose meshes nothing outside holds (no town's batch, no made
 ## instance), is let go; its size and height stay (_dims) and the next town that asks reads its kept file back.
@@ -523,6 +524,8 @@ static func _path(name: String) -> String:
 static func ready(name: String) -> bool:
 	if models.has(name):
 		return true
+	if not _pending.has(name) and not _source_in(name):
+		return false  # its source file on the pipeline's loader threads: begun once it is in, never read here
 	if not _pending.has(name) and not _begin(name):
 		return true  # the catalogue can't make it: nothing to wait for
 	if _pending[name]["root"] == null:
@@ -541,6 +544,20 @@ static func _template(name: String) -> Dictionary:
 
 
 static var _pending := {}  # name -> a model set up whose merge a worker is making (_begin), until _finish packs it
+static var _source := {}  # name -> its source file's ticket (assets.gd), held until _begin has set it up
+
+
+## Whether `name`'s source file is in for _begin (a built or kept model needs none): asked of the pipeline (assets.gd)
+## the first time, its ticket held until _begin has made the model from it; after that the store lets the file go
+## (the model's own meshes are held by `models`). A staged build waits on this (ready), frame by frame.
+static func _source_in(name: String) -> bool:
+	var path := _path(name)
+	if BUILT.has(name) or not KIT.has(name) or _is_kept(name) or not ResourceLoader.exists(path):
+		return true
+	if not _source.has(name):
+		_source[name] = Assets.want(PackedStringArray([path]), true)
+	var t: RefCounted = _source[name]
+	return t.done()
 
 
 ## A model set up on the main thread (its scene, stripped, dyed, scaled, as plain parts) and its merge started on a
@@ -562,7 +579,13 @@ static func _begin(name: String, whole := false) -> bool:
 			return true
 	if not whole and preload("res://scripts/world_store.gd").missing("models", name):  # the bake's copy is missing: nothing merged in play
 		return false
-	var model: Node3D = _built(name) if BUILT.has(name) else (load(path) as PackedScene).instantiate()
+	# Its source from the pipeline's store when a ticket read it (ready, _source_in); else read here as before (a caller
+	# that asked footprint or make before ready: a cold read on the main thread).
+	var source: PackedScene = null if BUILT.has(name) else Assets.peek(path) as PackedScene
+	if source == null and not BUILT.has(name):
+		source = load(path) as PackedScene
+	var model: Node3D = _built(name) if BUILT.has(name) else source.instantiate()
+	_source.erase(name)  # set up: its ticket let go
 	still(model, path)  # a skinned figure stood in its pose as plain meshes (assets.json poses)
 	# Some kits carry things that don't belong in this age (cannon and shot).
 	# (A match can sit inside another match, so check each is still there before freeing it.)
@@ -641,6 +664,8 @@ static func _begin(name: String, whole := false) -> bool:
 
 ## A model set up by _begin made ready once its merge is done (waiting for it if not): its parts as the one merged
 ## mesh, its scene packed into the cache.
+## Its kept merge stays a Jobs read, not a ticket (assets.gd): the merged mesh is held by `models` (_model_parts counts
+## its own holds); held in the pipeline's store too, each cache would see the other's hold and neither would let it go.
 static func _finish(name: String) -> Dictionary:
 	var p: Dictionary = _pending[name]
 	_pending.erase(name)

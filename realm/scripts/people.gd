@@ -815,35 +815,67 @@ static func _all_bodies() -> Array:
 
 
 static var _measures := 0  # 0 not asked, 1 on Jobs, 2 in
-## Every body measured on Jobs, once its file and the moves are read (scene_cache.gd, library); called at boot
-## (anim_lod.gd). The makers wait on measures_settled() as on SceneCache.settled().
+static var _measure_assets: RefCounted = null  # the bodies' ticket while they are measured (warm_measures)
+const Bake := preload("res://scripts/bake.gd")
+const MEASURES := "people/measures"  # every body's measures (res://baked/people/measures.txt), kept by bake.gd
+## Every body measured once its file and the moves are read (scene_cache.gd, library); called at boot (anim_lod.gd).
+## The measures are the bodies' own constants: kept in MEASURES under a key of the bodies' files, the moves and
+## people.json, so a boot with them kept reads no body at all (W15, 2026-12-05: reading every body ahead for its
+## measures held ~1.4 GB of video memory at the title). A changed body measures all again on Jobs and keeps them.
+## The makers wait on measures_settled() as on their own tickets.
 static func warm_measures() -> void:
 	if _measures != 0:
 		return
 	_measures = 1
+	var key := _measures_key()
+	var kept: Variant = Bake.read(MEASURES, key)
+	if OS.get_environment("GOC_WARM_WHO") == "1":
+		print("MEASURES-KEY ", key, " kept=", "yes" if kept is Array else "none")
+	if kept is Array:
+		_take_measures(kept)
+		return
 	var tree := Engine.get_main_loop() as SceneTree
-	SceneCache.warm()
+	# The bodies on a ticket of their own (assets.gd), held until every body is measured (_take_measures lets it go):
+	# the measuring workers peek them from the store (SceneCache.of), never read one.
+	var assets: RefCounted = SceneCache.want(["people"])
+	_measure_assets = assets
 	warm()
-	await SceneCache.settled()
+	if not assets.done():
+		await assets.ready
 	while Loader.status(LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await tree.process_frame
 	library()
 	var jobs: Node = tree.root.get_node_or_null(^"Jobs") if tree else null
 	if jobs == null:
 		_measures = 2  # no Jobs (a tool script): each maker measures its body as it comes
+		_measure_assets = null
 		return
 	jobs.group(_all_bodies(), _measure, func(all: Array) -> void:
-		for m: Variant in all:
-			if not (m is Dictionary) or (m as Dictionary).is_empty():
-				continue
-			var b := String(m["body"])
-			if m.has("lift"):
-				_body_lift[b] = float(m["lift"])
-			if m.has("lows"):
-				_low_lift[b] = m["lows"]
-			_strides[b] = m["strides"]
-			_heights[b] = float(m["height"])
-		_measures = 2, "people_measures")
+		_take_measures(all)
+		Bake.write(MEASURES, key, all), "people_measures")  # skipped in a shipped game: measured again next boot
+
+
+static func _take_measures(all: Array) -> void:
+	for m: Variant in all:
+		if not (m is Dictionary) or (m as Dictionary).is_empty():
+			continue
+		var b := String(m["body"])
+		if m.has("lift"):
+			_body_lift[b] = float(m["lift"])
+		if m.has("lows"):
+			_low_lift[b] = m["lows"]
+		_strides[b] = m["strides"]
+		_heights[b] = float(m["height"])
+	_measures = 2
+	_measure_assets = null
+
+
+## What the measures depend on: every body's file, the moves, people.json and cast.json, and the feet switch.
+static func _measures_key() -> String:
+	var inputs: Array = [FEET_ON, LIBRARY, "people.json", "cast.json"]
+	for b in _all_bodies():
+		inputs.append_array([String(b), _path(String(b))])
+	return Bake.key(inputs)
 
 
 ## Waits until every body is measured (warm_measures); at once when they never were asked.
@@ -1298,7 +1330,10 @@ func _tint(mi: MeshInstance3D, colour: Color, livery := false) -> void:
 			mi.set_surface_override_material(s, copy)
 
 
-static var _undyed_of := {}
+## [source texture's instance id, lift] -> its undyed copy, on the one cache (cache.gd): let go at once when its source
+## is freed, else once no cloth wears it and none has asked in 120 s.
+static var _undyed_of: RefCounted = preload("res://scripts/cache.gd").make("undyed cloth", 120.0, Callable(), Callable(),
+	func(k, _v): return not is_instance_id_valid(int(k[0])))
 ## One cloth-dye material per (body material, mask), shared by everyone wearing that body; the dye itself is per man.
 static var _masked := {}
 const CLOTH_DYE := preload("res://scripts/cloth_dye.gdshader")
@@ -1387,29 +1422,32 @@ static func _cloth_dye(m: StandardMaterial3D, mask: Texture2D, mix: bool, lift: 
 ## `lift` (0 to keep it as it is): the weave's mean brightness raised or lowered to this, so a dark
 ## cloth takes a dye as brightly as a pale one.
 static func _undyed(tex: Texture2D, lift := 0.0) -> Texture2D:
-	var key := [tex, lift]
-	if not _undyed_of.has(key):
-		var img := tex.get_image()
-		if img == null:
-			return tex
-		img = img.duplicate()
-		if img.is_compressed():
-			img.decompress()
-		img.convert(Image.FORMAT_L8)
-		img.convert(Image.FORMAT_RGBA8)
-		if lift > 0.0:
-			# The mean read off a small copy; the lift itself by the engine (Image.adjust_bcs), not per pixel here.
-			var small: Image = img.duplicate()
-			small.resize(64, 64, Image.INTERPOLATE_BILINEAR)
-			var data: PackedByteArray = small.get_data()
-			var sum := 0
-			for i in range(0, data.size(), 4):
-				sum += data[i]
-			var mean := float(sum) / maxf(data.size() / 4.0, 1.0) / 255.0
-			img.adjust_bcs(clampf(lift / maxf(mean, 0.05), 0.5, 3.0), 1.0, 1.0)
-		img.generate_mipmaps()
-		_undyed_of[key] = ImageTexture.create_from_image(img)
-	return _undyed_of[key]
+	var key := [tex.get_instance_id(), lift]
+	var had: Variant = _undyed_of.get_or(key)
+	if had is Texture2D:
+		return had
+	var img := tex.get_image()
+	if img == null:
+		return tex
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_L8)
+	img.convert(Image.FORMAT_RGBA8)
+	if lift > 0.0:
+		# The mean read off a small copy; the lift itself by the engine (Image.adjust_bcs), not per pixel here.
+		var small: Image = img.duplicate()
+		small.resize(64, 64, Image.INTERPOLATE_BILINEAR)
+		var data: PackedByteArray = small.get_data()
+		var sum := 0
+		for i in range(0, data.size(), 4):
+			sum += data[i]
+		var mean := float(sum) / maxf(data.size() / 4.0, 1.0) / 255.0
+		img.adjust_bcs(clampf(lift / maxf(mean, 0.05), 0.5, 3.0), 1.0, 1.0)
+	img.generate_mipmaps()
+	var made := ImageTexture.create_from_image(img)
+	_undyed_of.put(key, made)
+	return made
 
 
 ## Hair and beards are skinned to the head bone; re-home their meshes on our skeleton.

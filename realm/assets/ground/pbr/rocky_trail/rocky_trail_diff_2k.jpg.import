@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://db10hvhwf8ftr"
-path="res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.ctex"
+path.bptc="res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.bptc.ctex"
+path.astc="res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/rocky_trail/rocky_trail_diff_2k.jpg"
-dest_files=["res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.ctex"]
+dest_files=["res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.bptc.ctex", "res://.godot/imported/rocky_trail_diff_2k.jpg-663b76ad3013c3a3ab641a9201b020c1.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

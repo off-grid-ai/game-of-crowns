@@ -12,6 +12,7 @@ signal closed
 const T := preload("res://scripts/theme.gd")
 const Keys := preload("res://scripts/keys.gd")
 const Heraldry := preload("res://scripts/heraldry.gd")
+const Loader := preload("res://scripts/jobs.gd")  # the plates read on Jobs' loader threads (a 4K still is a hitch on the main thread)
 const RANKS := {"lord": "Lord", "spouse": "Consort", "heir": "Heir", "bannerman": "Bannerman", "child": "Child", "king": "The King", "consort": "The Queen", "kin": "The King's blood"}
 
 var fetch := Callable()  # (cb) -> void: asks the bridge for /lore
@@ -74,7 +75,19 @@ func refresh() -> void:
 
 func close() -> void:
 	visible = false
+	_drop_plates()
 	closed.emit()
+
+
+## The page's paintings let go as the book shuts: a seat still is 3840x2160 lossless (~44 MB of video memory),
+## and a hidden book kept it for good. open() builds the page again.
+func _drop_plates() -> void:
+	if _page == null:
+		return
+	for c in _page.get_children():
+		if c.has_meta("plate"):
+			(c as TextureRect).texture = null
+			c.queue_free()
 
 
 func toggle() -> void:
@@ -330,7 +343,18 @@ func _plate(path: String) -> void:
 	if path == "":
 		return
 	var pic := TextureRect.new()
-	pic.texture = load(path)
+	pic.set_meta("plate", true)
+	# On the one pipeline (assets.gd), set when it lands: its ticket rides on the plate, so the page let go (the plate
+	# freed, _drop_plates) lets the painting go too. The callback reads the ticket off the plate (capturing it would hold it).
+	var t: RefCounted = preload("res://scripts/assets.gd").want(PackedStringArray([path]), true)
+	pic.set_meta("assets", t)
+	var put := func() -> void:
+		if is_instance_valid(pic) and not pic.is_queued_for_deletion() and visible and pic.has_meta("assets"):
+			pic.texture = (pic.get_meta("assets") as RefCounted).of(path) as Texture2D
+	if t.done():
+		put.call()
+	else:
+		t.ready.connect(put, CONNECT_ONE_SHOT)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	pic.custom_minimum_size = Vector2(0, 260)

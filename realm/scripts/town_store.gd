@@ -19,6 +19,8 @@ extends RefCounted
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const Kept := preload("res://scripts/kept.gd")  # where a town is kept: the game's baked copy, else the player's
 const Batch := preload("res://scripts/batch.gd")  # a batch keeps where its copies stand; it refills itself when read
+const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe and the frame wait (next_frame)
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
 
 static var _land := {}  # the map's tiles -> their hash, for the map last asked
 
@@ -67,9 +69,12 @@ static func _name(at: Vector2i, tiles: Array, reign: String) -> String:
 ## reads a scene off the tree on any thread; on the main thread a town's pack was one long frame). A standing town (one
 ## edited, in the tree: Godot reads a node in the tree on the main thread only) is packed where it stands, `layout_only`:
 ## only the pieces its layout laid (towns.gd _tag_layout), never its life, its dressing or a fire's shell; the file is
-## written on a worker either way (Kept.keep).
-static func save(root: Node3D, path: String, layout_only := false) -> void:
+## written on a worker either way (Kept.keep). True once written (or its file already holds this edition).
+static func save(root: Node3D, path: String, layout_only := false) -> bool:
 	if root.is_inside_tree() and layout_only:
+		# Its file already holds this edition (P9): nothing changed since the last copy, so nothing is copied or written.
+		if int(root.get_meta("kept_edition", -1)) == int(root.get_meta("edition", 0)) and String(root.get_meta("kept_file", "")) == path:
+			return true
 		# A standing town's layout copied off the tree (its _layout pieces only) and packed on a worker like a new town:
 		# packed where it stood, a grown town's save held the main thread 6.4 s (2026-11-20, after every growth).
 		var t0 := Time.get_ticks_usec()
@@ -82,14 +87,32 @@ static func save(root: Node3D, path: String, layout_only := false) -> void:
 		for g in root.get_groups():
 			if not String(g).begins_with("_"):
 				copy.add_to_group(g)
+		# A piece copied a step on the frame's pot (ViewTier.spend_ok): copied whole in the edit's frame, a grown town's
+		# layout held it 587 ms (allied battle 2026-12-05, towns.save_copy at 209 s). Edited again meanwhile (its
+		# edition one more, towns.gd _edit), this copy is let go: the newer edit writes the file.
+		var edition := int(root.get_meta("edition", 0))
 		for c in root.get_children():
-			if c.has_meta("_layout") and not (c is GPUParticles3D or c is CPUParticles3D):
+			if not ViewTier.spend_ok(&"town_store"):
+				PerfTools.add("towns.save_copy", Time.get_ticks_usec() - t0)
+				await PerfTools.next_frame(&"town_store:copy")
+				t0 = Time.get_ticks_usec()
+				if not is_instance_valid(root) or int(root.get_meta("edition", 0)) != edition:
+					copy.free()
+					return false
+			if is_instance_valid(c) and c.get_parent() == root and c.has_meta("_layout") and not (c is GPUParticles3D or c is CPUParticles3D):
+				var t_dup := Time.get_ticks_usec()
 				copy.add_child(c.duplicate())
-		preload("res://scripts/perf_tools.gd").add("towns.save_copy", Time.get_ticks_usec() - t0)
-		await save(copy, path, false)
+				if PerfTools.probing and Time.get_ticks_usec() - t_dup > 100000:
+					print("TOWN-COPY-SLOW %d ms %s %s children=%d" % [(Time.get_ticks_usec() - t_dup) / 1000, c.name, c.get_class(), c.get_child_count()])
+		PerfTools.add("towns.save_copy", Time.get_ticks_usec() - t0)
+		var written: bool = await save(copy, path, false)
 		copy.free()
+		if not is_instance_valid(root):
+			return written
 		root.set_meta("kept_file", path)
-		return
+		if written:
+			root.set_meta("kept_edition", edition)  # the edition its file holds (the guard above)
+		return written
 	var kept := []  # [node, meta, value as it was]
 	var batches := []  # [batch, its MultiMesh]: packed empty, so the file keeps the batch's own list, not the renderer's copy
 	for n in [root] + _owned(root, root, [], layout_only):
@@ -131,9 +154,10 @@ static func save(root: Node3D, path: String, layout_only := false) -> void:
 			(k[0] as Node).set_meta(k[1], k[2])
 	if ok != OK:
 		push_warning("TOWNS a town could not be packed (%s): it is raised again next time" % error_string(ok))
-		return
+		return false
 	Kept.keep(scene, path)
 	root.set_meta("kept_file", path)  # the file it is kept in (kept_name): what is made once for it is kept by it
+	return true
 
 
 ## The town's own nodes, each owned by the town so it is packed. A model placed whole from a file (a mill's sails, the
@@ -168,6 +192,8 @@ static func kept_name(root: Node3D, file: String) -> String:
 
 
 ## Whether a town is kept at `path`; if so its reading is started on Godot's loader threads.
+## Left on Jobs, not an Assets ticket: a town's file is read once, made a node and let go at once (take); it is no
+## shared asset, and the store would hold each town's whole scene IDLE_S seconds past its use.
 static func ask(path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false

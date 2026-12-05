@@ -54,6 +54,12 @@ lights_and_shadows/directional_shadow/size=256
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=2
 mesh_lod/lod_change/threshold_pixels=16.0
 occlusion_culling/use_occlusion_culling=true
+; Compiled shaders and GPU pipelines kept on disk between launches (P5, 2026-12-05): the boot pass (shader_warm.gd)
+; compiles each once, later launches read them back. Godot's defaults, written out so nothing turns them off.
+shader_compiler/shader_cache/enabled=true
+shader_compiler/shader_cache/compress=true
+shader_compiler/shader_cache/use_zstd_compression=true
+rendering_device/pipeline_cache/enable=true
 
 [audio]
 

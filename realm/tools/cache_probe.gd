@@ -51,6 +51,32 @@ func _init() -> void:
 	check("sweep drops the unheld model and frees its node", models.peek("m") == null and not is_instance_valid(root), true)
 	mi = null
 	root = null
+	# Under video pressure (faked: a budget of 1 byte), the sweep lets go of unheld entries oldest first whatever their
+	# idle time, never one held outside, and counts them as lru.
+	Cache.video_used = func() -> float: return 2.0
+	Cache.video_budget = func() -> float: return 1.0
+	var forever = Cache.make("t_lru", 0.0)  # idle_s 0: never let go by age
+	forever.put("old", ArrayMesh.new())
+	OS.delay_msec(3)
+	forever.put("new", ArrayMesh.new())
+	var kept: Variant = ArrayMesh.new()
+	forever.put("held", kept)
+	Cache._lru_made = -Cache.LRU_REBUILD_MS
+	Cache.sweep(Time.get_ticks_usec() + 100000)
+	check("pressure lets go of the unheld idle_s=0 entries", forever.peek("old") == null and forever.peek("new") == null, true)
+	check("pressure keeps the entry held outside", forever.peek("held") != null, true)
+	check("pressure counts them as lru", forever.lru_evicted == 2 and forever.evicted == 0, true)
+	check("report shows the lru count", Cache.report().contains("t_lru 1/0 (+2 lru)"), true)
+	# Off (budget 0) or under budget: nothing goes by pressure.
+	Cache.video_budget = func() -> float: return 0.0
+	forever.put("again", ArrayMesh.new())
+	Cache._lru_made = -Cache.LRU_REBUILD_MS
+	Cache.sweep(Time.get_ticks_usec() + 100000)
+	check("budget 0: pressure off", forever.peek("again") != null, true)
+	kept = null
+	Cache.video_used = Callable()  # this script's lambdas must not outlive it in cache.gd's statics
+	Cache.video_budget = Callable()
+	Cache._lru.clear()
 	print(Cache.report())
 	print("cache probe: %d failures" % fails)
 	quit(1 if fails else 0)

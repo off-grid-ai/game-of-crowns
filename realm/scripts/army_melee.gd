@@ -11,6 +11,7 @@ extends Node
 ##    and comes on, or falls the way the blow drives him. The duels' own moves (combat.gd's kits and reels).
 ## Who wins is the realm's (Freeciv decides, the bridge tells): a staging sets each side's chance to land a blow.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
 const Mind := preload("res://scripts/army_mind.gd")
@@ -78,13 +79,19 @@ func _send(who: Dictionary, event: StringName) -> void:
 	Mind.send(who, event)
 
 
-func _process(dt: float) -> void:
-	if not PerfTools.probing:
-		_process_timed(dt)
-		return
-	var t0 := Time.get_ticks_usec()
+## On the one tick (ticker.gd): every frame while the fight is near on screen, thinning with distance, once a second
+## unseen so its clock and the held ground keep up (each call is handed all the time since the last).
+func _enter_tree() -> void:
+	Ticker.add(self, _tick, Ticker.SIM, _where)
+
+
+## The fight's ground, for its tier: unknown (no field yet) counts as NOW.
+func _where() -> Variant:
+	return AABB(Vector3(_span.position.x, -4.0, _span.position.y), Vector3(_span.size.x, 12.0, _span.size.y)) if _span.has_area() else null
+
+
+func _tick(dt: float) -> void:
 	_process_timed(dt)
-	PerfTools.add("army_melee", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
 func _process_timed(dt: float) -> void:

@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ddmjwrbkmwllr"
-path="res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.ctex"
+path.bptc="res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.bptc.ctex"
+path.astc="res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-ironreach.png"
-dest_files=["res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.ctex"]
+dest_files=["res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.bptc.ctex", "res://.godot/imported/banner-ironreach.png-7e5876663281e51d7f17bf9557e5a333.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

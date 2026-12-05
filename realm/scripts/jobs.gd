@@ -72,15 +72,27 @@ static var _LD_PROBE := OS.get_environment("GOC_PERF_PROBE") == "1"  # probe run
 
 
 ## Starts reading `path` on a loader thread (as ResourceLoader.load_threaded_request; asked again while it is out or
-## read and not taken, nothing more happens).
-static func request(path: String, hint := "") -> Error:
+## read and not taken, nothing more happens). `own`: read past ResourceLoader's cache (CACHE_MODE_IGNORE), a copy of
+## its own for a caller that changes what it reads (forest.gd kept_model: each kit mesh's materials set per reader).
+## `first`: read before everything queued (assets.gd: what is on screen now goes ahead of what is read ahead).
+static func request(path: String, hint := "", own := false, first := false) -> Error:
 	if path == "":
 		return ERR_INVALID_PARAMETER
 	_ld_mutex.lock()
 	var fresh := not _ld.has(path)
 	if fresh:
 		_ld[path] = [ResourceLoader.THREAD_LOAD_IN_PROGRESS, null]
-		_ld_queue.append([path, hint])
+		if first:
+			_ld_queue.push_front([path, hint, own])
+		else:
+			_ld_queue.append([path, hint, own])
+	elif first and int(_ld[path][0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		for i in _ld_queue.size():  # still queued: moved to the front
+			var q: Variant = _ld_queue[i]
+			if q is Array and not (q as Array).is_empty() and String(q[0]) == path:
+				_ld_queue.remove_at(i)
+				_ld_queue.push_front(q)
+				break
 	_ld_mutex.unlock()
 	_ld_keep()
 	if fresh:
@@ -108,14 +120,16 @@ static func take(path: String) -> Resource:
 		# Still out. Not started yet (queued behind other reads): taken out of the queue and read here at once, so a
 		# wait is this file's own read, never every read ahead of it (2026-12-05: an 18 s freeze, a town's model taken
 		# behind the scene cache's ~190 queued reads). Started: waits on that loader's read of it (the cache).
+		var own := false
 		_ld_mutex.lock()
 		for i in _ld_queue.size():
 			var q: Variant = _ld_queue[i]
 			if q is Array and not (q as Array).is_empty() and String(q[0]) == path:
+				own = (q as Array).size() > 2 and bool(q[2])
 				_ld_queue.remove_at(i)
 				break
 		_ld_mutex.unlock()
-		return ResourceLoader.load(path)
+		return ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE if own else ResourceLoader.CACHE_MODE_REUSE)
 	return e[1]
 
 
@@ -140,7 +154,8 @@ static func _ld_loop() -> void:
 		var tex0 := Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) if _LD_PROBE else 0.0
 		var buf0 := Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) if _LD_PROBE else 0.0
 		var t0 := Time.get_ticks_usec()
-		var res: Resource = ResourceLoader.load(job[0], job[1]) if ResourceLoader.exists(job[0], job[1]) else null
+		var mode := ResourceLoader.CACHE_MODE_IGNORE if (job as Array).size() > 2 and bool(job[2]) else ResourceLoader.CACHE_MODE_REUSE
+		var res: Resource = ResourceLoader.load(job[0], job[1], mode) if ResourceLoader.exists(job[0], job[1]) else null
 		if _LD_PROBE:  # W15: each read's video memory (another loader's read may overlap: a share, not exact)
 			print("LOADED %s +%.0fMB textures +%.0fMB buffers (%.0f ms) video %.0fMB" % [job[0], (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) - tex0) / 1048576.0,
 				(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) - buf0) / 1048576.0, (Time.get_ticks_usec() - t0) / 1000.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
@@ -301,6 +316,7 @@ var _sweep_at := 0.0  # seconds to the next step of the caches' one sweep (cache
 func _process(_delta: float) -> void:
 	_reap()
 	_ld_apply()
+	preload("res://scripts/assets.gd").pump()  # the asset pipeline's finished reads handed to their tickets
 	# Every cache's eviction, one sweep (cache.gd), a short step four times a second on the frame's pot.
 	_sweep_at -= _delta
 	if _sweep_at <= 0.0 and ViewTier.spend_ok(&"cache.sweep"):

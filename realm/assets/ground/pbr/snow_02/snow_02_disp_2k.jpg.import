@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ds1mt046l6xfo"
-path="res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.ctex"
+path.bptc="res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.bptc.ctex"
+path.astc="res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/snow_02/snow_02_disp_2k.jpg"
-dest_files=["res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.ctex"]
+dest_files=["res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.bptc.ctex", "res://.godot/imported/snow_02_disp_2k.jpg-ef1f0d41cbd6094b29606969ac9f53c8.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

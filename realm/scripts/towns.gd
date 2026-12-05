@@ -514,6 +514,11 @@ func _raise(best: int, job: Dictionary) -> void:
 					if is_instance_valid(left) and left.get_parent() == null:
 						left.free()
 				return
+		# Its owner let go while it is added, and given back below with the rest: a removed piece keeps its owner, and
+		# adding it so printed an 'owner inconsistent' warning with a script backtrace for every piece (11,033 in the
+		# 2026-12-05 town-pan probe, ~100 in the 1508 ms towns.read frame).
+		if pieces[i].owner == node:
+			pieces[i].owner = null
 		node.add_child(pieces[i])
 		for n: Node in owned[i]:
 			n.owner = node
@@ -596,9 +601,12 @@ func _edit(best: int, job: Dictionary) -> void:
 		towns[best]["data"] = job["c"]
 		towns[best]["shell"] = false
 		if grew:
-			_grow(job.get("was", {}), homes_before, standing, job["c"])
-			terrain.season_on(standing)
-			TeamColour.take(standing)
+			PerfTools.add("towns.grow", Time.get_ticks_usec() - pt0)
+			await _grow(job.get("was", {}), homes_before, standing, job["c"])
+			pt0 = Time.get_ticks_usec()
+			if is_instance_valid(standing):
+				terrain.season_on(standing)
+				TeamColour.take(standing)
 	elif grew:
 		add.free()  # the town went while it grew
 	PerfTools.add("towns.grow", Time.get_ticks_usec() - pt0)
@@ -715,6 +723,9 @@ static func _moved(from: Node, n: Node) -> Node:
 ## its own model rising, hidden in its batch meanwhile (as fire.gd hides a burnt one) and shown when the site is done
 ## or goes. At most towns.json grow.sites at once; the rest stand at once. The new buildings Freeciv gained (a
 ## temple, barracks, a granary) name the first sites.
+## A site a step on the frame's pot (_pace): each casts its builders, and three sites in the edit's one frame held it
+## ~1 s (allied battle 2026-12-05: towns.grow 1036 ms at 209 s). Every new house is hidden in the frame the town took
+## on its new batches, so none shows for a frame before its site; those past the sites stand again as they are reached.
 func _grow(old: Dictionary, homes_before: Array, node: Node3D, c: Dictionary) -> void:
 	if old.is_empty() or int(c.get("size", 0)) <= int(old.get("size", 0)):
 		return
@@ -725,24 +736,38 @@ func _grow(old: Dictionary, homes_before: Array, node: Node3D, c: Dictionary) ->
 	var gained: Array = (c.get("buildings", []) as Array).filter(func(b): return not (old.get("buildings", []) as Array).has(b))
 	var sites := 0
 	var most := int(preload("res://scripts/data.gd").num("towns", "grow.sites", 3))
+	var fresh: Array = []  # [home row, its copies hidden]
 	for h in node.get_meta("homes", []):
-		if sites >= most:
-			break
 		var ha: Array = h
 		if ha.size() < 6 or before.has(String(ha[5])):
 			continue
-		var hidden := _hide_home(node, ha)
-		if hidden.is_empty():
-			continue
-		var at: Vector3 = ha[2]
-		var face: Vector3 = ha[1]
-		at.y = _ground_y(node.position, at)
-		var plot := Transform3D(Basis(Vector3.UP, atan2(face.x, face.z)), at)  # raise_site turns its model by PI from the plot's: the house's own yaw
+		var hid := _hide_home(node, ha)
+		if not hid.is_empty():
+			fresh.append([ha, hid])
+	for f in fresh:
+		var ha: Array = f[0]
+		var hidden: Array = f[1]
 		var show := func() -> void:
 			for e in hidden:
 				var mm: MultiMesh = e[0]
 				if is_instance_valid(mm) and int(e[1]) < mm.instance_count:
 					mm.set_instance_transform(int(e[1]), e[2])
+		if sites >= most:
+			show.call()  # past the sites: it simply stands
+			continue
+		await _pace()
+		# Its builders' and props' files in on the town life's ticket (town_life.gd want_assets) before the site is
+		# raised: raise_site makes them at once and must never read one.
+		var got: bool = await life.want_assets()
+		if not is_instance_valid(node):
+			return
+		if not got:
+			show.call()
+			continue
+		var at: Vector3 = ha[2]
+		var face: Vector3 = ha[1]
+		at.y = _ground_y(node.position, at)
+		var plot := Transform3D(Basis(Vector3.UP, atan2(face.x, face.z)), at)  # raise_site turns its model by PI from the plot's: the house's own yaw
 		var building: String = String(gained.pop_front()) if not gained.is_empty() else ""
 		var site: Node3D = life.raise_site(node, plot, building, int(preload("res://scripts/data.gd").num("towns", "grow.seasons", 2)), show, String(ha[3]))
 		if site == null:
@@ -1788,6 +1813,8 @@ func _rotor(root: Node3D, center: Vector3, r: Dictionary, p: Vector3, face: Vect
 	if String(r.get("axis", "z")) == "z" and String(r.get("name", "")) == "wheel":
 		spin.rotation.y = PI / 2
 	holder.add_child(spin)
+	# Still a load() on the thread laying the town out (the bake's, or an edit's): a sync layout cannot wait on a
+	# ticket (the rotor is part of the town's layout, kept in its file with it).
 	var model: Node3D = (load(path) as PackedScene).instantiate()
 	# The model's axle onto the spinning node's turning axis (x for a wheel, z for sails).
 	var want_x := String(r.get("name", "")) == "wheel"

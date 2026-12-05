@@ -1,0 +1,12 @@
+{
+  "_": "pool.gd: how many of each kind of burst node stay parked for reuse once given back; past the cap give() frees. A kind not listed keeps default_cap. Sized to one busy moment's worth (a volley, a wall's fall, a melee's blood), so a burst is reused, not remade.",
+  "default_cap": 24,
+  "caps": {
+    "blood_stain": 48,
+    "arrow_miss": 64,
+    "wall_dust": 16,
+    "wall_stone": 8,
+    "siege_stone": 12,
+    "siege_trail": 12
+  }
+}

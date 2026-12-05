@@ -64,6 +64,7 @@ var _waiting := false
 var _mode_btn: Button
 var _hearing: Label
 var mic: Node  # mic.gd, shared with the court
+var _assets: RefCounted = null  # its ticket (assets.gd) while you walk
 var _horse: Node3D  # horse.gd: your horse, held by the hall door till you mount
 var _riding := false
 var _pace := 0.0  # how fast your horse is going: it gathers speed through its gaits
@@ -76,6 +77,14 @@ func start(person: Dictionary, house: Dictionary, town_id: int) -> void:
 		stop()
 	if not towns.towns.has(town_id):
 		return
+	# Its own ticket (assets.gd): your body, your horse, the arms you and the outlaws carry and the hall's notables.
+	# Held while you walk (stop lets it go); nobody is made before every file is in.
+	var assets: RefCounted = preload("res://scripts/scene_cache.gd").want(["people", "horse", "arms"])
+	_assets = assets
+	if not assets.done():
+		await assets.ready
+		if not is_same(_assets, assets) or active or not towns.towns.has(town_id):
+			return  # stopped, or started again, meanwhile
 	active = true
 	_person = person
 	_town = town_id
@@ -129,6 +138,7 @@ func start(person: Dictionary, house: Dictionary, town_id: int) -> void:
 
 
 func stop() -> void:
+	_assets = null  # a start still waiting on its files stops too
 	if not active:
 		return
 	active = false

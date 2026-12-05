@@ -603,17 +603,11 @@ func _process_timed(delta: float) -> void:
 func _aftermath() -> void:
 	_after = true
 	var t_after := Time.get_ticks_usec()
+	var spent := 0  # µs of the main thread, over the frames it took
+	var frames := 0
 	print("AFTERMATH begins at %.1f s" % (Time.get_ticks_msec() / 1000.0))  # B17: the freeze after a battle, placed
 	tree_exited.connect(func(): print("AFTERMATH field freed at %.1f s" % (Time.get_ticks_msec() / 1000.0)))
 	remove_from_group(&"field_battles")  # no longer fighting: field.play.most counts the battles still on
-	# The day done, nothing of it runs on (audit 2026-12-05, battle #7: for a whole season every regiment's mind still
-	# ticked, its runners walked, every figure was written each frame and the near men stayed skinned): each mind
-	# stopped and its runners freed now, and once the living have faded the hosts and the near men stop too. The
-	# fallen lie as they are, drawn, never moved.
-	for a in sides:
-		for r in (a as Army).rows():
-			Mind.stop(r)
-			_free_runners(r)
 	get_tree().create_timer(4.0, false).timeout.connect(func() -> void:
 		print("AFTERMATH near men cleared at %.1f s" % (Time.get_ticks_msec() / 1000.0))
 		if is_instance_valid(_near) and _near.has_method("clear"):
@@ -621,30 +615,62 @@ func _aftermath() -> void:
 		for a in sides:
 			if is_instance_valid(a):
 				(a as Node).set_process(false))
+	get_tree().create_timer(maxf(1.0, Awareness.season_seconds * Data.num(F, "field.play.aftermath", 1.0)), false).timeout.connect(queue_free)
+	# The day done, nothing of it runs on (audit 2026-12-05, battle #7: for a whole season every regiment's mind still
+	# ticked, its runners walked, every figure was written each frame and the near men stayed skinned): each mind
+	# stopped and its runners freed now, and once the living have faded the hosts and the near men stop too. The
+	# fallen lie as they are, drawn, never moved.
+	# A regiment a step on the frame's pot (allied battle 2026-12-05: the whole aftermath in one frame held it 1.03 s):
+	# the same steps in the same order, the timers above already running from this frame as before.
+	var rows: Array = []
 	for a in sides:
-		for r in (a as Army).rows():
-			if not r.has("alive"):
-				continue
-			var alive: PackedByteArray = r["alive"]
-			var vat: VATMultiMeshInstance3D = r["vat"]
+		rows.append_array((a as Army).rows())
+	for r: Dictionary in rows:
+		if not ViewTier.spend_ok(&"army_field"):
+			spent += Time.get_ticks_usec() - t_after
+			frames += 1
+			await PerfTools.next_frame(&"army_field:aftermath")
+			t_after = Time.get_ticks_usec()
+		var t0 := Time.get_ticks_usec()
+		Mind.stop(r)
+		_free_runners(r)
+		PerfTools.add("field.after.minds", Time.get_ticks_usec() - t0)
+	for r: Dictionary in rows:
+		if not r.has("alive"):
+			continue
+		if not ViewTier.spend_ok(&"army_field"):
+			spent += Time.get_ticks_usec() - t_after
+			frames += 1
+			await PerfTools.next_frame(&"army_field:aftermath")
+			t_after = Time.get_ticks_usec()
+		var t0 := Time.get_ticks_usec()
+		var alive: PackedByteArray = r["alive"]
+		var vat: Variant = r["vat"]  # never into a typed var: a frame later it may be freed
+		if is_instance_valid(vat):
 			for s in alive.size():
 				if alive[s] == 1:
-					vat.fade_out_instance(s, 1.5, _rng.randf_range(0.0, 2.0))
-			if r.get("banner") is Node3D:
-				(r["banner"] as Node3D).visible = false
-			if r.has("fell_at"):
-				var std: Node3D = Heraldry.standard(r.get("house", {}), r.get("colour", Color.GRAY), Data.num(F, "field.play.dropped", 0.45))
-				var at: Vector3 = r["fell_at"]
-				add_child(std)
-				std.global_position = Vector3(at.x, main.terrain.height_at(at.x, at.z) + 0.01, at.z)
-				std.rotation = Vector3(0.0, _rng.randf() * TAU, PI * 0.47)  # fallen over, its pole along the ground
+					(vat as VATMultiMeshInstance3D).fade_out_instance(s, 1.5, _rng.randf_range(0.0, 2.0))
+		var flag: Variant = r.get("banner")
+		if is_instance_valid(flag) and flag is Node3D:
+			(flag as Node3D).visible = false
+		PerfTools.add("field.after.fade", Time.get_ticks_usec() - t0)
+		if r.has("fell_at"):
+			t0 = Time.get_ticks_usec()
+			var std: Node3D = Heraldry.standard(r.get("house", {}), r.get("colour", Color.GRAY), Data.num(F, "field.play.dropped", 0.45))
+			var at: Vector3 = r["fell_at"]
+			add_child(std)
+			std.global_position = Vector3(at.x, main.terrain.height_at(at.x, at.z) + 0.01, at.z)
+			std.rotation = Vector3(0.0, _rng.randf() * TAU, PI * 0.47)  # fallen over, its pole along the ground
+			PerfTools.add("field.after.standard", Time.get_ticks_usec() - t0)
 	for a in sides:
+		if not is_instance_valid(a):
+			continue
 		var b = (a as Army).banners
 		for n in [b.standard]:
 			if n is Node3D and is_instance_valid(n):
 				(n as Node3D).visible = false  # the host's standard goes with the living
-	get_tree().create_timer(maxf(1.0, Awareness.season_seconds * Data.num(F, "field.play.aftermath", 1.0)), false).timeout.connect(queue_free)
-	print("AFTERMATH set in %.1f ms" % ((Time.get_ticks_usec() - t_after) / 1000.0))
+	spent += Time.get_ticks_usec() - t_after
+	print("AFTERMATH set in %.1f ms over %d frames" % [spent / 1000.0, frames + 1])
 
 
 ## Every regiment's men brought back to their stance after a one-shot, and its fallen kept where they fell while it

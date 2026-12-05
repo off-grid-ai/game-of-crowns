@@ -32,7 +32,7 @@ var _was := {}  # a person (instance id) -> where they stood at the last stamp
 var WALK: float = Data.num("ground", "wear.walkMin", 0.01)
 var STONE: bool = bool(Data.value("ground", "wear.onStone", false))  # wear earth into laid stone too (it read as a mud band across the square)
 var _stone: Array = []  # [a, b, half] in the world: each town's paved square, streets and forecourt (towns.gd meta paved)
-var _stone_t := -1  # when the list was last read (msec)  # moved at least this far (units) since the last stamp to wear the ground
+var _stone_t := -1  # the towns' paving the list was read for (_stone_list's hash; -1: never read)  # moved at least this far (units) since the last stamp to wear the ground
 
 
 func _process(delta: float) -> void:
@@ -233,13 +233,17 @@ func _new_tile(key: Vector2i, img: Image) -> void:
 	_tiles[key] = {"img": img, "tex": tex, "decal": decal}
 
 
-## Each town's laid stone as [a, b, half] in the world (towns.gd _note_paved), read again every few seconds as towns
-## are built: handed to the job, which wears no earth into setts.
+## Each town's laid stone as [a, b, half] in the world (towns.gd _note_paved): handed to the job, which wears no earth
+## into setts. Read again only when the towns or their paving changed (P9: each root, where it stands and how many
+## stretches it has paved; _note_paved only appends), never every 5 s whatever had changed.
 func _stone_list() -> Array:
-	var now := Time.get_ticks_msec()
-	if _stone_t < 0 or now - _stone_t > 5000:
-		_stone_t = now
-		_stone = []
+	var sig := []
+	for t in get_tree().get_nodes_in_group("town_roots"):
+		sig.append([t.get_instance_id(), (t as Node3D).global_position, ((t as Node3D).get_meta("paved", []) as Array).size()])
+	var h := hash(sig)
+	if _stone_t < 0 or h != _stone_t:
+		_stone_t = h
+		_stone = []  # a new list: the job last sent still reads the old one
 		for t in get_tree().get_nodes_in_group("town_roots"):
 			var o := Vector2((t as Node3D).global_position.x, (t as Node3D).global_position.z)
 			for p in (t as Node3D).get_meta("paved", []):

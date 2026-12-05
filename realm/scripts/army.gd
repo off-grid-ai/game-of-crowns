@@ -101,6 +101,7 @@ var _camp: Node3D = null  # its camp while it holds (army_camp.gd)
 var _hungry := false  # short of supply (/world hosts[].hungry, bridge hosts.js): its camp huddles at more fires
 var _scouts: Array = []  # a field host's horsemen riding ahead of its column (Horse with a rider)
 var _baggage: Array = []  # a field host's carts behind its column: {node, carter, off, s}
+var _assets: RefCounted = null  # its ticket (assets.gd): every file its men, horses and carts are made from, held while it stands
 var _aboard := false  # taken ship (board): its regiments filing to the hulls, then on their decks
 var _pending_hulls: Array = []  # hulls to board once mustered
 var _out := false  # marching out (march_out): halted at the road's end, it is gone after march.linger
@@ -164,8 +165,12 @@ func _ready() -> void:
 	# Raised a regiment at a time on the one frame budget (ViewTier.spend_ok), never in the sync that made it (round11:
 	# units.sync 232 ms over 7 calls, army.raise.host 154 ms over 3 hosts, all inside the sync's frame).
 	await get_tree().process_frame
-	if not SceneCache.done():  # its men's, horses' and carts' files still on the loader threads: wait, never read here
-		await SceneCache.settled()
+	# Its own ticket (assets.gd): the baked soldiers, the scouts' horses, the carters and their carts' loads, the arms in
+	# hand. Held while the host stands (freed with it); its men are made only once every file is in, never read here.
+	_assets = SceneCache.want(["army", "horse", "people", "props", "arms"])
+	var assets: RefCounted = _assets
+	if not assets.done():
+		await assets.ready
 		if not is_inside_tree():
 			return
 	var spent := 0

@@ -1,0 +1,9 @@
+{
+ "_": "relevance.gd, the one answer to how much a thing in the world matters this frame, by where the lens stands and looks (P3). Distances are world units from the camera to the point (or the nearest point of a box). On screen (its point or box, grown by lead, touches the camera's frustum): within near it is NOW, within far NEAR, past it FAR. Off screen: within off_near NEAR, within off_far FAR, past it HIDDEN. While the 3D world is not drawn (the painted map, the reign's end, the loading card: world_cover.gd) everything is HIDDEN. moved: how far (units) or how much turn (radians) of the lens counts as a move, for relevance.gd moved_frame and the ticker's camera_moved. ticker.gd calls each system at the rate its tier gives it.",
+ "near": 40.0,
+ "far": 100.0,
+ "off_near": 15.0,
+ "off_far": 50.0,
+ "lead": 4.0,
+ "moved": { "move": 0.01, "turn": 0.001 }
+}

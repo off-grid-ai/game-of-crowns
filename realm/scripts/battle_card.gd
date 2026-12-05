@@ -4,6 +4,7 @@ extends Node
 ## (chronicle_panel.gd notice; Mac: no cards in the corner, the chronicle is the source of truth). It decides nothing: the cards are the bridge's (battles.js), read
 ## from the view's one mirror (awareness.gd battles). A card the realm already had when the view came up is not told.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Data := preload("res://scripts/data.gd")
 const T := preload("res://scripts/theme.gd")
 const Awareness := preload("res://scripts/awareness.gd")
@@ -12,7 +13,6 @@ const FILE := "host_command"
 var main: Node
 var _seen := {}  # card id -> true: told, or there before the view came up
 var _primed := false
-var _t := 0.0
 
 
 func _init(m: Node) -> void:
@@ -20,20 +20,12 @@ func _init(m: Node) -> void:
 	name = "BattleCard"
 
 
-func _process(delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(delta)
-	preload("res://scripts/perf_tools.gd").add("battle_card", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Once a second whatever the tier (ticker.gd): a battle's line is told wherever the King looks.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed, [1.0, 1.0, 1.0, 1.0])
 
 
-func _process_timed(delta: float) -> void:
-	_t += delta
-	if _t < 1.0:
-		return
-	_t = 0.0
+func _process_timed(_delta: float) -> void:
 	var store: Node = Awareness.store()
 	if store == null or main.ui == null:
 		return

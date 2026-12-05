@@ -20,6 +20,7 @@ const Data := preload("res://scripts/data.gd")
 const Later := preload("res://scripts/later.gd")
 const Real := preload("res://scripts/realistic.gd")
 const Particles := preload("res://scripts/particles.gd")
+const Pool := preload("res://scripts/pool.gd")  # burst nodes reused, not remade (P6): stones, their trails, dust
 const Heraldry := preload("res://scripts/heraldry.gd")  # the besieger's pennants over its tents
 const CampKit := preload("res://scripts/camp_kit.gd")  # the canvas and the cook fires, as every camp
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md): the ram, the tower and their crews
@@ -871,12 +872,14 @@ func _loose(e: Dictionary, stone: MeshInstance3D) -> void:
 	var top := maxf(from.y, land.y) + from.distance_to(land) * float(k.get("arc", 0.45))
 	var flight := float(k.get("flight_s", 1.6)) * clampf(from.distance_to(land) / 2.5, 0.7, 1.6)
 	# Its trail: a thin smear of dust behind it, so the arc reads from the camera (04-siege's flying stones).
-	var tg: GPUParticles3D = scenes.puffs(Color(0.62, 0.58, 0.52, float(k.get("trail_alpha", 0.28))), int(k.get("trail", 24)), 0.9, 0.025, 0.06)
-	tg.local_coords = false
-	Particles.fit(tg, 3.0)  # left behind in the world as the stone flies: its box reaches back along the arc (2026-12-03)
+	var tg: GPUParticles3D = Pool.take(&"siege_trail", func():
+		var g: GPUParticles3D = scenes.puffs(Color(0.62, 0.58, 0.52, float(k.get("trail_alpha", 0.28))), int(k.get("trail", 24)), 0.9, 0.025, 0.06)
+		g.local_coords = false
+		Particles.fit(g, 3.0)  # left behind in the world as the stone flies: its box reaches back along the arc (2026-12-03)
+		return g)
 	stone.add_child(tg)
-	tg.emitting = true
-	var tw := stone.create_tween()
+	tg.restart()  # a reused trail starts clean, nothing left from its last stone
+	var tw := Pool.tween(stone)
 	tw.tween_method(func(t: float):
 		var q := from.lerp(land, t)
 		q.y = lerpf(from.y, land.y, t) + (top - maxf(from.y, land.y)) * 4.0 * t * (1.0 - t)
@@ -889,8 +892,8 @@ func _loose(e: Dictionary, stone: MeshInstance3D) -> void:
 			root.add_child(tg)
 			tg.global_transform = at_end
 			tg.emitting = false
-			get_tree().create_timer(1.5, false).timeout.connect(tg.queue_free)
-		stone.queue_free()
+			Later.after(tg, 1.5, func(): Pool.give(tg))  # on the trail's own tween: never called once it is freed
+		Pool.give(stone)
 		if on_wall != Vector3.INF and walls and is_instance_valid(walls):
 			walls.strike(land, (land - from).normalized())  # its own dust and falling stones
 			for m in e["crew"]:
@@ -907,9 +910,11 @@ func _stone() -> MeshInstance3D:
 		_stone_mesh.height = 0.07
 		_stone_mat = StandardMaterial3D.new()
 		_stone_mat.albedo_color = Color(0.36, 0.34, 0.31)
-	var s := MeshInstance3D.new()
-	s.mesh = _stone_mesh
-	s.material_override = _stone_mat
+	var s: MeshInstance3D = Pool.take(&"siege_stone", func():
+		var m := MeshInstance3D.new()
+		m.mesh = _stone_mesh
+		m.material_override = _stone_mat
+		return m)
 	s.visible = false
 	add_child(s)
 	return s
@@ -937,10 +942,13 @@ func _process_timed(_delta: float) -> void:
 
 
 func _puff(p: Vector3, c: Color, big := 1.0) -> void:
-	var g: GPUParticles3D = scenes.puffs(c, int(6 * big * 2.0), 1.0 + 0.4 * big, 0.04 * big, 0.1 * big)
-	g.one_shot = true
-	g.explosiveness = 0.9
+	# One kind a look (colour and size): a puff's look is baked into its emitter, so like is reused for like (P6).
+	var g: GPUParticles3D = Pool.take(StringName("siege_puff_%s_%.1f" % [c.to_html(), big]), func():
+		var made: GPUParticles3D = scenes.puffs(c, int(6 * big * 2.0), 1.0 + 0.4 * big, 0.04 * big, 0.1 * big)
+		made.one_shot = true
+		made.explosiveness = 0.9
+		return made)
 	g.position = p
 	root.add_child(g)
-	g.emitting = true
-	get_tree().create_timer(3.0, false).timeout.connect(g.queue_free)
+	g.restart()
+	Later.after(g, 3.0, func(): Pool.give(g))

@@ -3,21 +3,23 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d3tmkcdy4wjaj"
-path="res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.ctex"
+path.bptc="res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.bptc.ctex"
+path.astc="res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={}
 
 [deps]
 
 source_file="res://assets/people/mixamo/cast_old_woman/Image_0.png"
-dest_files=["res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.ctex"]
+dest_files=["res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.bptc.ctex", "res://.godot/imported/Image_0.png-f52834f3d78c3dd0a88785f9544bfd0d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

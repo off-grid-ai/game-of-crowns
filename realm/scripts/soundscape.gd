@@ -30,6 +30,7 @@ extends Node
 ##   voice_bus() -> String   "Voice": set the voice player's bus to this.
 ##   set_volume(bus: String, linear: float) / volume(bus) -> float
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const ROOT := "res://assets/audio/"
 const BUSES := {"Music": -6.0, "Ambience": -4.0, "SFX": -2.0, "Voice": 0.0, "UI": -8.0}
 static var DUCK_MUSIC_DB: float = preload("res://scripts/data.gd").num("sounds", "scape.duck_music_db", -9.0)  # extra dip while someone speaks
@@ -347,16 +348,16 @@ func volume(bus: String) -> float:
 
 # --- Every frame -------------------------------------------------------------
 
-## Each frame, timed for the frame-cost probe (perf_tools.gd, GOC_PERF_PROBE=1; off in play).
-func _process(delta: float) -> void:
+## Every frame on the one tick (ticker.gd), whatever is seen: fades, ducks and the music keep the wall's time. The
+## ticker times it for the probe under its name.
+func _enter_tree() -> void:
+	Ticker.add(self, _tick)
+
+
+func _tick(delta: float) -> void:
 	if not _taps.is_empty():
 		_log_levels(delta)
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(delta)
-		return
-	var pt := Time.get_ticks_usec()
 	_process_timed(delta)
-	preload("res://scripts/perf_tools.gd").add("soundscape", Time.get_ticks_usec() - pt)
 
 
 ## The main thread only applies (Mac 2026-12-03; soundscape was 1227 ms over 13815 frames in Kingsmere, GOC_PERF_PROBE):

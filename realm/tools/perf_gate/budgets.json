@@ -1,0 +1,33 @@
+{
+  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes.",
+  "runs": {
+    "title": {
+      "video_mb": 1397,
+      "worst_frame_ms": 250,
+      "frames_over_200ms": 5,
+      "scene_cold": 0,
+      "script_errors": 0
+    },
+    "pan": {
+      "peak_video_mb": 6312,
+      "worst_frame_ms": 250,
+      "frames_over_200ms": 5,
+      "scene_cold": 0,
+      "script_errors": 0
+    },
+    "battle": {
+      "peak_video_mb": 5645,
+      "worst_frame_ms": 250,
+      "frames_over_200ms": 5,
+      "scene_cold": 0,
+      "script_errors": 0
+    }
+  },
+  "known_open": {
+    "pan.worst_frame_ms": "spikes (J1/P5/P6/P9); r4: 1.6 s life.dressing at towns.read",
+    "pan.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 45 frames",
+    "battle.worst_frame_ms": "spikes (J1/P5/P6/P9); r4: 1.1 s land_use land.tex",
+    "battle.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 148 frames",
+    "title.video_mb": "P12: town sites behind the title ask the town life's whole ticket (~166 models, 2.05 GB r4); exact-path tickets fix it"
+  }
+}

@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3a7biism5iek"
-path="res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.ctex"
+path.bptc="res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.bptc.ctex"
+path.astc="res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/sigil-brook.png"
-dest_files=["res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.ctex"]
+dest_files=["res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.bptc.ctex", "res://.godot/imported/sigil-brook.png-3ae0a4297e703a7f27851adba94d0db1.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

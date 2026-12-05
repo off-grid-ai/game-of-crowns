@@ -22,7 +22,6 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 
 const Data := preload("res://scripts/data.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
-const SceneCache := preload("res://scripts/scene_cache.gd")  # every body's file read ahead and held
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const People := preload("res://scripts/people.gd")
 const Works := preload("res://scripts/works.gd")
@@ -194,6 +193,35 @@ func _dressing(name: String, tl: Object):
 ## a feast's ring: the state's own crowd), or one the census takes whole (`"census": "all"`: a keeper at every stall).
 ## A weighted role takes its weight's share of what's still left when its turn comes, so whatever one couldn't place
 ## (fewer stalls, no room) goes to those after it.
+## The square's census measured before the first role it counts (`_census_cap` then only reads it): its open setts
+## counted on a worker, the stage waiting a frame at a time. Counted in the coroutine's lap on the main thread, twice
+## over (open_setts_m2, then square_budget again), it held one frame 886 ms (allied battle 2026-12-05,
+## resume.town_scenes:124 at 131.5 s). The same numbers as before: the budget kept on the root is read if there.
+func _measure_square(k: Dictionary, role: Dictionary) -> void:
+	var c: Dictionary = k["census"]
+	var w: Variant = role.get("census", 0.0)
+	if int(c["budget"]) != -1 or not (w is String or float(w) > 0.0):
+		return
+	var root: Node3D = k["root"]
+	var t0 := Time.get_ticks_usec()
+	var cut := _setts_of(root)  # [the setts' radius, what stands on them]: node reads, the main thread's share
+	_took("square", t0)
+	var out := [0.0]
+	if float(cut[0]) > 0.0:
+		var task := PerfTools.task("town_scenes", func() -> void: out[0] = _open_cells(float(cut[0]), float(cut[1]), cut[2]), false, "square setts")
+		while not WorkerThreadPool.is_task_completed(task):
+			await PerfTools.next_frame(&"town_scenes.square")
+		WorkerThreadPool.wait_for_task_completion(task)
+	if not is_instance_valid(root) or int(c["budget"]) != -1:
+		return
+	c["m2"] = float(out[0])
+	var b := int(root.get_meta("square_budget")) if root.has_meta("square_budget") else _budget_of(float(out[0]))
+	root.set_meta("square_budget", b)
+	# No paved square read (a town without setts, a made-up probe town): no census, each row's own count stands.
+	c["budget"] = b if b >= 0 else -2
+	c["left"] = int(c["budget"]) - int(c["cast"])
+
+
 func _census_cap(k: Dictionary, role: Dictionary) -> int:
 	var c: Dictionary = k["census"]
 	var w: Variant = role.get("census", 0.0)
@@ -242,13 +270,23 @@ func _counted(k: Dictionary, role: Dictionary, body: Node3D) -> void:
 static func square_budget(root: Node3D) -> int:
 	if root.has_meta("square_budget"):
 		return int(root.get_meta("square_budget"))
-	var m2 := open_setts_m2(root)
-	var b := int(round(m2 / 100.0 * Data.num("towns", "square.targets.per_100m2", 6.0))) if m2 > 0.0 else -1
+	var b := _budget_of(open_setts_m2(root))
 	root.set_meta("square_budget", b)
 	return b
 
 
+static func _budget_of(m2: float) -> int:
+	return int(round(m2 / 100.0 * Data.num("towns", "square.targets.per_100m2", 6.0))) if m2 > 0.0 else -1
+
+
 static func open_setts_m2(root: Node3D) -> float:
+	var cut := _setts_of(root)
+	return _open_cells(float(cut[0]), float(cut[1]), cut[2]) if float(cut[0]) > 0.0 else 0.0
+
+
+## The square's paved disc and what stands on it (node reads: the main thread's share of open_setts_m2): [its radius
+## (0: no paved square), a metre in town units, the outlines whose middles are on it].
+static func _setts_of(root: Node3D) -> Array:
 	var um: float = load("res://scripts/towns.gd").S
 	var pr := 0.0
 	for pv in root.get_meta("paved", []):
@@ -256,7 +294,7 @@ static func open_setts_m2(root: Node3D) -> float:
 			pr = float(pv[2])
 			break
 	if pr <= 0.0:
-		return 0.0
+		return [0.0, um, []]
 	var feats: Array = []
 	for fp in load("res://scripts/town_nav.gd").footprints(root):
 		var poly := fp as PackedVector2Array
@@ -267,6 +305,20 @@ static func open_setts_m2(root: Node3D) -> float:
 			mid += v
 		if (mid / poly.size()).length() <= pr:
 			feats.append(poly)
+	return [pr, um, feats]
+
+
+## The metre cells of a disc of radius `pr` (`um` a metre) under none of `feats`: pure, safe on a worker. Each outline's
+## bounds are checked before its polygon (the same count: a point outside the bounds is outside the outline).
+static func _open_cells(pr: float, um: float, feats: Array) -> float:
+	var boxes: Array[Rect2] = []
+	for poly: PackedVector2Array in feats:
+		var lo := poly[0]
+		var hi := poly[0]
+		for v in poly:
+			lo = lo.min(v)
+			hi = hi.max(v)
+		boxes.append(Rect2(lo, hi - lo))
 	var n := int(ceil(pr / um))
 	var open := 0
 	for gx in range(-n, n + 1):
@@ -274,7 +326,15 @@ static func open_setts_m2(root: Node3D) -> float:
 			var cq := Vector2(gx, gz) * um
 			if cq.length() > pr:
 				continue
-			if not feats.any(func(poly): return Geometry2D.is_point_in_polygon(cq, poly)):
+			var under := false
+			for i in feats.size():
+				var bx := boxes[i]
+				if cq.x < bx.position.x or cq.y < bx.position.y or cq.x > bx.end.x or cq.y > bx.end.y:
+					continue
+				if Geometry2D.is_point_in_polygon(cq, feats[i]):
+					under = true
+					break
+			if not under:
 				open += 1
 	return float(open)
 
@@ -881,6 +941,9 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 		n = (a.get("spots", []) as Array).size()  # the coverage rule: a knot on every spot it took to cover the setts
 	if bool(role.get("pairs", false)):
 		n *= 2
+	await _measure_square(k, role)
+	if TownLife()._gone(k["root"], k["life"]):
+		return
 	var cap := _census_cap(k, role)
 	if cap >= 0 and String(role.get("form", "")) != "each":
 		n = mini(n, cap)
@@ -942,8 +1005,8 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 			_took("place", p0)
 		if not await _paced(k, &"town_scenes.body"):  # the place found and the body made are two pieces on the pot
 			return
-		if not SceneCache.done() or not People.measured():  # its body's file still on the loader threads, or its measures on Jobs (people.gd warm_measures): wait, never do either here
-			await SceneCache.settled()
+		if not tl.assets_ready() or not People.measured():  # its body's file not yet in on the town life's ticket (town_life.gd want_assets), or its measures on Jobs (people.gd warm_measures): wait, never do either here
+			await tl.want_assets()
 			await People.measures_settled()
 			if TownLife()._gone(k["root"], k["life"]):
 				return
@@ -1173,6 +1236,9 @@ func _stage_walkers(k: Dictionary, role: Dictionary, a: Dictionary, does: String
 	var rng: RandomNumberGenerator = k["rng"]
 	var W: Dictionary = role.get("walk", {})
 	var n := _count(role.get("n", 1), k)
+	await _measure_square(k, role)
+	if TownLife()._gone(root, life):
+		return
 	var cap := _census_cap(k, role)
 	if cap >= 0:
 		n = mini(n, cap / 2 if does == "beat" else cap)  # a beat is walked by a pair

@@ -1,4 +1,5 @@
 extends Node3D
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const PerfTools := preload("res://scripts/perf_tools.gd")
 ## A house seat as the realm map shows it (docs/art/target/02-realm.jpg: every seat a castle you can read from map
 ## height under a tall banner in its house's colours and arms; Total War's campaign map grows its settlements as the
@@ -53,13 +54,14 @@ func build(keep_h: float, ms: Dictionary = {}, comp := "") -> Vector3:
 	return top if top != null else Vector3(0, keep_h, 0)
 
 
-func _process(_delta: float) -> void:
-	if not PerfTools.probing:
-		_process_timed(_delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(_delta)
-	PerfTools.add("map_seat", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame while the seat could be seen (ticker.gd), nothing while off screen and far or the realm isn't drawn.
+## Judged by the box it could grow to (map_seat.most times its keep and standard), so it is sized before it shows.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed, Ticker.VIEW, _where)
+
+
+func _where() -> AABB:
+	return AABB(global_position - Vector3(_most, 0.0, _most), Vector3(2.0, 5.0, 2.0) * _most)
 
 
 func _process_timed(_delta: float) -> void:

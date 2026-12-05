@@ -15,6 +15,7 @@ extends Node
 ## what the source is doing; a call is a one-shot there. Loops and calls are only kept within `hear` of
 ## the camera. Movement, timing and what anyone does are their owners'; this only listens.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Data := preload("res://scripts/data.gd")
 const Works := preload("res://scripts/works.gd")
 const SOUNDING := &"sounding"  # every sound source, joined where it is made (_find)
@@ -221,13 +222,9 @@ func event(kind: String, at := Vector3.INF) -> void:
 			play(String(e[0]), at, "event:" + kind)
 
 
-func _process(delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(delta)
-	preload("res://scripts/perf_tools.gd").add("sound_v2", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame on the one tick (ticker.gd): the sources' clocks run on the real time between calls.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed)
 
 
 func _process_timed(delta: float) -> void:

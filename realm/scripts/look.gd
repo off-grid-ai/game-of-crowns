@@ -6,6 +6,7 @@ extends Node
 ## of a tilt-shift photo, so a town reads as a world in miniature.
 ## GOC_LOOK=noview leaves it all off, for side-by-side renders.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Data := preload("res://scripts/data.gd")  # the one loader of realm/data (data.gd)
 # The one look (data/look.json; PLAN.md Phase 2 item 1): warm key, cool shade, an earthy kit. Off keeps today's.
 static var LOOK: Dictionary = _read_look()
@@ -292,13 +293,10 @@ func _clarity(key: String, fallback: Variant) -> Variant:
 
 
 
-func _process(_delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(_delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(_delta)
-	preload("res://scripts/perf_tools.gd").add("look", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame on the one tick (ticker.gd): the light and lens follow the camera and the sun, and a film draws the
+## realm with the same environment while the window's own 3D is off. Each write is gated on a change already.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed)
 
 
 ## The main thread only applies (Mac 2026-12-03; look was 543 ms over 13821 frames in Kingsmere): the fill light and

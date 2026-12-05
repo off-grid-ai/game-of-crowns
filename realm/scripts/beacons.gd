@@ -34,6 +34,8 @@ func _tick() -> void:
 	var main: Node = walls.main
 	if main == null or main.awareness == null or main.terrain == null:
 		return
+	if main.scenes == null or not main.scenes.assets_in():
+		return  # the watchman's and the fire pit's files on the scenes' ticket (scenes.gd), in before one is lit
 	var k: Dictionary = Data.value("walls", "beacons", {})
 	var reach := float(k.get("reach", 16.0))
 	var now := Time.get_ticks_msec() / 1000.0

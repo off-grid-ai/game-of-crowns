@@ -26,6 +26,16 @@ static var VEG_REACH: float = preload("res://scripts/data.gd").num("ground", "wi
 static var BUSH_REACH: float = preload("res://scripts/data.gd").num("ground", "wild.bush_reach", 36.0)
 
 
+## Every ground cover model file (forest.json cover), as _meshes reads them: what terrain.gd reads ahead.
+static func cover_paths() -> Array:
+	var out := []
+	var kinds: Dictionary = Data.value("forest", "cover", {})
+	for k in kinds:
+		for name in kinds[k]:
+			out.append("res://assets/" + String(name))
+	return out
+
+
 ## The ground cover's meshes by role (forest.json cover: bush, grass, flowers, rock; files under assets/), each baked
 ## once, its leaves turning with the season (forest.gd leaves): role -> [Mesh].
 func _meshes() -> Dictionary:

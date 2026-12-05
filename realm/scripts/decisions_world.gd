@@ -290,6 +290,9 @@ var _raising := false
 func _step(root: Node3D) -> bool:
 	if not ViewTier.spend_ok(&"decisions"):
 		await PerfTools.next_frame(&"decisions")
+	# Its folk's and arms' files on the scenes' ticket (scenes.gd assets_in): every piece waits for them, never reads.
+	while main.scenes != null and not main.scenes.assets_in() and is_instance_valid(root):
+		await PerfTools.next_frame(&"decisions")
 	return is_instance_valid(root) and not root.is_queued_for_deletion() and not root.has_meta("lowered")
 
 

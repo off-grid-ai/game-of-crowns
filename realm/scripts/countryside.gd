@@ -693,7 +693,9 @@ const STANDING := ["wheat", "barley", "flax"]  # cut at harvest and left as stub
 ## more of the land's own ground shows through, so a field sits in the land, not on it (g37: hard bright blocks).
 static var FIELD_MIX: float = preload("res://scripts/data.gd").num("countryside", "field_mix", 0.55)
 static var CROP_REACH: float = preload("res://scripts/data.gd").num("countryside", "crop.reach", 25.0)  # crops are drawn this near the camera; the field's painted colour does beyond
-static var _crop_meshes := {}
+## kind -> its crop mesh (null: none made), on the one cache (cache.gd): let go once no field draws it and none has
+## asked in 120 s (it reads back from its kept file).
+static var _crop_meshes: RefCounted = preload("res://scripts/cache.gd").make("crop meshes", 120.0)
 
 
 ## A kind of field's painted ground (data/countryside.json field_ground; the painted earth for a kind it doesn't name).
@@ -714,7 +716,8 @@ static func crop_for(field: String, rng: RandomNumberGenerator) -> String:
 
 static func crop_mesh(kind: String) -> Mesh:
 	if _crop_meshes.has(kind):
-		return _crop_meshes[kind]
+		var had: Mesh = _crop_meshes.get_or(kind)
+		return had
 	var kept := Kept.path("crops", kind)  # made once and kept in a file of its own: a kept town's crops point at it
 	var mesh: Mesh = load(kept) as Mesh if Kept.has(kept) else null
 	if mesh == null and ResourceLoader.exists(CROP_MODELS[kind]) and not preload("res://scripts/world_store.gd").missing("crops", kind):  # made only by the bake
@@ -753,7 +756,7 @@ static func crop_mesh(kind: String) -> Mesh:
 					sm.set_shader_parameter("alpha_cut", CROP_CUT)
 		if mesh:
 			Kept.keep(mesh, kept, im)  # written from its plain arrays (the wind's materials from the mesh), never read back
-	_crop_meshes[kind] = mesh
+	_crop_meshes.put(kind, mesh)
 	return mesh
 
 

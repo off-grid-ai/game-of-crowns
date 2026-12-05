@@ -28,6 +28,7 @@ var _due: Array = []  # new scenes not yet played: one a frame (_stage)
 var _staging := false
 var _houses := {}  # the houses the latest world sync gave (the scenes play among them)
 const PerfTools := preload("res://scripts/perf_tools.gd")  # next_frame
+const Pool := preload("res://scripts/pool.gd")  # burst nodes reused, not remade (P6)
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget (spend_ok)
 var _kinds := {}  # a kind's class path (scene_kinds.gd "play") -> its one instance (scene_kind.gd): kinds sharing a class share it
 
@@ -90,12 +91,22 @@ func sync(houses: Dictionary) -> void:
 		_stage()
 
 
+## The scenes' and the roads' ticket (assets.gd): every scene kind's folk, riders and horses, carts and their loads,
+## the arms in hand, the camps' canvas and the herds. Held for the scenes' life: scenes and travellers come all play
+## long. traffic.gd sends nobody on the road before it is in (assets_in).
+var _assets: RefCounted = null
+func assets_in() -> bool:
+	if _assets == null:
+		_assets = preload("res://scripts/scene_cache.gd").want(["people", "horse", "arms", "props", "beasts"])
+	return _assets.done()
+
+
 ## The new scenes played one a frame, each in the frame's budget (supervisor's battle run nav7: scenes.sync 130 ms a
 ## world sync, every new scene staged in one frame).
 func _stage() -> void:
 	_staging = true
 	while not _due.is_empty():
-		while not ViewTier.spend_ok(&"scenes"):
+		while not assets_in() or not ViewTier.spend_ok(&"scenes"):  # its files on the ticket first: never read here
 			await PerfTools.next_frame(&"scenes:stage")
 		if not is_inside_tree():
 			break
@@ -454,15 +465,16 @@ func _arrow(root: Node3D, from: Vector3, to: Vector3, r: RandomNumberGenerator) 
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.25, 0.2, 0.15)
 		_arrow_mesh.material = mat
-	var a := MeshInstance3D.new()
+	var a: MeshInstance3D = Pool.take(&"arrow_miss", func(): return MeshInstance3D.new())  # a volley's arrows reused (P6)
 	a.mesh = _arrow_mesh
+	a.position = from
 	root.add_child(a)
 	var top := from.distance_to(to) * 0.35
 	var path := func(t: float) -> Vector3:
 		var p := from.lerp(to, t)
 		p.y += top * 4.0 * t * (1.0 - t)
 		return p
-	var tw := a.create_tween()
+	var tw := Pool.tween(a)
 	tw.tween_method(func(t: float):
 		var p: Vector3 = path.call(t)
 		var q: Vector3 = path.call(minf(t + 0.02, 1.0))
@@ -471,7 +483,7 @@ func _arrow(root: Node3D, from: Vector3, to: Vector3, r: RandomNumberGenerator) 
 			a.look_at(q, Vector3.UP), 0.0, 1.0, r.randf_range(1.0, 1.2))
 	# Arrows that miss stand in the ground a while.
 	tw.tween_interval(6.0)
-	tw.tween_callback(a.queue_free)
+	tw.tween_callback(func(): Pool.give(a))
 
 
 ## A standard planted behind a line or at a muster: a little taller than one carried.

@@ -24,6 +24,7 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const Data := preload("res://scripts/data.gd")
+const Pool := preload("res://scripts/pool.gd")  # burst nodes reused, not remade (P6)
 const S := Units.M  # world units a metre (towns.gd S)
 const KIT := "res://assets/village/T_RockTrim_%s.png"
 const DUST := "res://assets/fx/fire/smoke_0%d.png"
@@ -76,6 +77,7 @@ var _pending := {}  # section -> {stone: true}: stones the town's wear has doome
 var _heap := {}  # rubble cell -> its top, metres: where jumped stones pile
 var _rubble_grid := {}  # half-metre cell -> the rubble's top there, metres (rubble_height)
 var _rubble_at_ms := -100000
+var _rubble_dirty := true  # a stone came to rest, moved as rubble or was laid again since the grid was built (P9)
 
 static var _material: ShaderMaterial
 static var _box: ArrayMesh
@@ -589,6 +591,7 @@ func _mend(section: int) -> void:
 			_free_pair(_stays[i])
 			_stays.erase(i)
 		_state[i] = WHOLE
+		_rubble_dirty = true
 		_whole.multimesh.set_instance_transform(i, _laid(i))
 		_whole.multimesh.set_instance_color(i, _shade[i])
 		_lay_loose(i, _hidden())
@@ -824,6 +827,7 @@ func _physics_process_timed(delta: float) -> void:
 			_bodies.erase(i)
 			_since.erase(i)
 			_state[i] = RUBBLE
+			_rubble_dirty = true
 	_quiet = 0.0
 
 
@@ -862,23 +866,35 @@ func _exit_tree() -> void:
 # --- dust --------------------------------------------------------------------
 
 ## A burst of stone dust at a world point (Kenney's smoke puffs), `big` times the usual.
+## P6: a wall's fall threw a new emitter, material and curves a burst; now one from the pool, sized here per burst.
 func dust(world_pos: Vector3, big := 1.0) -> void:
 	if not is_inside_tree():
 		return
 	var d: Dictionary = Data.value("walls", "dust", {})
+	var p: GPUParticles3D = Pool.take(&"wall_dust", _make_dust)
+	p.amount = maxi(1, int(float(d.get("amount", 22)) * big))
+	var pm := p.process_material as ParticleProcessMaterial
+	pm.emission_sphere_radius = 0.08 * big
+	pm.initial_velocity_min = 0.08 * big
+	pm.initial_velocity_max = 0.3 * big
+	(p.draw_pass_1 as QuadMesh).size = Vector2.ONE * float(d.get("size", 0.32)) * sqrt(big)
+	get_parent().add_child(p)
+	p.global_position = world_pos
+	p.restart()  # one_shot: a fresh burst here, then back to the pool (finished)
+
+
+## One dust emitter, its look from walls.json dust; what `big` scales is set per burst (dust).
+static func _make_dust() -> GPUParticles3D:
+	var d: Dictionary = Data.value("walls", "dust", {})
 	var p := GPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.85
-	p.amount = int(float(d.get("amount", 22)) * big)
 	p.lifetime = float(d.get("life_s", 2.4))
 	p.local_coords = false
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	pm.emission_sphere_radius = 0.08 * big
 	pm.direction = Vector3.UP
 	pm.spread = 75.0
-	pm.initial_velocity_min = 0.08 * big
-	pm.initial_velocity_max = 0.3 * big
 	pm.gravity = Vector3(0.02, 0.015, 0)
 	pm.damping_min = 0.2
 	pm.damping_max = 0.5
@@ -901,14 +917,12 @@ func dust(world_pos: Vector3, big := 1.0) -> void:
 	pm.color_ramp = gtex
 	p.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2.ONE * float(d.get("size", 0.32)) * sqrt(big)
 	q.material = _dust_material()
 	p.draw_pass_1 = q
 	p.visibility_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 4, 4))
-	get_parent().add_child(p)
-	p.global_position = world_pos
-	p.emitting = true
-	p.finished.connect(p.queue_free)
+	p.emitting = false
+	p.finished.connect(func(): Pool.give(p), CONNECT_DEFERRED)  # deferred: never reparented inside its own signal
+	return p
 
 
 static func _dust_material() -> StandardMaterial3D:
@@ -980,11 +994,13 @@ func foot() -> Array:
 
 ## The top of the rubble under a world point (world y), or -INF where none lies:
 ## men storming a breach climb its ramp (army_assault.gd). A height grid of the
-## fallen stones in half-metre cells, rebuilt at most twice a second.
+## fallen stones in half-metre cells, rebuilt at most twice a second, and only when a stone's rest changed
+## (_rubble_dirty): every assault man's climb asked it, and a still breach rebuilt it twice a second all the same (P9).
 func rubble_height(world: Vector3) -> float:
 	var now := Time.get_ticks_msec()
-	if now - _rubble_at_ms > 500:
+	if _rubble_dirty and now - _rubble_at_ms > 500:
 		_rubble_at_ms = now
+		_rubble_dirty = false
 		_rubble_grid.clear()
 		for i in _xf.size():
 			if _state[i] != RUBBLE or not _lies.has(i):
@@ -1029,3 +1045,4 @@ static func _h01(n: int) -> float:
 func _lay_loose(i: int, t: Transform3D) -> void:
 	_loose.multimesh.set_instance_transform(i, t)
 	_lies[i] = t
+	_rubble_dirty = true

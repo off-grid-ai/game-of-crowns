@@ -70,7 +70,9 @@ func build(map: Dictionary) -> void:
 	await rivers.build(self)
 	await PerfTools.next_frame(&"terrain:59")
 	Engine.set_meta("stage", "vegetation")
+	var held := await _read_woods()
 	_plant()
+	_read_woods_done(held)
 	preload("res://scripts/perf_tools.gd").mark("woods")
 	await PerfTools.next_frame(&"terrain:63")
 	var t2 := Time.get_ticks_msec()
@@ -1095,6 +1097,37 @@ func _plant() -> void:
 
 
 const Chunks := preload("res://scripts/realm_chunks.gd")  # the realm's static land, kept as chunks
+
+
+## The files _plant reads (forest.gd read_ahead: the kit and cover models' kept meshes on Jobs, the far cards'
+## textures on a ticket) read first, a frame at a time until all are in: read in _plant itself they were one 1043 ms
+## frame (2026-12-05 town-pan probe, resume.terrain:59). The cards' ticket is held through _plant, so its load()
+## finds them in ResourceLoader's cache; the models wait in Jobs for kept_model to take.
+func _read_woods() -> Array:
+	var Loader := preload("res://scripts/jobs.gd")
+	var ahead: Array = preload("res://scripts/forest.gd").read_ahead(Vegetation.cover_paths())
+	var asked: PackedStringArray = ahead[0]
+	var cards: RefCounted = ahead[1]
+	var waiting := true
+	while waiting:
+		waiting = not cards.done()
+		for at in asked:
+			if waiting:
+				break
+			if Loader.status(at) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				waiting = true
+		if waiting:
+			await PerfTools.next_frame(&"terrain:woods")
+	return [asked, cards]
+
+
+## After _plant: a model read ahead that nothing took (a kind _plant skipped) let go; the cards' ticket dropped with
+## `held` (the pipeline's store lets them go once the woods' materials no longer hold them).
+func _read_woods_done(held: Array) -> void:
+	var Loader := preload("res://scripts/jobs.gd")
+	for at: String in held[0]:
+		if Loader.status(at) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			Loader.take(at)
 
 
 ## What the realm's towns and roads have felled and cleared so far, written into the kept chunks (tools/bake.gd, the

@@ -6,6 +6,7 @@ extends Node
 ## the side stands in says so in a word and a thicker white outline, never by colour alone. It decides nothing and
 ## keeps nothing: the order is the field's (army_field.gd orders). Words in battle_orders.json command.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const T := preload("res://scripts/theme.gd")
 const Data := preload("res://scripts/data.gd")
 const BattleOrders := preload("res://scripts/battle_orders.gd")
@@ -46,6 +47,12 @@ func _ready() -> void:
 	_panel.get_viewport().size_changed.connect(_place)
 	_place.call_deferred()
 	ui.ease_in(_panel)
+	Ticker.add(self, _tick, [1, 2, 4, 8], _where)
+
+
+## Shown: NOW (every frame, as before). Hidden: the fight's middle decides how often it is looked for.
+func _where() -> Variant:
+	return Ticker.Relevance.NOW if _panel.visible else field.get("_focus")
 
 
 func _exit_tree() -> void:
@@ -53,7 +60,9 @@ func _exit_tree() -> void:
 		_panel.queue_free()
 
 
-func _process(_delta: float) -> void:
+## On the one tick (ticker.gd): every frame while the bar shows; hidden, a look at whether the fight came in front,
+## as often as the fight's place matters (on screen near, every frame).
+func _tick(_delta: float) -> void:
 	if _panel == null:
 		return
 	var side: int = field.player_side()

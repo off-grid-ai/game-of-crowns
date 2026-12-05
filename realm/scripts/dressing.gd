@@ -18,7 +18,9 @@ const Works := preload("res://scripts/works.gd")
 const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated small things
 const Kept := preload("res://scripts/kept.gd")  # each piece's mesh made once, kept in a file of its own
 
-static var _meshes := {}  # "kit/model" -> [ArrayMesh, its lowest y in metres] (or [] when it doesn't load)
+## "kit/model" -> [ArrayMesh, its lowest y in metres] (or [] when it doesn't load), on the one cache (cache.gd): let go
+## when no town's batch draws the mesh and none has asked in 120 s (it reads back from its kept file).
+static var _meshes: RefCounted = preload("res://scripts/cache.gd").make("dressing meshes", 120.0, _mesh_parts)
 static var _builder = null
 
 
@@ -38,7 +40,14 @@ static func dress(root: Node3D, ground: Callable, seed: int, pace := Callable(),
 		return {}
 	var file := Kept.path("dressed", kept) if kept != "" else ""
 	if file != "" and Kept.has(file):
-		var got := load(file)
+		# On the one pipeline (assets.gd), the town waiting frame by frame: a load() here held a frame 133 ms (town pan
+		# 2026-12-05). The ticket is held only while it is laid out: the layout is copied into the town's batches.
+		var t: RefCounted = preload("res://scripts/assets.gd").want(PackedStringArray([file]), true)
+		while not t.done():
+			await PerfTools.next_frame(&"dressing:read")
+			if not is_instance_valid(root):
+				return {}
+		var got: Resource = t.of(file)
 		if got != null and got.has_meta("placed"):
 			return await _lay(root, got.get_meta("placed"), got.get_meta("counts", {}), got.get_meta("fronts", []), pace)
 	if kept != "" and preload("res://scripts/world_store.gd").missing("dressing", kept):  # the bake's layout is missing: nothing laid out in play
@@ -317,8 +326,9 @@ static func _fits(root: Node3D, at: Vector3, taken: Array[Vector2], ground_cover
 
 ## A kit model's mesh, baked once, and its lowest y (metres): [] when it doesn't load.
 static func mesh_of(model: String) -> Array:
-	if _meshes.has(model):
-		return _meshes[model]
+	var had: Variant = _meshes.get_or(model)
+	if had is Array:
+		return had
 	var kit := _kit(model)
 	var path := String(kit[0]).replace("%s", model.get_slice("/", 1))  # every %s: a nature-set piece sits in its own folder (meshy/<name>/<name>.glb)
 	var out: Array = []
@@ -332,8 +342,13 @@ static func mesh_of(model: String) -> Array:
 			Kept.keep(m, kept, preload("res://scripts/mesh_cpu.gd").plain(m))  # its bake's plain arrays, never read back
 	if m and m.get_surface_count() > 0:
 		out = [m, m.get_aabb().position.y]
-	_meshes[model] = out
+	_meshes.put(model, out)
 	return out
+
+
+## What a dressing entry is made of, for the cache's rule: its mesh, held once by the entry's array.
+static func _mesh_parts(v: Array) -> Array:
+	return [[v[0], 1]] if not v.is_empty() else []
 
 
 ## Every model the dressing names has its bake started ahead as the realm boots (house_builder.gd bake_ahead), one a

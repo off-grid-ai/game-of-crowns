@@ -6,6 +6,7 @@ extends Control
 ## under whoever holds them now, hosts in the field, towns under siege) once you
 ## draw back past where the land itself can be read.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 signal town_pressed(town: Dictionary)
 signal zoomed_past(center: Vector2)  # zoomed in beyond max_zoom: the tile at the view's centre
 
@@ -195,13 +196,9 @@ func _lands_of() -> Texture2D:
 
 
 ## A siege's ring pulses and an uproar's torch flickers: the painting redraws while one stands.
-func _process(_delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(_delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(_delta)
-	preload("res://scripts/perf_tools.gd").add("realm_map", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame while the painting shows (ticker.gd), nothing while hidden.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed, Ticker.VIEW, self)
 
 
 func _process_timed(_delta: float) -> void:

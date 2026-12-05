@@ -3,21 +3,23 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://v5h5pcadlx8t"
-path="res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.ctex"
+path.bptc="res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.bptc.ctex"
+path.astc="res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={}
 
 [deps]
 
 source_file="res://assets/people/mixamo/cast_old_man/Image_0.png"
-dest_files=["res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.ctex"]
+dest_files=["res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.bptc.ctex", "res://.godot/imported/Image_0.png-6c50160bc72b7505fa8e2e431410892e.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

@@ -592,6 +592,7 @@ func _write_perf() -> void:
 			Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, _frames, _slow,
 			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, render_cpu, render_gpu]
 		head += " caches=[%s]" % preload("res://scripts/cache.gd").report()  # every cache held/evicted (cache.gd)
+		head += " pool=[%s]" % preload("res://scripts/pool.gd").report()  # burst nodes out/parked, made, freed past cap (pool.gd)
 		var view := " view=%dx%d scale=%.2f jobs=%s" % [main.get_viewport().get_visible_rect().size.x, main.get_viewport().get_visible_rect().size.y, main.get_viewport().scaling_3d_scale, ",".join(tallied)]
 		var people_line := func() -> String:
 			var folk: Array = main.get_tree().get_nodes_in_group("people") if walk else []

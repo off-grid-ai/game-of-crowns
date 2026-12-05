@@ -84,6 +84,8 @@ func envoy(id: String) -> Node3D:
 func _decide(delta: float) -> void:
 	if terrain == null or not terrain.built:
 		return  # nothing on the roads until the land stands (terrain.built: the ground's owner says so)
+	if scenes == null or not scenes.has_method("assets_in") or not scenes.assets_in():
+		return  # nor before its travellers' files are in (scenes.gd's ticket): never read on the road
 	var envoy_aw: Object = Engine.get_meta("awareness") if Engine.has_meta("awareness") else null
 	if envoy_aw and scenes and scenes.has_method("rider_on_road") and terrain:
 		_ride_envoys(envoy_aw, delta)

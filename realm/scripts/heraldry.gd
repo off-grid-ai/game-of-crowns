@@ -12,7 +12,10 @@ static func family(surname: String) -> Dictionary:
 		return {}
 	return {"name": "House " + surname}
 
-static var _cache := {}
+## The banner cloths (cloth), the worn paintings (worn) and the hung arms (hung), each on the one cache (cache.gd):
+## let go once nothing in the world wears one and none has asked in 120 s (made again from the painting in a moment).
+const Cache := preload("res://scripts/cache.gd")
+static var _cache: RefCounted = Cache.make("banner cloths", 120.0)
 
 
 ## A house's painted arms (its banner in assets/heraldry), or null if it has none drawn: what its standard, its
@@ -23,10 +26,11 @@ static func arms(house: Dictionary) -> Texture2D:
 
 ## A painted banner (banner-<key>.png) as the world hangs it: muted and darkened like every house colour
 ## (look.json team.banners), made once a banner. null if none is drawn. The Lore and the cards show the painting itself.
-static var _worn := {}
+static var _worn: RefCounted = Cache.make("worn banners", 120.0)
 static func worn(key: String) -> Texture2D:
-	if _worn.has(key):
-		return _worn[key]
+	var had: Variant = _worn.get_or(key)
+	if had is Texture2D:
+		return had
 	var path := "res://assets/heraldry/banner-%s.png" % key
 	if key == "" or not ResourceLoader.exists(path):
 		return null
@@ -40,7 +44,7 @@ static func worn(key: String) -> Texture2D:
 	im.adjust_bcs(float(k.get("value", 0.85)), 1.0, float(k.get("saturation", 0.55)))
 	im.generate_mipmaps()
 	var t := ImageTexture.create_from_image(im)
-	_worn[key] = t
+	_worn.put(key, t)
 	return t
 
 
@@ -53,7 +57,7 @@ static func _wear() -> Dictionary:
 ## worn_arms.gdshader, muted as worn() is, linking the painting so a kept town never carries a copy of it; else a
 ## plain cloth in `colour`. One material a house.
 const WORN := preload("res://scripts/worn_arms.gdshader")
-static var _hung := {}
+static var _hung: RefCounted = Cache.make("hung arms", 120.0)
 static func hung(house: Dictionary, colour: Color) -> Material:
 	var key := slug(house) if not house.is_empty() else ""
 	var path := "res://assets/heraldry/banner-%s.png" % key
@@ -63,15 +67,16 @@ static func hung(house: Dictionary, colour: Color) -> Material:
 		plain.roughness = 0.95
 		plain.albedo_color = colour
 		return plain
-	if _hung.has(key):
-		return _hung[key]
+	var had: Variant = _hung.get_or(key)
+	if had is Material:
+		return had
 	var k := _wear()
 	var m := ShaderMaterial.new()
 	m.shader = WORN
 	m.set_shader_parameter("arms", load(path))
 	m.set_shader_parameter("worn_sat", float(k.get("saturation", 0.55)))
 	m.set_shader_parameter("worn_value", float(k.get("value", 0.85)))
-	_hung[key] = m
+	_hung.put(key, m)
 	return m
 
 
@@ -110,8 +115,9 @@ static func cloth(house: Dictionary, fallback: Color) -> Material:
 	var path := "res://assets/heraldry/banner-%s.png" % key
 	var painted := key != "" and ResourceLoader.exists(path)
 	var cache_key := key if painted else "plain:" + fallback.to_html()
-	if _cache.has(cache_key):
-		return _cache[cache_key]
+	var had: Variant = _cache.get_or(cache_key)
+	if had is Material:
+		return had
 	# Cloth that moves in the wind (banner_cloth.gdshader), turned to face the
 	# camera about its pole.
 	var m := ShaderMaterial.new()
@@ -124,7 +130,7 @@ static func cloth(house: Dictionary, fallback: Color) -> Material:
 		m.set_shader_parameter("use_tex", true)
 	else:
 		m.set_shader_parameter("cloth_color", fallback)
-	_cache[cache_key] = m
+	_cache.put(cache_key, m)
 	return m
 
 
@@ -142,8 +148,10 @@ static var _wind := 1.0
 ## flags stream with the clouds overhead.
 static func set_wind(speed: float) -> void:
 	_wind = clampf(speed / 6.0, 0.0, 2.0)
-	for m in _cache.values():
-		(m as ShaderMaterial).set_shader_parameter("wind", _wind)
+	for k in _cache.keys():
+		var m: ShaderMaterial = _cache.peek(k)
+		if m:
+			m.set_shader_parameter("wind", _wind)
 
 
 ## The house's sigil (a pale silhouette, tinted by the caller), or null if

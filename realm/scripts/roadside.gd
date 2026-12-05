@@ -139,6 +139,8 @@ func _ready_sig() -> String:
 		return ""
 	if not main.roads.settled() or main.towns.building():
 		return ""
+	if not _assets_in():  # its folk's, beasts' and carts' files asked now and still on the loader threads: laid out once in
+		return ""
 	var cs = main.get("countryside")
 	if cs and not (cs.laid() and String(cs.get("_city_sig")) != ""):
 		return ""
@@ -147,6 +149,23 @@ func _ready_sig() -> String:
 	for owner in _d.get("roads", []):
 		n = n * 31 + paths.get(owner, []).size()
 	return "%d:%d" % [n, main.towns.towns.size()]
+
+
+## The roadside's ticket (assets.gd): its folk, horses, beasts, carts' loads and the arms and tools in their hands
+## (roadside.json life holds). Held for the roadside's life: its traffic and sites' life come and go all play long.
+var _assets: RefCounted = null
+func _assets_in() -> bool:
+	if _assets == null:
+		var paths := PackedStringArray()
+		var groups: Dictionary = SceneCache.groups()
+		for g in ["people", "horse", "beasts", "props", "arms"]:
+			paths.append_array(groups.get(g, PackedStringArray()))
+		for kind in (_d.get("kinds", {}) as Dictionary).values():
+			for spec in (kind as Dictionary).get("life", []) if kind is Dictionary else []:
+				if spec is Dictionary and (spec as Dictionary).has("hold"):
+					paths.append(Real.path_of(String(spec["hold"])))
+		_assets = preload("res://scripts/assets.gd").want(paths)
+	return _assets.done()
 
 
 ## Whether the roadside stands whole for the realm as it is: laid out over the whole network, every site raised or read
@@ -949,7 +968,7 @@ func _hold(person: Node3D, component: String) -> void:
 	var path := Real.path_of(component)
 	if skel == null or path == "" or not ResourceLoader.exists(path):
 		return
-	Scenes._hold(skel, "RightHand", (load(path) as PackedScene).instantiate(), Scenes.SWORD_GRIP)
+	Scenes._hold(skel, "RightHand", (SceneCache.of(path) as PackedScene).instantiate(), Scenes.SWORD_GRIP)  # on the ticket (_assets_in)
 
 
 ## A beast of the farm, standing about living its idle life or walking (animals.gd make, the one

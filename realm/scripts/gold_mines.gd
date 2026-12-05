@@ -208,12 +208,33 @@ func _people() -> void:
 	if cam == null:
 		return
 	var near := float(_d.get("near", 40.0))
+	var shown := false
 	for s in _sites.values():
 		var close: bool = not bool(s["spent"]) and int(s.get("city", -1)) >= 0 and cam.global_position.distance_to(s["at"]) < near
 		if close and not s.has("holder"):
-			_people_in(s)
+			if _assets_in():  # its miners' and tools' files in: else peopled on a later look, never read here
+				_people_in(s)
 		elif not close and s.has("holder"):
 			_unpeople(s)
+		shown = shown or s.has("holder")
+	if not shown and not _wanted:
+		_assets = null  # no miners shown: their files go once nothing else holds them (assets.gd IDLE_S)
+	_wanted = false
+
+
+## The miners' ticket (assets.gd): their bodies and the tools in their hands (gold_mines.json jobs holds). Asked when
+## a mine first wants its miners; let go when none is shown.
+var _assets: RefCounted = null
+var _wanted := false  # asked on this look: kept while its reads are out
+func _assets_in() -> bool:
+	_wanted = true
+	if _assets == null:
+		var paths := PackedStringArray(preload("res://scripts/scene_cache.gd").groups().get("people", PackedStringArray()))
+		for job in _d.get("jobs", []):
+			if job is Dictionary and String((job as Dictionary).get("hold", "")) != "":
+				paths.append(Real.path_of(String(job["hold"])))
+		_assets = preload("res://scripts/assets.gd").want(paths)
+	return _assets.done()
 
 
 func _people_in(s: Dictionary) -> void:
@@ -258,4 +279,4 @@ func _hold(person: Node3D, component: String) -> void:
 	var path := Real.path_of(component)
 	if skel == null or path == "" or not ResourceLoader.exists(path):
 		return
-	Scenes._hold(skel, "RightHand", (load(path) as PackedScene).instantiate(), Scenes.SWORD_GRIP)
+	Scenes._hold(skel, "RightHand", (preload("res://scripts/scene_cache.gd").of(path) as PackedScene).instantiate(), Scenes.SWORD_GRIP)  # on the ticket (_assets_in)

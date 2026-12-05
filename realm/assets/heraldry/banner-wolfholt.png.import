@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://snek387es08d"
-path="res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.ctex"
+path.bptc="res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.bptc.ctex"
+path.astc="res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-wolfholt.png"
-dest_files=["res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.ctex"]
+dest_files=["res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.bptc.ctex", "res://.godot/imported/banner-wolfholt.png-48c30df83334f9cea021e09a6157581b.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

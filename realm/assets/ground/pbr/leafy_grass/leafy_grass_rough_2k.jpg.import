@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bs14cu6ulmc27"
-path="res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.ctex"
+path.bptc="res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.bptc.ctex"
+path.astc="res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/leafy_grass/leafy_grass_rough_2k.jpg"
-dest_files=["res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.ctex"]
+dest_files=["res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.bptc.ctex", "res://.godot/imported/leafy_grass_rough_2k.jpg-287caffd1d4ac8b3713bcf7fb4921bef.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

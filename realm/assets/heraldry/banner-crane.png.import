@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bd7wrbwdt3818"
-path="res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.ctex"
+path.bptc="res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.bptc.ctex"
+path.astc="res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-crane.png"
-dest_files=["res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.ctex"]
+dest_files=["res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.bptc.ctex", "res://.godot/imported/banner-crane.png-4cf99c45de5e13ae94f0dd687dbc9aec.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

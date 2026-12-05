@@ -49,6 +49,21 @@ static func dress(host: Node, main: Node, xf: Transform3D, sp: Dictionary, colou
 	if not on():
 		return
 	var K: Dictionary = Data.read("castle_folk")
+	# Its own ticket (assets.gd), on the castle's record of its people (castle_life: freed with them): the men, the
+	# horses, the props and the arms, and the butts' kit model (props/yard is no group: it was read cold). Dressed once in.
+	var paths := PackedStringArray()
+	var groups: Dictionary = preload("res://scripts/scene_cache.gd").groups()
+	for g in ["people", "horse", "props", "arms"]:
+		paths.append_array(groups.get(g, PackedStringArray()))
+	var butt_row: Array = (K.get("archers", {}) as Dictionary).get("butt", [])
+	if butt_row.size() >= 2:
+		paths.append(_prop_path(String(butt_row[0])))
+	var assets: RefCounted = preload("res://scripts/assets.gd").want(paths)
+	d["folk_assets"] = assets
+	if not assets.done():
+		await assets.ready
+		if not is_instance_valid(host):
+			return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(K.get("seed", 77))
 	var people: Object = main.scenes.people
@@ -246,12 +261,16 @@ static func dress(host: Node, main: Node, xf: Transform3D, sp: Dictionary, colou
 		_shuttle(groom, stable_at + lane, gate_in + lane, "Walk", rng, float(Gr.get("pace", 0.15)), i * 4.0, horse)
 
 
-static func _prop(name: String, size: float) -> Node3D:
-	# "kit/model" names a kit in dressing.json kits (yard/archery_target); a bare name is the props kit's.
-	var path: String = PROPS % name
+## A prop's file: "kit/model" names a kit in dressing.json kits (yard/archery_target); a bare name is the props kit's.
+static func _prop_path(name: String) -> String:
 	if name.contains("/"):
 		var kit: Array = (Data.value("dressing", "kits", {}) as Dictionary).get(name.get_slice("/", 0), [PROPS])
-		path = String(kit[0]) % name.get_slice("/", 1)
+		return String(kit[0]) % name.get_slice("/", 1)
+	return PROPS % name
+
+
+static func _prop(name: String, size: float) -> Node3D:
+	var path := _prop_path(name)
 	if not ResourceLoader.exists(path):
 		return null
 	var n: Node3D = (preload("res://scripts/scene_cache.gd").of(path) as PackedScene).instantiate()

@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dg1aj6755xnaw"
-path="res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.ctex"
+path.bptc="res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.bptc.ctex"
+path.astc="res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/coast_sand_01/coast_sand_01_rough_2k.jpg"
-dest_files=["res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.ctex"]
+dest_files=["res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.bptc.ctex", "res://.godot/imported/coast_sand_01_rough_2k.jpg-3b7b5d43a51c53f796e0065b8989484d.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

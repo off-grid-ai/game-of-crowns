@@ -236,6 +236,8 @@ func _refresh() -> void:
 				a["node"].queue_free()  # its Mover's crowd agent with it
 			crowds.erase(id)
 			talk.forget(id)
+	if crowds.is_empty() and _spawning.is_empty():
+		_assets = null  # no crowd shown: its files go once nothing else holds them (assets.gd IDLE_S)
 
 
 ## Once a second: the town's walk map is baked afresh when the town is rebuilt
@@ -307,6 +309,7 @@ func _house_colour(owner: int) -> Color:
 
 ## Towns whose crowd is being made, a few people a frame (_spawn).
 var _spawning := {}
+var _assets: RefCounted = null  # the crowd's ticket (assets.gd), held while any crowd stands or is being made
 ## A town's crowd is made from the frame's one staging pot (ViewTier.spend_ok; camera.json view_tier.stage_ms): a whole town at once held one frame 400 ms (FPS P0, the supervisor's fps1 run: "spent: villagers 396").
 
 
@@ -318,7 +321,12 @@ func _spawn(id: int) -> void:
 	# chronicle 2026-12-04 18:16: one villager's make held a frame 1.6 s while the boot's reads were out). The crowd
 	# waits, frame by frame, until every model and the moves' library are held (tools/villagers_spawn_probe.gd).
 	People.warm()
-	while not SceneCache.done() or Jobs.status(People.LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	# Its own ticket (assets.gd): the bodies, their hair and dye masks, and what they carry in hand. Held while any
+	# town's crowd stands (_refresh lets it go when none does).
+	if _assets == null:
+		_assets = SceneCache.want(["people", "arms"])
+	var assets: RefCounted = _assets
+	while not assets.done() or Jobs.status(People.LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"villagers:reads")
 		if not towns.towns.has(id) or not is_instance_valid(towns.towns[id]["node"]):
 			_spawning.erase(id)

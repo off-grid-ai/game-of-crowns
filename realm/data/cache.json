@@ -1,0 +1,4 @@
+{
+ "_": "The caches' one shared limit (scripts/cache.gd). video_budget_mb: once the card's video memory in use (Performance RENDER_VIDEO_MEM_USED) is past this, the sweep lets go of entries nothing else holds, least recently used first across every cache, whatever their idle time (P8, 2026-12-05). 6000 leaves room under the ~8 GB this machine gives the one drawn game; 0 turns it off.",
+ "video_budget_mb": 6000
+}

@@ -8,6 +8,7 @@ extends Node
 ## grows, is read back or its life is set; castle_life's bailey houses; units.gd's ships): nothing watches the tree.
 ## The army's armour uses the same shader (team_colour.gdshader). On with look.json team.on.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const Data := preload("res://scripts/data.gd")  # the one loader of realm/data (data.gd)
 const SHADER := preload("res://scripts/team_colour.gdshader")
 const CameraRig := preload("res://scripts/camera_rig.gd")
@@ -222,20 +223,14 @@ func _town_of(n: Node) -> int:
 	return -1
 
 
-## Every half second: each town's holder colour, eased toward it over a season.
-func _process(delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(delta)
-	preload("res://scripts/perf_tools.gd").add("team_colour", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every half second on the one tick (ticker.gd), whatever is seen: each town's holder colour, eased toward it over a
+## season. The ticker's delta is the real time since the last call; it is kept while the mirror isn't made yet.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed, [0.5, 0.5, 0.5, 0.5])
 
 
 func _process_timed(delta: float) -> void:
 	_tick += delta
-	if _tick < 0.5:
-		return
 	if main.awareness == null:
 		return  # the realm's mirror isn't made yet (main.gd makes it after the view): nothing to colour by
 	var dt := _tick

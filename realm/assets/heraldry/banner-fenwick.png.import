@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c3hh743fegtpn"
-path="res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.ctex"
+path.bptc="res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.bptc.ctex"
+path.astc="res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/heraldry/banner-fenwick.png"
-dest_files=["res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.ctex"]
+dest_files=["res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.bptc.ctex", "res://.godot/imported/banner-fenwick.png-e6921fcdd2786a75169545f8545f523c.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

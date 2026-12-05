@@ -6,6 +6,7 @@ extends Node
 ## it never hears their voice and mistakes it for yours. Godot's own blocks: a
 ## muted bus with AudioEffectCapture (to hear the level) and AudioEffectRecord.
 
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 signal utterance(wav: PackedByteArray)  # you said something and stopped
 signal state_changed(state: String)  # "listening" | "hearing" | "waiting" | "off"
 
@@ -44,13 +45,10 @@ func stop() -> void:
 	_become("off")
 
 
-func _process(delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_timed(delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_timed(delta)
-	preload("res://scripts/perf_tools.gd").add("mic", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+## Every frame on the one tick (ticker.gd): the capture buffer is drained as it fills, and the quiet is timed by the
+## real time between calls.
+func _enter_tree() -> void:
+	Ticker.add(self, _process_timed)
 
 
 func _process_timed(delta: float) -> void:

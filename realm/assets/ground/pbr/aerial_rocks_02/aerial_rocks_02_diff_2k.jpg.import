@@ -3,20 +3,22 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkxhe2hw56m45"
-path="res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.ctex"
+path.bptc="res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.bptc.ctex"
+path.astc="res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/ground/pbr/aerial_rocks_02/aerial_rocks_02_diff_2k.jpg"
-dest_files=["res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.ctex"]
+dest_files=["res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.bptc.ctex", "res://.godot/imported/aerial_rocks_02_diff_2k.jpg-ba86c4aad7ac4ce6d37ce84e9790fb6c.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

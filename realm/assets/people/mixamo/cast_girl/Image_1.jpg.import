@@ -3,21 +3,23 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://d4vg0l3tx74s"
-path="res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.ctex"
+path.bptc="res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.bptc.ctex"
+path.astc="res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.astc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={}
 
 [deps]
 
 source_file="res://assets/people/mixamo/cast_girl/Image_1.jpg"
-dest_files=["res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.ctex"]
+dest_files=["res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.bptc.ctex", "res://.godot/imported/Image_1.jpg-5dc64138027d15d65670ad0a4a88809a.astc.ctex"]
 
 [params]
 
-compress/mode=0
-compress/high_quality=false
+compress/mode=2
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
