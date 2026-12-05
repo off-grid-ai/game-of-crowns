@@ -208,7 +208,7 @@ static func peak(node: Node3D) -> Variant:
 				xf = (n as Node3D).transform * xf
 			n = n.get_parent()
 		for s in mi.mesh.get_surface_count():
-			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+			for v: Vector3 in preload("res://scripts/mesh_cpu.gd").arrays(mi.mesh, s)[Mesh.ARRAY_VERTEX]:  # its CPU copy: never a render-thread read per piece
 				var w := xf * v
 				if top == null or w.y > (top as Vector3).y:
 					top = w
