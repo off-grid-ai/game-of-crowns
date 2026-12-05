@@ -25,6 +25,12 @@ func _run() -> void:
 	var kit: Dictionary = forest.kit_meshes()  # path -> [near, far]: the far copy is what the card and map tiers stood for
 	var vp := SubViewport.new()
 	vp.transparent_bg = true
+	# Drawn at full size with no upscaler and no screen-space AA: the project's own (project.godot scaling_3d MetalFX
+	# at 0.67, FSR where Metal isn't, and FXAA) write every pixel opaque, so the atlas lost its cut-out and each far
+	# card stood as a dark square (2026-12-05: the raw capture's alpha was 255 everywhere, before the dilate).
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = 1.0
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.own_world_3d = true
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR

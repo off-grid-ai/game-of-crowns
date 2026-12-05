@@ -82,7 +82,10 @@ func bake_texture(maper:MapBaker):
 	maper.viewport_setup(view_port)
 	map_baker_process_materials(maper,bake_scene)
 	prepare_scene()
-	await RenderingServer.frame_post_draw 
+	# Game of Crowns: a few drawn frames, not one, before the capture. Read after one, the target still held the pass
+	# before's materials: every normal and ORM atlas was the albedo again on Linux, the first four on the Mac (2026-12-05).
+	for i in 3:
+		await RenderingServer.frame_post_draw
 	
 	if maper.setup_postprocess_plane(masking.mesh,bake_camera):
 		masking.visible = true
