@@ -36,6 +36,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | T15 | Mill wheels turned on the CPU every frame | works.gd 405-450 | D F | open: shader |
 | T16 | Roadside life: up to `most_sites` sites' bodies and minds in one unpaced call (140 ms); a sig string every frame | roadside.gd 762-830, 118 | C A F | fixed: peopling paced 670cf0b1; a road or town in the reign re-lays only the sites that changed, not every site (this round, roadside.watch 156-196 ms) |
 | T17 | Visibility ranges set on every Life child in play | town_life.gd 1021-1029 | F A | open: in the kept Life |
+| T18 | A worker thread called `propagate_notification()` on /root while a town was raised; the engine crashed (signal 11) a moment later | towns.gd 487 `_raise` | bug | open: seen once in ten runs (headless, 2026-12-05 rc-2); find which call leaves the main thread |
 
 ## Minds, armies, crowds and animation
 
@@ -50,7 +51,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | M7 | Battle runners steer every frame off screen (the UNSEEN_S rule never applies to steering) | army_field.gd 908-917; mover.gd 1113 | B G |in work (this round): a steering fighter out of sight steps four times a second, carrying what he is owed (people.json lod.steer_unseen_s) |
 | M8 | Crowd flush reads every member's transform every frame; one batch per body kind per town, culled whole | vat_crowd.gd 382-388; bulk.gd 311-318 | D E F | open: dirty list; batches by cell |
 | M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | open: bake formations; pace |
-| M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H | open |
+| M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H |fixed: a moving batch's box fitted again to its copies once they have each moved about twice |
 | M11 | A `_process` per walker; carts scan all people every 0.1 s | mover.gd 852-870, 1081 | F | open |
 | M12 | Per-man state machines built from JSON and updated every frame anywhere | army_mind.gd; army_assault.gd 183 | A F G | open |
 | M13 | VAT addon: an empty `_process` per regiment; one fade tween per man | addons/godot_vat 107; army_field.gd | H F | open |
@@ -90,7 +91,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 |---|---|---|---|---|
 | W1 | Land use rebuilt on every launch (fields, soil paint, crops, hedges, fellings) outside the bake and outside `WorldStore.missing` | land_use.gd 211-317; land3d.gd 847-870 | A C H | open: bake per tile |
 | W2 | Ground paint as ~1000 Decals a town plus road and wear decals drawn out to 175-210 units | terrain.gd 1152; roads.gd 1119; wear.gd 222 | E D | open: into Terrain3D maps / a ground shader |
-| W3 | A texture per size for every field, road and square (132 files, 261 MB); new ones drawn per pixel on the main thread | terrain.gd 1240-1310; kept_texture.gd | A C E | open: tiling in a shader |
+| W3 | A texture per size for every field, road and square (132 files, 261 MB); new ones drawn per pixel on the main thread | terrain.gd 1240-1310; kept_texture.gd | A C E | in work (this round): in play a length the bake never made takes the nearest kept one (a road stretch trimmed at a town held a frame ~1 s, battle and siege runs at 125 s); tiling in a shader still the end state |
 | W4 | Rain and winter add a second pass over every building (material_overlay) and every leaf (next_pass) | weather_fx.gd 241-277; terrain.gd 229-246 | E G F | open: read the wet/snow globals in the shaders |
 | W5 | Wear: walks all people every 0.25 s; uploads decal textures every 3 s | wear.gd 67, 109, 222 | G F H E | open |
 | W6 | Showing/hiding a town's Life re-keys every nav chunk round it, though Life is never carved | ground.gd 1020-1033; nav_world.gd 1317 | H F | fixed 0ac0aa0d: only town bins whose space flips re-key |

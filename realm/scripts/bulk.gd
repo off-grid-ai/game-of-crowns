@@ -127,10 +127,25 @@ static func move(handle: int, place: Transform3D) -> void:
 	if w.is_empty():
 		return
 	var s: Dictionary = _sets[w[0]]
-	(s["xfs"] as Array)[w[1]] = place
+	var xfs: Array = s["xfs"]
+	xfs[w[1]] = place
 	var mm := (s["mmi"] as MultiMeshInstance3D).multimesh
 	mm.set_instance_transform(w[1], place)
 	_hold(s, mm.mesh, place)
+	# A batch that moves (a march's blots, carts) has its box fitted again to where its copies stand once they have
+	# moved about twice each (audit M10: the box only grew along the march, so it was never culled); the refit's walk
+	# over the copies is shared out over those moves.
+	s["moves"] = int(s.get("moves", 0)) + 1
+	if int(s["moves"]) >= maxi(32, xfs.size() * 2):
+		s["moves"] = 0
+		var mesh_box := mm.mesh.get_aabb()
+		var box := AABB()
+		for j in xfs.size():
+			var x: Transform3D = xfs[j]
+			var b: AABB = (x * mesh_box).expand(x.origin)
+			box = b if j == 0 else box.merge(b)
+		s["box"] = box
+		mm.custom_aabb = box
 
 
 ## The batch's box and detail made to hold a copy at `place`: its box only as large as its copies (with the land's
