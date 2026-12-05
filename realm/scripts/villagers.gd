@@ -462,10 +462,27 @@ func _exit_tree() -> void:
 func _give_way() -> void:
 	if Mover.travellers.is_empty():
 		return
+	# Each town's standing folk are set only against the travellers inside their own box (grown by SPACE), and a town
+	# with none there is passed by (M17: every villager of every town against every traveller, four times a second).
 	for id in crowds:
+		var standing: Array = []
+		var box := Rect2()
 		for a in crowds[id]:
 			if a["placed"] and (a["node"] as Node3D).visible and PackedVector2Array(a["route"]).is_empty():
-				_make_way(a, Mover.travellers)
+				var p: Vector3 = (a["node"] as Node3D).global_position
+				box = Rect2(p.x, p.z, 0, 0) if standing.is_empty() else box.expand(Vector2(p.x, p.z))
+				standing.append(a)
+		if standing.is_empty():
+			continue
+		box = box.grow(SPACE)
+		var near: Array[Node3D] = []
+		for o in Mover.travellers:
+			if is_instance_valid(o) and box.has_point(Vector2(o.global_position.x, o.global_position.z)):
+				near.append(o)
+		if near.is_empty():
+			continue
+		for a in standing:
+			_make_way(a, near)
 
 
 func _random_spot(center: Vector3, rng: RandomNumberGenerator, rmin: float, rmax: float) -> Vector3:
