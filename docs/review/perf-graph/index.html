@@ -103,7 +103,7 @@ td.id{font-weight:700;white-space:nowrap}
 <div data-view="changes">
 <section class="band">
 <h1>Battles stutter because of work that lands in the middle of the fight, not the fight itself</h1>
-<p class="state" id="upd">Last updated 5 December 2026, after the warm-up memory A/B: 9 small fixes and 5 big ones pushed today.</p>
+<p class="state" id="upd">Last updated 5 December 2026, after the staging-buffer A/B: 9 small fixes and 5 big ones pushed today.</p>
 <p class="lede">Every open perf change in Game of Crowns, wired to what the player feels and to the files it touches. Hover or tap a fix to light its wires. Red files are touched by both this session and the small-fixes thread, so their order matters. Measured 5 December 2026 on the drawn battle, siege and town-pan runs.</p>
 <div class="figs">
 <div class="fig1 key"><b>1 in 18</b><span>battle frames over 50 ms (was 1 in 8 this morning)</span></div>
@@ -148,7 +148,7 @@ const CH=[
  {id:"B17",t:"Rare long freeze after a battle",o:"me",s:"Watching, timers in",c:"13 s, seen rarely",sym:["battle"],f:["army_field.gd"]},
  {id:"LOAD",t:"Boot work done in single frames",o:"me",s:"Cause found: behind the loading card",c:"0.5–2.8 s frames, longer loading",sym:["load"],f:["castle_life.gd","town_life.gd","land3d.gd","forest.gd","army_visual.gd","main.gd"]},
  {id:"T12",t:"Far towns freed a piece at a time",o:"me",s:"Fixed · 9e442ece",c:"one-frame free",sym:["play","mem"],f:["towns.gd"],done:true},
- {id:"TITLE",t:"4.45 GB held at the title with no warm-up",o:"me",s:"Next: measure terrain, lighting, shadows",c:"4.45 GB video memory",sym:["mem"],f:["terrain.gd","land3d.gd","project.godot"]},
+ {id:"TITLE",t:"4.45 GB held at the title with no warm-up",o:"me",s:"Staging buffer ruled out; lighting split measuring next",c:"4.45 GB video memory",sym:["mem"],f:["terrain.gd","land3d.gd","project.godot"]},
  {id:"WARM",t:"Startup loads every model and never lets go",o:"me",s:"Measured: ~800 MB, not the big holder",c:"5.25 GB video memory at the title",sym:["mem","load"],f:["main.gd","scene_cache.gd","realistic.gd","jobs.gd"]},
  {id:"TEX",t:"Huge textures: 4096 px weapons, a 127-texture wheelbarrow, no size limits",o:"me",s:"Cause found",c:"~1.9 GB video memory",sym:["mem"],f:["weapons.gd","assets"]},
  {id:"OFF",t:"Towns off to the side stay whole",o:"me",s:"Fixed · 9e442ece (pan memory flat)",c:"+1.3 GB memory over a pan",sym:["mem"],f:["towns.gd"],done:true},

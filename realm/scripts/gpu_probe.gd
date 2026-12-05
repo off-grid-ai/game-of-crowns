@@ -39,8 +39,11 @@ static func step(main: Node, w: PackedStringArray, out: String) -> String:
 				mean += v
 			mean /= s.size()
 			var med := s[s.size() / 2]
-			var line := "%s,%.2f,%.2f,%.2f,%.2f,%dx%d" % [label, med, mean, s[0], s[s.size() - 1],
-				vp.get_texture().get_width(), vp.get_texture().get_height()]
+			var mb := func(k: int) -> int: return int(RenderingServer.get_rendering_info(k) / 1048576)
+			var line := "%s,%.2f,%.2f,%.2f,%.2f,%dx%d,video %dMB,textures %dMB,buffers %dMB" % [label, med, mean, s[0], s[s.size() - 1],
+				vp.get_texture().get_width(), vp.get_texture().get_height(),
+				mb.call(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED), mb.call(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED),
+				mb.call(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED)]
 			var path := out + "/gpu.csv"
 			var f := FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
 			f.seek_end()
