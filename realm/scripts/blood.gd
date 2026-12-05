@@ -17,21 +17,33 @@ static var MAX_STAINS: int = int(preload("res://scripts/data.gd").num("battle", 
 
 static var _stains: Array = []
 static var _drop_mat: StandardMaterial3D
+static var _idle := {}  # parent instance id -> its emitters that have finished their burst (B10: a new one per blow)
+static var _quads := {}  # unit -> the drop's quad at that scale, shared
 
 
-## A blow that drew blood: drops thrown along `dir` from `at` (the wound), and
-## a spatter laid on the ground `ground_y` a little way beyond it.
-static func spray(parent: Node, at: Vector3, dir: Vector3, ground_y: float, unit: float) -> void:
-	dir.y = 0
-	dir = dir.normalized() if dir.length() > 0.001 else Vector3.FORWARD
+## An emitter under `parent` to burst from: one of its idle ones, else a new one, kept for the next blow. Each has its
+## own process material (its direction is set per blow), made once with it.
+static func _emitter(parent: Node, unit: float) -> GPUParticles3D:
+	var pid := parent.get_instance_id()
+	var free: Array = _idle.get(pid, [])
+	while not free.is_empty():
+		var e: Variant = free.pop_back()
+		if is_instance_valid(e) and (e as Node).get_parent() == parent:
+			var q: GPUParticles3D = e
+			if q.get_meta(&"unit", 0.0) == unit:
+				return q
+			q.queue_free()  # another scale: let go, made again below
+	for id in _idle.keys():  # parents gone: their lists go too
+		if not is_instance_id_valid(id):
+			_idle.erase(id)
 	var p := GPUParticles3D.new()
+	p.set_meta(&"unit", unit)
 	p.one_shot = true
 	p.amount = 36
 	p.lifetime = 0.9
 	p.explosiveness = 0.95
 	p.local_coords = false
 	var m := ParticleProcessMaterial.new()
-	m.direction = (dir + Vector3.UP * 0.35).normalized()
 	m.spread = 28.0
 	m.initial_velocity_min = 1.2 * unit
 	m.initial_velocity_max = 3.2 * unit
@@ -41,15 +53,36 @@ static func spray(parent: Node, at: Vector3, dir: Vector3, ground_y: float, unit
 	m.anim_offset_max = 1.0  # each drop a different patch of the sheet
 	m.color = Color(0.55, 0.05, 0.04)
 	p.process_material = m
-	var q := QuadMesh.new()
-	q.size = Vector2.ONE * 0.05 * unit
-	q.material = _drops()
-	p.draw_pass_1 = q
+	if not _quads.has(unit):
+		var quad := QuadMesh.new()
+		quad.size = Vector2.ONE * 0.05 * unit
+		quad.material = _drops()
+		_quads[unit] = quad
+	p.draw_pass_1 = _quads[unit]
 	p.visibility_aabb = AABB(Vector3.ONE * -2.0 * unit, Vector3.ONE * 4.0 * unit)
+	p.emitting = false
 	parent.add_child(p)
+	p.finished.connect(func() -> void:
+		if is_instance_valid(p) and is_instance_valid(parent):
+			(_idle.get_or_add(pid, []) as Array).append(p))
+	return p
+
+
+## A blow that drew blood: drops thrown along `dir` from `at` (the wound), and
+## a spatter laid on the ground `ground_y` a little way beyond it.
+static func spray(parent: Node, at: Vector3, dir: Vector3, ground_y: float, unit: float) -> void:
+	var t0 := Time.get_ticks_usec()
+	_spray(parent, at, dir, ground_y, unit)
+	preload("res://scripts/perf_tools.gd").add("blood.spray", Time.get_ticks_usec() - t0)  # a blow's blood (GOC_PERF_PROBE)
+
+
+static func _spray(parent: Node, at: Vector3, dir: Vector3, ground_y: float, unit: float) -> void:
+	dir.y = 0
+	dir = dir.normalized() if dir.length() > 0.001 else Vector3.FORWARD
+	var p := _emitter(parent, unit)
+	(p.process_material as ParticleProcessMaterial).direction = (dir + Vector3.UP * 0.35).normalized()
 	p.global_position = at
-	p.emitting = true
-	p.finished.connect(p.queue_free)
+	p.restart()  # one_shot: a burst from here, then back to the parent's idle emitters (finished)
 	# Where the spray comes down: a spatter thrown out the way the blow went.
 	var land := Vector3(at.x, ground_y, at.z) + dir * 0.55 * unit
 	Later.after(parent, 0.3, func():

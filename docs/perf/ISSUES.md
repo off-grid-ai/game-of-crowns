@@ -73,7 +73,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | B7 | The battle runs on for a whole season after the day: minds, runners, figure writes, skinned men | army_field.gd `_aftermath` | H G | fixed (this round): minds stopped and runners freed at once; hosts and near men stopped once the living fade |
 | B8 | Field blots never move with the men | army.gd 1112; field_host.gd | H | open |
 | B9 | ~100 draws: a MultiMesh, VAT material, banner, bar and decal per 8-man troop | army.gd 1039-1092; army_banners.gd | D F | open: one MultiMesh per side and kit |
-| B10 | Siege arrows a node + tween each; blood a new GPUParticles3D + material per blow | scenes.gd 450-475; blood.gd | A F D H | open: the `_fly` pool; pooled emitters |
+| B10 | Siege arrows a node + tween each; blood a new GPUParticles3D + material per blow | scenes.gd 450-475; blood.gd | A F D H | blood fixed: a parent's finished emitters are reused (one process material each, the drop quad shared per scale), no node made and freed per blow; tools/small_fixes_probe.gd: 12 blows after a burst keep 12 emitters, 172 us against 367 us the old way; the siege arrows' _fly pool still open |
 | B11 | `Data.num` split its path on every call, inside per-man loops | data.gd | F | fixed 49bdfd93: every file and path found once |
 | B12 | The storm host ticks every frame all siege long, wherever the lens is | army_field.gd 1420-1446 | G F | in work (this round): off screen 4 Hz; a siege's camp, garrison and assault raised a piece a frame (siege.gd `_pace`) |
 | B13 | Two field searches; the synchronous one still used by the test aid and shot harness | battle.gd 150-209 | C H | open |
