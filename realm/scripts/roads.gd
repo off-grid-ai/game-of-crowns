@@ -875,6 +875,15 @@ func ways_rev_in(area: Rect2) -> int:
 	return n
 
 
+## What the roads over `area` are (world XZ): the stretches touching it, in a fixed order, hashed. The same roads give
+## the same number in the bake and in play, however they came to be laid (ways_rev_in counts the changes, so it
+## differs between a run that routed the roads and one that read them back).
+func ways_sig_in(area: Rect2) -> int:
+	var ways := segments_in(area).map(func(st: Array) -> String: return var_to_str(st))
+	ways.sort()
+	return hash(ways)
+
+
 ## Every stretch of road and track laid, as [from, to (world XZ), half width]: the navigation's ways (nav_world.gd).
 func segments() -> Array:
 	var out: Array = []

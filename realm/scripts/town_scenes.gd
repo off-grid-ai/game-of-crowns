@@ -525,7 +525,10 @@ static func open_spots(root: Node3D, apart_m: float, within: float) -> Array:
 	# roadside hamlet's) asked every town's spots again (profiled in play: this search 4.1 ms a frame).
 	var g := root.global_position
 	var area := Rect2(g.x - pr, g.z - pr, pr * 2.0, pr * 2.0)
-	var key := hash([apart_m, within, pr, feats, int(roads.ways_rev_in(area)) if roads is Object and is_instance_valid(roads) and roads.has_method("ways_rev_in") else 0])
+	# The roads by what they are (ways_sig_in), not by how often they changed: keyed by the change count, the spots the
+	# bake kept with each Life (people_store.gd ROOT_METAS) never matched in play, which read its roads back, and every
+	# town worked its spots out again (anchor.stops 81-139 ms; audit 2026-12-05, T5).
+	var key := hash([apart_m, within, pr, feats, int(roads.ways_sig_in(area)) if roads is Object and is_instance_valid(roads) and roads.has_method("ways_sig_in") else 0])
 	var kept: Dictionary = root.get_meta("open_spots", {})
 	if kept.has(key):
 		return (kept[key] as Array).duplicate()
