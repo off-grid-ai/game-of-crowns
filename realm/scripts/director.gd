@@ -21,13 +21,20 @@ var terrain: Node3D
 var towns: Node3D
 var ui: CanvasLayer
 const Awareness := preload("res://scripts/awareness.gd")  # the view's one store: the realm's records (rec)
-var active := false
+var active := false:  # only an active director has work each frame: processing follows it (U14)
+	set(v):
+		active = v
+		set_process(v)
 var _idle := 0.0
 var _shot_left := 0.0
 var _last_turn := -1  # the last shot's turn (camera.json shots.turns), not used twice running
 var _follow: Node3D  # what this shot travels with (a convoy's wagon, a rider's horse, a villager)
 var _last_key := ""
 var _soon := -1.0  # seconds until the camera goes to look, after the court closes; -1: not asked
+
+
+func _ready() -> void:
+	set_process(active)
 
 
 func _input(event: InputEvent) -> void:

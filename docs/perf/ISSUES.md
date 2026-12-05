@@ -122,7 +122,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | U11 | Town labels sorted, projected and measured every moving frame | map_labels.gd 63-100 | F | open (eased by U1) |
 | U12 | `_sync_pass` work when nothing changed; /court every second | main.gd 1228-1347 | F | open |
 | U13 | Music mood scans towns and players at 4 Hz | main.gd 1020-1052 | F | open |
-| U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | open |
+| U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | fixed: the director processes only while active (a setter on active); a map seat sets visible and scale only when they change. Drawn A/B /tmp/goc-small-3base vs -2: director 0.0060 ms/call to not processed, map_seat 0.0040 to 0.0020 ms/call |
 | U15 | Chronicle entries and the minimap's seen-scenes never pruned | chronicle_panel.gd 90; minimap.gd 95 | H |won't fix: the entries are the book of the reign's record, and the seen keys are a few short strings a turn |
 | U16 | Voice clips turned into audio on the main thread | bridge.gd 163-170 | B | open |
 

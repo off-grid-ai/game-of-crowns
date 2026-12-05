@@ -14,6 +14,7 @@ const Data := preload("res://scripts/data.gd")
 @export var _ref := 40.0
 @export var _most := 4.0
 @export var _base := 1.0
+var _k := -1.0  # the scale last set (U14)
 
 
 ## Built over a seat's castle: the keep `keep_h` world units tall (towns.json map_seat.keep), its standard over it.
@@ -66,6 +67,11 @@ func _process_timed(_delta: float) -> void:
 	if cam == null:
 		return
 	var d := cam.global_position.distance_to(global_position)
-	visible = d >= _from
-	if visible:
-		scale = Vector3.ONE * clampf(d / _ref, 1.0, _most)
+	var show := d >= _from
+	if show != visible:
+		visible = show  # set only on a change: a write marks the node and its children dirty (U14)
+	if show:
+		var k := clampf(d / _ref, 1.0, _most)
+		if absf(k - _k) > 0.002:
+			_k = k
+			scale = Vector3.ONE * k

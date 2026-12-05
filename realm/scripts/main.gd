@@ -1226,8 +1226,7 @@ func _sync_step() -> void:
 
 
 func _sync_pass(d: Dictionary) -> void:
-	director.set_process(not _shot.has("path") or _shot.get("director", false))
-	if _shot.get("director", false) and not director.active:
+	if _shot.get("director", false) and not director.active:  # the director processes only while active (director.gd, U14)
 		director.start()
 	_reign_id = String((awareness.rec("reign", {}) as Dictionary).get("id", ""))
 	_world_turn = int(awareness.rec("turn", 0))
