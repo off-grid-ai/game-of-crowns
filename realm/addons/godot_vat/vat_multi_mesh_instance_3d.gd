@@ -67,6 +67,7 @@ func _validate_property(property: Dictionary) -> void: # update the config warni
 		property.usage = PROPERTY_USAGE_NO_EDITOR
 	
 func _ready() -> void:
+	set_process(not _fades.is_empty())  # only while a fade runs (M13)
 	if multimesh:
 		multimesh.instance_count = 0
 		multimesh.transform_format = MultiMesh.TRANSFORM_3D
@@ -104,8 +105,27 @@ func _ready() -> void:
 			i += 1
 
 		
+# Game of Crowns (M13): the plugin's empty _process ran every frame for every regiment, and each man's fade was a
+# Tween of its own. The fades are kept here and stepped together; the node processes only while one runs.
+var _fades := {}  # instance id -> [from, to, delay left, duration, elapsed]
+
 func _process(delta: float) -> void:
-	pass
+	for id: int in _fades.keys():
+		var f: Array = _fades[id]
+		if f[2] > 0.0:
+			f[2] -= delta
+			continue
+		f[4] += delta
+		var k: float = clampf(f[4] / maxf(f[3], 0.0001), 0.0, 1.0)
+		_do_tween_fade(lerpf(f[0], f[1], k), id)
+		if k >= 1.0:
+			_fades.erase(id)
+	if _fades.is_empty():
+		set_process(false)
+
+func _fade(instance_id: int, to: float, time: float, delay: float) -> void:
+	_fades[instance_id] = [_custom_of(instance_id).a, to, delay, time, 0.0]
+	set_process(true)
 
 #region instanced helper functions
 
@@ -197,12 +217,7 @@ func fade_out_instance(instance_id: int, fade_out_time: float = 1.0, start_delay
 	var custom_data: Color = _custom_of(instance_id)
 	if custom_data.a < 0: return
 	
-	var fade_tween = create_tween()
-	fade_tween.tween_method(
-		_do_tween_fade.bind(instance_id),
-		_custom_of(instance_id).a,
-		0,
-		fade_out_time).set_delay(start_delay)
+	_fade(instance_id, 0.0, fade_out_time, start_delay)
 
 ## Fade in a specific instance.[br][br]
 ## [param instance_id] is the specific instance to fade in.[br]
@@ -215,12 +230,7 @@ func fade_in_instance(instance_id: int, fade_in_time: float = 1.0, start_delay: 
 	var custom_data: Color = _custom_of(instance_id)
 	if custom_data.a >= 1: return
 	
-	var fade_tween = create_tween()
-	fade_tween.tween_method(
-		_do_tween_fade.bind(instance_id),
-		_custom_of(instance_id).a,
-		1,
-		fade_in_time).set_delay(start_delay)
+	_fade(instance_id, 1.0, fade_in_time, start_delay)
 
 func _do_tween_fade(value: float, instance_id: int) -> void:
 	var custom_data: Color = _custom_of(instance_id)

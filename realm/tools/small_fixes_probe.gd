@@ -1,16 +1,17 @@
 extends SceneTree
-## Checks three paths a played run rarely reaches (ISSUES B10, U10, U16), with the main thread's cost of each, the
+## Checks paths a played run rarely reaches or a run's probe can't see (ISSUES B10, U10, U16, M13), with the main thread's cost of each, the
 ## old way beside the new. Fails (exit 1) on a wrong result.
 ##   B10: blood.gd spray reuses a parent's finished emitters (was a new GPUParticles3D and material per blow).
 ##   U10: likeness.gd fetches a portrait once however often load_all asks, and decodes it on a Jobs worker.
 ##   U16: a voice clip made into audio on a Jobs worker (bridge.gd voice) gives a playable AudioStreamWAV.
+##   M13: the VAT regiment fades its men stepped together in one _process that stops when they are done (was an empty
+##        _process every frame per regiment and a Tween per man).
 ##   godot --headless --path realm -s res://tools/small_fixes_probe.gd
 
 const Blood := preload("res://scripts/blood.gd")
 const PIC := "res://assets/portraits/painted/generated-0b5ee9ef79.jpg"
 
 var _bad := 0
-var _fetches := 0
 
 
 func _initialize() -> void:
@@ -28,6 +29,7 @@ func _run() -> void:
 	await _blood()
 	await _voice()
 	await _likeness()
+	await _vat()
 	print("SMALL done: %d failed" % _bad)
 	quit(1 if _bad > 0 else 0)
 
@@ -179,3 +181,51 @@ static func _jpg() -> PackedByteArray:
 	var img := Image.create(256, 256, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.6, 0.4, 0.3))
 	return img.save_jpg_to_buffer()
+
+
+# --- M13 -------------------------------------------------------------------------------------------------------------
+const MEN := 2000
+
+
+func _vat() -> void:
+	var vat := VATMultiMeshInstance3D.new()
+	vat.multimesh = MultiMesh.new()
+	vat.instance_count = MEN
+	root.add_child(vat)
+	await process_frame
+	_ok("vat: a regiment standing does not process", not vat.is_processing())
+	for i in MEN:
+		vat.update_instance_alpha(i, 1.0)
+	var t0 := Time.get_ticks_usec()
+	for i in MEN:
+		vat.fade_out_instance(i, 1.0, randf_range(0.0, 0.5))
+	var ask_new := Time.get_ticks_usec() - t0
+	var during_new := await _process_ms(1.8)
+	var faded := true
+	for i in MEN:
+		faded = faded and vat._custom_of(i).a <= 0.0001
+	_ok("vat: %d men faded to nothing" % MEN, faded)
+	_ok("vat: the regiment stops processing once they are done", not vat.is_processing())
+	# The old way: a Tween per man on the same node.
+	for i in MEN:
+		vat.update_instance_alpha(i, 1.0)
+	t0 = Time.get_ticks_usec()
+	for i in MEN:
+		var tw := vat.create_tween()
+		tw.tween_method(vat._do_tween_fade.bind(i), 1.0, 0.0, 1.0).set_delay(randf_range(0.0, 0.5))
+	var ask_old := Time.get_ticks_usec() - t0
+	var during_old := await _process_ms(1.8)
+	print("SMALL vat: %d men's fades asked: old way %d us, now %d us; main-thread process per frame while fading: old %.2f ms, now %.2f ms" % [MEN, ask_old, ask_new, during_old, during_new])
+	vat.queue_free()
+
+
+## The engine's process time per frame (ms), averaged over `secs`.
+func _process_ms(secs: float) -> float:
+	var total := 0.0
+	var n := 0
+	var end := Time.get_ticks_msec() + int(secs * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await process_frame
+		total += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		n += 1
+	return total / maxi(n, 1)

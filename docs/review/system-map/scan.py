@@ -122,8 +122,8 @@ A known case is listed in KNOWN below with its ISSUES id, so the check fails onl
 # Known cases being fixed, by issue id: the check fails only when a new one appears.
 KNOWN = {
     "frame": {"army_assault", "army_melee", "battle_card", "battle_orders_bar", "look", "map_labels", "map_seat", "mic",
-              "realm_map", "ruins", "sound_v2", "soundscape", "team_colour", "vat_multi_mesh_instance_3d", "weather_fx",
-              "world_anchor"},  # 16 left (2026-12-05); drop a name in the commit that limits it
+              "realm_map", "ruins", "sound_v2", "soundscape", "team_colour", "weather_fx",
+              "world_anchor"},  # 15 left (2026-12-05); drop a name in the commit that limits it
     "twin": {"fire.gd:_alight"},  # one house per call is fine; the loops go through _alight_paced
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
 }
