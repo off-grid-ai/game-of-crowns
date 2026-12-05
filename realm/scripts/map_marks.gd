@@ -37,8 +37,16 @@ func _process(_delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("map_marks", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+var _was_shown := false  # the marks drew last frame: one more redraw clears them once they fade out
+
+
+## Redrawn only while the marks show (_alpha above none) and the frame after they go: redrawn every frame at play
+## distance too, where they are wholly faded, the canvas walked every mark for nothing (audit 2026-12-05, U9).
 func _process_timed(_delta: float) -> void:
-	_canvas.queue_redraw()
+	var shown := _alpha() > 0.0
+	if shown or _was_shown:
+		_canvas.queue_redraw()
+	_was_shown = shown
 
 
 ## How much of the marks shows at the camera's distance; none while the painted overview is up (it draws its own).

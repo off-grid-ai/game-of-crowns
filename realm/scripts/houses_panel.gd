@@ -31,6 +31,7 @@ func _build_houses() -> void:
 	_houses_panel.offset_top = 62
 	_houses_panel.custom_minimum_size = Vector2(280, 0)
 	_houses_panel.visible = false
+	_houses_panel.visibility_changed.connect(_on_shown)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
 	_houses_panel.add_child(v)
@@ -105,6 +106,25 @@ func _read_standing() -> void:
 var _shown_sig := 0  # what the table was last built from: a reading that changes none of it leaves it standing
 
 
+## The houses in the table's fixed order, so a row stays where the eye left it: the houses by name, the crown last.
+## Trouble shows in the favour's colour and its trend, not by moving.
+static func _ordered(st: Node) -> Array:
+	var players: Array = st.rec("players", []).duplicate()
+	players.sort_custom(func(a, b):
+		var ca: bool = a.get("favour") == null
+		var cb: bool = b.get("favour") == null
+		if ca != cb:
+			return cb
+		return String(a["house"].get("name", "")) < String(b["house"].get("name", "")))
+	return players
+
+
+## The drawer opened: its table built from the reading it missed while shut.
+func _on_shown() -> void:
+	if _houses_panel.visible and _shown_sig == 0:
+		_fill_houses()
+
+
 func _fill_houses() -> void:
 	var st: Node = Awareness.store()
 	# Built anew only when what it shows changed (the houses' rows, their vassals and the towns those hold, the rival
@@ -115,21 +135,23 @@ func _fill_houses() -> void:
 	var sig := hash([st.rec("players", []), st.rec("vassals", []), seats, st.rec("rival", {}), Awareness.bands])
 	if sig == _shown_sig and _houses.get_child_count() > 0:
 		return
-	_shown_sig = sig
+	var players := _ordered(st)
 	var popup := ui._grant_menu.get_popup()
 	popup.clear()
 	ui._house_ids.clear()
+	if not _houses_panel.visible:
+		# The drawer shut: only the town card's grant menu is kept, the table built when the drawer opens (_on_shown).
+		# Rebuilt every reading while unseen, its rows, sigils and grid were a 22 ms step each turn (audit 2026-12-05, U4).
+		for p in players:
+			var h: Dictionary = p["house"]
+			if not h.get("wild", false) and int(p["cities"]) > 0 and p.get("favour") != null:
+				popup.add_item(String(h.get("name", p["name"])), ui._house_ids.size())
+				ui._house_ids.append(int(p["id"]))
+		_shown_sig = 0
+		return
+	_shown_sig = sig
 	for child in _houses.get_children():
 		child.queue_free()
-	var players: Array = st.rec("players", []).duplicate()
-	# A fixed order, so a row stays where the eye left it: the houses by name,
-	# the crown last. Trouble shows in the favour's colour and its trend, not by moving.
-	players.sort_custom(func(a, b):
-		var ca: bool = a.get("favour") == null
-		var cb: bool = b.get("favour") == null
-		if ca != cb:
-			return cb
-		return String(a["house"].get("name", "")) < String(b["house"].get("name", "")))
 	# One table, every house on one line, the ledger's own measures in columns
 	# (a house's latest row in the ledger, from the bridge), then its favour.
 	var grid := GridContainer.new()
