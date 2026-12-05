@@ -16,13 +16,13 @@
  },
  "memory_mb": {
   "video": 7876,
-  "buffers": 1330,
+  "buffers": 1276,
   "static": 3256
  },
  "logs": [
-  "/tmp/goc-siege2/game.log",
-  "/tmp/goc-allies3/game.log",
-  "/tmp/goc-pan1/game.log"
+  "/tmp/goc-allies4/game.log",
+  "/tmp/goc-pan1/game.log",
+  "/tmp/goc-siege2/game.log"
  ],
  "components": {
   "realm_chunks": {
@@ -607,7 +607,7 @@
    "labels": {}
   },
   "ground": {
-   "lines": 1965,
+   "lines": 1971,
    "class": null,
    "extends": "RefCounted",
    "singleton_hint": true,
@@ -615,52 +615,52 @@
     "gated": {
      "n": 3,
      "lines": [
-      591,
-      600,
-      884
+      593,
+      606,
+      890
      ]
     },
     "thread": {
      "n": 1,
      "lines": [
-      1592
+      1598
      ]
     },
     "gen": {
      "n": 2,
      "lines": [
-      219,
-      1347
+      221,
+      1353
      ]
     },
     "baked": {
      "n": 21,
      "lines": [
       65,
-      715,
-      716,
-      907,
-      908,
-      941,
-      1075,
-      1079,
-      1082,
+      721,
+      722,
+      913,
+      914,
+      947,
+      1081,
       1085,
-      1167,
-      1607
+      1088,
+      1091,
+      1173,
+      1613
      ]
     },
     "walk": {
      "n": 4,
      "lines": [
-      819,
-      824,
-      843,
-      1075
+      825,
+      830,
+      849,
+      1081
      ]
     },
     "static": {
-     "n": 62,
+     "n": 63,
      "lines": [
       39,
       42,
@@ -692,16 +692,16 @@
    "file": "scripts/ground.gd",
    "group": "World",
    "autoload": null,
-   "ms": 394.2,
+   "ms": 712.5,
    "labels": {
-    "ground.clear_points": 394.2,
-    "ground.stand": 118.5,
-    "ground.is_clear": 30.9,
-    "ground.area_free": 16.9,
-    "ground.trees": 9.7,
+    "ground.clear_points": 712.5,
+    "ground.area_free": 36.3,
+    "ground.is_clear": 21.1,
+    "ground.stand": 15.0,
+    "ground.trees": 10.4,
     "ground.stand.lay": 2.7,
     "ground.land": 1.2,
-    "ground.rev.town": 0.0
+    "ground.rev.tree": 0.0
    }
   },
   "vegetation": {
@@ -875,10 +875,10 @@
     "roads": 4.8,
     "resume.roads:read": 4.7,
     "roads.read_back": 3.5,
-    "roads.sync": 0.6,
-    "roads.paint_run": 0.4,
-    "roads.clear_in": 0.3,
-    "roads.tex": 0.1
+    "roads.sync": 0.5,
+    "roads.paint_run": 0.1,
+    "roads.clear_in": 0.1,
+    "roads.tex": 0.0
    }
   },
   "camera_pad": {
@@ -1037,7 +1037,7 @@
    "labels": {}
   },
   "intro_story": {
-   "lines": 91,
+   "lines": 94,
    "class": null,
    "extends": "RefCounted",
    "singleton_hint": false,
@@ -1049,6 +1049,7 @@
     "director",
     "intro",
     "main",
+    "perf_tools",
     "scenes",
     "settings",
     "title",
@@ -1313,7 +1314,7 @@
    }
   },
   "villagers": {
-   "lines": 1232,
+   "lines": 1249,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -1330,7 +1331,7 @@
       322,
       373,
       374,
-      1128
+      1145
      ]
     },
     "load": {
@@ -1343,11 +1344,11 @@
     "walk": {
      "n": 5,
      "lines": [
-      728,
-      748,
-      768,
-      769,
-      819
+      745,
+      765,
+      785,
+      786,
+      836
      ]
     },
     "free": {
@@ -1630,16 +1631,8 @@
    "file": "scripts/town_life.gd",
    "group": "Towns",
    "autoload": null,
-   "ms": 90.9,
-   "labels": {
-    "resume.town_life:134": 90.9,
-    "life.works": 88.3,
-    "life.work_site": 6.7,
-    "life.dress": 1.6,
-    "life.fields": 0.9,
-    "resume.town_life:86": 0.3,
-    "life.royal": 0.0
-   }
+   "ms": 0.0,
+   "labels": {}
   },
   "battle_card": {
    "lines": 98,
@@ -1884,7 +1877,7 @@
    "ms": 2.7,
    "labels": {
     "land3d": 2.7,
-    "land3d.upload_soil": 0.9
+    "land3d.upload_soil": 1.1
    }
   },
   "house_card": {
@@ -2307,7 +2300,7 @@
    "labels": {}
   },
   "team_colour": {
-   "lines": 287,
+   "lines": 292,
    "class": null,
    "extends": "Node",
    "singleton_hint": true,
@@ -2315,44 +2308,44 @@
     "frame": {
      "n": 1,
      "lines": [
-      225
+      226
      ]
     },
     "gpu": {
      "n": 37,
      "lines": [
       12,
-      70,
       71,
-      76,
-      79,
-      82,
+      72,
+      77,
+      80,
       83,
       84,
-      86,
+      85,
       87,
-      89,
-      90
+      88,
+      90,
+      91
      ]
     },
     "load": {
      "n": 1,
      "lines": [
-      183
+      184
      ]
     },
     "walk": {
      "n": 1,
      "lines": [
-      63
+      64
      ]
     },
     "static": {
      "n": 3,
      "lines": [
       19,
-      163,
-      188
+      164,
+      189
      ]
     }
    },
@@ -3178,16 +3171,10 @@
    "file": "scripts/town_scenes.gd",
    "group": "Towns",
    "autoload": null,
-   "ms": 135.3,
+   "ms": 0.5,
    "labels": {
-    "town_scenes.body": 135.3,
-    "resume.town_scenes.cast": 129.4,
-    "resume.town_scenes.mind": 78.8,
-    "resume.town_scenes:135": 72.0,
-    "town_scenes.anchor.open": 38.4,
-    "town_scenes.mind_post": 25.2,
-    "town_scenes.give": 24.8,
-    "town_scenes.place": 15.7
+    "resume.scenes:stage": 0.5,
+    "scenes.sync": 0.2
    }
   },
   "batch": {
@@ -3508,9 +3495,9 @@
    "file": "scripts/forest.gd",
    "group": "World",
    "autoload": null,
-   "ms": 9.1,
+   "ms": 6.0,
    "labels": {
-    "resume.forest:lanes": 9.1
+    "resume.forest:lanes": 6.0
    }
   },
   "gpu_probe": {
@@ -3783,7 +3770,7 @@
    "labels": {}
   },
   "shot_harness": {
-   "lines": 597,
+   "lines": 602,
    "class": null,
    "extends": "RefCounted",
    "singleton_hint": false,
@@ -3840,7 +3827,7 @@
    "labels": {}
   },
   "cinematics": {
-   "lines": 348,
+   "lines": 355,
    "class": null,
    "extends": "Node",
    "singleton_hint": false,
@@ -3854,27 +3841,27 @@
     "gated": {
      "n": 1,
      "lines": [
-      308
+      315
      ]
     },
     "walk": {
      "n": 2,
      "lines": [
-      159,
-      337
+      164,
+      344
      ]
     },
     "free": {
      "n": 1,
      "lines": [
-      316
+      323
      ]
     },
     "timer": {
      "n": 2,
      "lines": [
-      209,
-      317
+      216,
+      324
      ]
     }
    },
@@ -4159,7 +4146,7 @@
    "labels": {}
   },
   "horse": {
-   "lines": 439,
+   "lines": 453,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": true,
@@ -4463,11 +4450,11 @@
     "land.field": 558.9,
     "land_use": 554.2,
     "land.tex": 548.5,
-    "resume.land_use": 50.2,
-    "land.fell": 30.6,
-    "land.sow": 17.0,
-    "land.batch": 10.1,
-    "land.plough": 6.8
+    "resume.land_use": 56.7,
+    "land.fell": 32.4,
+    "land.sow": 18.8,
+    "land.batch": 12.3,
+    "land.plough": 7.2
    }
   },
   "land_paths": {
@@ -4925,7 +4912,7 @@
    "labels": {}
   },
   "director": {
-   "lines": 256,
+   "lines": 263,
    "class": null,
    "extends": "Node",
    "singleton_hint": false,
@@ -4933,7 +4920,7 @@
     "frame": {
      "n": 1,
      "lines": [
-      65
+      72
      ]
     },
     "static": {
@@ -5118,8 +5105,8 @@
    "ms": 10.3,
    "labels": {
     "resume.countryside:grass_keys": 10.3,
-    "resume.countryside:805": 8.4,
     "resume.countryside:grass_roads": 7.9,
+    "resume.countryside:805": 7.1,
     "countryside": 0.4
    }
   },
@@ -5457,7 +5444,7 @@
    "labels": {}
   },
   "towns": {
-   "lines": 3198,
+   "lines": 3209,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -5465,129 +5452,130 @@
     "frame": {
      "n": 1,
      "lines": [
-      382
+      392
      ]
     },
     "gated": {
      "n": 16,
      "lines": [
-      160,
-      252,
-      254,
-      282,
-      313,
-      314,
-      352,
-      376,
-      456,
-      500,
-      501,
-      2712
+      162,
+      262,
+      264,
+      292,
+      323,
+      324,
+      362,
+      386,
+      466,
+      510,
+      511,
+      2723
      ]
     },
     "gpu": {
      "n": 5,
      "lines": [
-      682,
-      732,
-      750,
-      754,
-      2637
+      693,
+      743,
+      761,
+      765,
+      2648
      ]
     },
     "gen": {
      "n": 3,
      "lines": [
-      3002,
-      3008,
-      3009
+      3013,
+      3019,
+      3020
      ]
     },
     "baked": {
      "n": 8,
      "lines": [
       11,
-      469,
-      476,
-      477,
-      480,
-      510,
-      600,
-      1285
+      479,
+      486,
+      487,
+      490,
+      520,
+      611,
+      1296
      ]
     },
     "load": {
      "n": 1,
      "lines": [
-      1780
+      1791
      ]
     },
     "walk": {
      "n": 15,
      "lines": [
-      251,
-      273,
-      297,
-      308,
-      494,
-      496,
-      512,
-      679,
-      685,
-      749,
-      1683,
-      1695
+      261,
+      283,
+      307,
+      318,
+      504,
+      506,
+      523,
+      690,
+      696,
+      760,
+      1694,
+      1706
      ]
     },
     "spawn": {
      "n": 8,
      "lines": [
-      620,
-      1662,
-      1764,
-      1772,
-      1780,
-      2051,
-      2054,
-      2766
+      631,
+      1673,
+      1775,
+      1783,
+      1791,
+      2062,
+      2065,
+      2777
      ]
     },
     "free": {
      "n": 12,
      "lines": [
-      98,
-      259,
-      275,
-      287,
-      317,
-      321,
-      505,
-      592,
-      684,
-      689,
-      1702,
-      3066
+      99,
+      269,
+      285,
+      297,
+      327,
+      331,
+      515,
+      603,
+      695,
+      700,
+      1713,
+      3077
      ]
     },
     "timer": {
-     "n": 1,
+     "n": 2,
      "lines": [
-      224
+      226,
+      233
      ]
     },
     "static": {
      "n": 10,
      "lines": [
-      24,
-      2525,
-      2537,
-      2540,
-      2624,
-      2636,
-      2683,
-      2969,
-      2989,
-      3084
+      25,
+      2536,
+      2548,
+      2551,
+      2635,
+      2647,
+      2694,
+      2980,
+      3000,
+      3095
      ]
     }
    },
@@ -5630,11 +5618,11 @@
    "labels": {
     "resume.towns:2350": 338.9,
     "towns.save_copy": 116.6,
-    "towns.grow": 44.5,
     "towns": 38.8,
+    "towns.grow": 7.8,
     "build@towns.gd:2086": 4.4,
     "towns.take": 4.2,
-    "towns.sync": 1.4
+    "towns.sync": 1.3
    }
   },
   "lore": {
@@ -5956,7 +5944,7 @@
    "labels": {}
   },
   "fire": {
-   "lines": 1537,
+   "lines": 1541,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": true,
@@ -5964,23 +5952,23 @@
     "frame": {
      "n": 1,
      "lines": [
-      599
+      603
      ]
     },
     "gated": {
      "n": 5,
      "lines": [
-      640,
-      718,
-      770,
-      771,
-      772
+      644,
+      722,
+      774,
+      775,
+      776
      ]
     },
     "thread": {
      "n": 1,
      "lines": [
-      1420
+      1424
      ]
     },
     "gpu": {
@@ -5989,87 +5977,87 @@
       17,
       18,
       30,
-      656,
-      669,
-      670,
-      740,
-      845,
-      850,
+      660,
+      673,
+      674,
+      744,
+      849,
       854,
-      898,
-      942
+      858,
+      902,
+      946
      ]
     },
     "gen": {
      "n": 8,
      "lines": [
-      1444,
-      1471,
-      1503,
+      1448,
+      1475,
       1507,
-      1510,
-      1513,
-      1515,
-      1520
+      1511,
+      1514,
+      1517,
+      1519,
+      1524
      ]
     },
     "baked": {
      "n": 6,
      "lines": [
-      1407,
-      1408,
-      1410,
-      1445,
-      1471,
-      1481
+      1411,
+      1412,
+      1414,
+      1449,
+      1475,
+      1485
      ]
     },
     "load": {
      "n": 2,
      "lines": [
-      1204,
-      1409
+      1208,
+      1413
      ]
     },
     "walk": {
      "n": 7,
      "lines": [
-      655,
-      668,
-      739,
-      845,
-      846,
-      1023,
-      1172
+      659,
+      672,
+      743,
+      849,
+      850,
+      1027,
+      1176
      ]
     },
     "spawn": {
      "n": 7,
      "lines": [
-      223,
-      366,
-      784,
-      822,
-      925,
-      950,
-      972
+      226,
+      369,
+      788,
+      826,
+      929,
+      954,
+      976
      ]
     },
     "free": {
      "n": 4,
      "lines": [
-      425,
-      900,
-      914,
-      1042
+      429,
+      904,
+      918,
+      1046
      ]
     },
     "timer": {
      "n": 3,
      "lines": [
-      366,
-      368,
-      1012
+      369,
+      371,
+      1016
      ]
     },
     "static": {
@@ -6079,12 +6067,12 @@
       25,
       26,
       27,
-      1021,
-      1366,
-      1367,
-      1368,
-      1369,
-      1479
+      1025,
+      1370,
+      1371,
+      1372,
+      1373,
+      1483
      ]
     }
    },
@@ -6114,7 +6102,7 @@
    }
   },
   "field_work": {
-   "lines": 444,
+   "lines": 451,
    "class": null,
    "extends": "Node",
    "singleton_hint": false,
@@ -6130,30 +6118,30 @@
      "lines": [
       78,
       80,
-      152
+      153
      ]
     },
     "walk": {
      "n": 1,
      "lines": [
-      115
+      116
      ]
     },
     "spawn": {
      "n": 4,
      "lines": [
-      189,
-      232,
-      297,
-      363
+      196,
+      239,
+      304,
+      370
      ]
     },
     "free": {
      "n": 3,
      "lines": [
-      292,
-      315,
-      346
+      299,
+      322,
+      353
      ]
     }
    },
@@ -6278,12 +6266,12 @@
     "ui.reign": 4.0,
     "ui.top_bar": 0.7,
     "ui.rank": 0.4,
-    "ui.effects": 0.1,
+    "ui.effects": 0.2,
     "ui.omens": 0.0
    }
   },
   "map_seat": {
-   "lines": 72,
+   "lines": 78,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -6291,25 +6279,25 @@
     "frame": {
      "n": 1,
      "lines": [
-      55
+      56
      ]
     },
     "load": {
      "n": 1,
      "lines": [
-      36
+      37
      ]
     },
     "walk": {
      "n": 1,
      "lines": [
-      46
+      47
      ]
     },
     "spawn": {
      "n": 1,
      "lines": [
-      36
+      37
      ]
     }
    },
@@ -6795,7 +6783,7 @@
    }
   },
   "army_field": {
-   "lines": 1858,
+   "lines": 1860,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -6803,42 +6791,42 @@
     "frame": {
      "n": 1,
      "lines": [
-      512
+      514
      ]
     },
     "gated": {
      "n": 5,
      "lines": [
-      464,
-      465,
-      621,
-      664,
-      1422
+      466,
+      467,
+      623,
+      666,
+      1424
      ]
     },
     "gpu": {
      "n": 12,
      "lines": [
       56,
-      627,
-      900,
-      993,
-      1061,
-      1252,
-      1306,
-      1323,
-      1386,
-      1393,
-      1394,
-      1400
+      629,
+      902,
+      995,
+      1063,
+      1254,
+      1308,
+      1325,
+      1388,
+      1395,
+      1396,
+      1402
      ]
     },
     "gen": {
      "n": 3,
      "lines": [
       257,
-      486,
-      1398
+      488,
+      1400
      ]
     },
     "load": {
@@ -6853,26 +6841,26 @@
      "lines": [
       122,
       140,
-      1719
+      1721
      ]
     },
     "spawn": {
      "n": 4,
      "lines": [
-      986,
-      1231,
-      1400,
-      1823
+      988,
+      1233,
+      1402,
+      1825
      ]
     },
     "free": {
      "n": 5,
      "lines": [
       154,
-      1212,
-      1237,
-      1277,
-      1433
+      1214,
+      1239,
+      1279,
+      1435
      ]
     },
     "timer": {
@@ -6880,10 +6868,10 @@
      "lines": [
       189,
       310,
-      615,
-      644,
-      1231,
-      1234
+      617,
+      646,
+      1233,
+      1236
      ]
     }
    },
@@ -7488,7 +7476,7 @@
    "labels": {
     "units": 18.5,
     "units.sync": 4.0,
-    "resume.units:206": 0.2
+    "resume.units:206": 0.5
    }
   },
   "control": {
@@ -7685,15 +7673,16 @@
    "labels": {}
   },
   "npc_mind": {
-   "lines": 2134,
+   "lines": 2143,
    "class": null,
    "extends": "RefCounted",
    "singleton_hint": true,
    "facts": {
     "gen": {
-     "n": 1,
+     "n": 2,
      "lines": [
-      1066
+      1068,
+      1078
      ]
     },
     "load": {
@@ -7702,17 +7691,17 @@
       269,
       408,
       1013,
-      1073,
-      1897,
-      2015,
-      2057
+      1076,
+      1906,
+      2024,
+      2066
      ]
     },
     "walk": {
      "n": 2,
      "lines": [
       243,
-      1344
+      1353
      ]
     },
     "static": {
@@ -7810,7 +7799,7 @@
    "labels": {}
   },
   "wear": {
-   "lines": 344,
+   "lines": 353,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -7824,17 +7813,17 @@
     "gen": {
      "n": 4,
      "lines": [
-      103,
-      219,
-      249,
-      252
+      228,
+      258,
+      261,
+      304
      ]
     },
     "walk": {
      "n": 2,
      "lines": [
-      67,
-      234
+      73,
+      243
      ]
     },
     "static": {
@@ -8819,7 +8808,7 @@
    "labels": {}
   },
   "mover": {
-   "lines": 1364,
+   "lines": 1375,
    "class": null,
    "extends": "Node",
    "singleton_hint": true,
@@ -8827,7 +8816,7 @@
     "frame": {
      "n": 1,
      "lines": [
-      1082
+      1093
      ]
     },
     "gated": {
@@ -8836,13 +8825,13 @@
       86,
       388,
       452,
-      921,
-      1091,
-      1096,
-      1114,
-      1123,
-      1127,
-      1280
+      932,
+      1102,
+      1107,
+      1125,
+      1134,
+      1138,
+      1291
      ]
     },
     "thread": {
@@ -8861,31 +8850,31 @@
     "walk": {
      "n": 1,
      "lines": [
-      861
+      867
      ]
     },
     "spawn": {
      "n": 1,
      "lines": [
-      1347
+      1358
      ]
     },
     "free": {
      "n": 2,
      "lines": [
-      1314,
-      1342
+      1325,
+      1353
      ]
     },
     "timer": {
      "n": 2,
      "lines": [
-      1347,
-      1352
+      1358,
+      1363
      ]
     },
     "static": {
-     "n": 8,
+     "n": 10,
      "lines": [
       208,
       209,
@@ -8894,7 +8883,9 @@
       572,
       573,
       794,
-      795
+      795,
+      853,
+      854
      ]
     }
    },
@@ -8914,10 +8905,10 @@
    "file": "scripts/mover.gd",
    "group": "People",
    "autoload": null,
-   "ms": 37.9,
+   "ms": 35.8,
    "labels": {
-    "mover.straight": 37.9,
-    "mover.path": 24.0,
+    "mover.path": 35.8,
+    "mover.straight": 31.5,
     "mover.clear_leg": 7.1
    }
   },
@@ -9038,7 +9029,10 @@
    "autoload": null,
    "ms": 244.9,
    "labels": {
-    "army": 244.9
+    "army": 244.9,
+    "army.raise.regiment": 4.7,
+    "army.raise.place": 4.5,
+    "army.raise.form": 0.9
    }
   },
   "village_registry": {
@@ -9719,7 +9713,7 @@
    "labels": {}
   },
   "map_labels": {
-   "lines": 381,
+   "lines": 401,
    "class": null,
    "extends": "CanvasLayer",
    "singleton_hint": false,
@@ -9727,13 +9721,13 @@
     "frame": {
      "n": 1,
      "lines": [
-      54
+      56
      ]
     },
     "free": {
      "n": 1,
      "lines": [
-      148
+      150
      ]
     }
    },
@@ -9897,7 +9891,7 @@
    }
   },
   "roadside": {
-   "lines": 1108,
+   "lines": 1113,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -9911,26 +9905,26 @@
     "gated": {
      "n": 6,
      "lines": [
-      194,
-      295,
-      296,
-      498,
-      505,
-      832
+      199,
+      300,
+      301,
+      503,
+      510,
+      837
      ]
     },
     "thread": {
      "n": 2,
      "lines": [
-      504,
-      506
+      509,
+      511
      ]
     },
     "gpu": {
      "n": 2,
      "lines": [
-      486,
-      543
+      491,
+      548
      ]
     },
     "gen": {
@@ -9943,65 +9937,65 @@
      "n": 17,
      "lines": [
       32,
-      208,
-      211,
-      215,
-      217,
-      218,
-      361,
-      363,
-      365,
+      213,
+      216,
+      220,
+      222,
+      223,
+      366,
       368,
       370,
-      371
+      373,
+      375,
+      376
      ]
     },
     "load": {
      "n": 1,
      "lines": [
-      947
+      952
      ]
     },
     "walk": {
      "n": 5,
      "lines": [
-      485,
-      539,
-      543,
-      606,
-      967
+      490,
+      544,
+      548,
+      611,
+      972
      ]
     },
     "spawn": {
      "n": 7,
      "lines": [
-      231,
-      375,
-      465,
-      627,
-      847,
-      947,
-      964
+      236,
+      380,
+      470,
+      632,
+      852,
+      952,
+      969
      ]
     },
     "free": {
      "n": 6,
      "lines": [
-      288,
-      475,
-      522,
-      739,
-      935,
-      1000
+      293,
+      480,
+      527,
+      744,
+      940,
+      1005
      ]
     },
     "static": {
      "n": 4,
      "lines": [
-      425,
-      426,
-      427,
-      428
+      430,
+      431,
+      432,
+      433
      ]
     }
    },
@@ -10051,7 +10045,7 @@
    }
   },
   "main": {
-   "lines": 1681,
+   "lines": 1687,
    "class": null,
    "extends": "Node3D",
    "singleton_hint": false,
@@ -10059,78 +10053,78 @@
     "gated": {
      "n": 6,
      "lines": [
-      665,
-      1224,
-      1225,
-      1295,
-      1298,
-      1306
+      672,
+      1231,
+      1232,
+      1301,
+      1304,
+      1312
      ]
     },
     "baked": {
      "n": 1,
      "lines": [
-      1240
+      1246
      ]
     },
     "load": {
      "n": 20,
      "lines": [
-      434,
-      624,
-      626,
-      629,
-      630,
+      441,
       631,
-      635,
+      633,
+      636,
       637,
-      640,
-      653,
-      655,
-      931
+      638,
+      642,
+      644,
+      647,
+      660,
+      662,
+      938
      ]
     },
     "walk": {
      "n": 2,
      "lines": [
-      599,
-      1072
+      606,
+      1079
      ]
     },
     "spawn": {
      "n": 1,
      "lines": [
-      454
+      461
      ]
     },
     "free": {
      "n": 2,
      "lines": [
-      657,
-      1158
+      664,
+      1165
      ]
     },
     "timer": {
      "n": 5,
      "lines": [
-      454,
-      459,
-      508,
-      560,
-      1009
+      461,
+      466,
+      515,
+      567,
+      1016
      ]
     },
     "static": {
      "n": 8,
      "lines": [
       8,
-      702,
-      703,
-      704,
-      707,
-      1128,
-      1129,
-      1130
+      709,
+      710,
+      711,
+      714,
+      1135,
+      1136,
+      1137
      ]
     }
    },
@@ -10212,8 +10206,8 @@
     "main": 933.7,
     "resume.main:countryside": 10.1,
     "resume.main:sync": 6.2,
-    "resume.main:roads": 0.5,
-    "resume.main:kings_road": 0.4
+    "resume.main:roads": 0.4,
+    "resume.main:kings_road": 0.3
    }
   },
   "town_store": {
@@ -11126,9 +11120,9 @@
    "file": "scripts/scene_kinds/battle.gd",
    "group": "Battles",
    "autoload": null,
-   "ms": 712.8,
+   "ms": 1307.3,
    "labels": {
-    "resume.battle:field": 712.8
+    "resume.battle:field": 1307.3
    }
   },
   "vat_multi_mesh_instance_3d": {
