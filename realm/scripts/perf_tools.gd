@@ -515,17 +515,19 @@ static func _frame_line(took: float) -> void:
 	_mutex.lock()
 	var jobs := ",".join(_order)
 	_mutex.unlock()
-	_frame_buf.append("%d\t%.3f\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%.2f\t%s\t%s" % [
+	_frame_buf.append("%d\t%.3f\t%.2f\t%s\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%.2f\t%s\t%s\t%.0f\t%.0f\t%.0f" % [
 		_frames, Time.get_ticks_usec() / 1000000.0, took * 1000.0, String(Engine.get_meta("stage", "")),
 		Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
 		Performance.get_monitor(Performance.TIME_NAVIGATION_PROCESS) * 1000.0, rt.x, rt.y,
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
-		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), (took * 1000000.0 - named) / 1000.0, " ".join(parts), jobs])
+		int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), (took * 1000000.0 - named) / 1000.0, " ".join(parts), jobs,
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+		Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0])
 	if _frame_buf.size() >= 120:
 		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)
 		if f:
 			if f.get_length() == 0:
-				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs")
+				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb")
 			f.seek_end()
 			f.store_string("\n".join(_frame_buf) + "\n")
 		_frame_buf.clear()

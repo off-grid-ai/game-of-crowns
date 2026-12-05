@@ -61,13 +61,14 @@ func _ready() -> void:
 
 # --- resource reads, on Jobs' own threads (never the worker pool: see the top) -------------------------------------
 
-static var LOADERS: int = int(Data.num("jobs", "loader_threads", 3))  # dedicated loader threads
+static var LOADERS: int = int(OS.get_environment("GOC_LOADERS")) if OS.get_environment("GOC_LOADERS") != "" and OS.get_environment("GOC_PERF_PROBE") == "1" else int(Data.num("jobs", "loader_threads", 3))  # dedicated loader threads (GOC_LOADERS: a probe run's count; 1 gives each read's exact memory)
 static var _ld_mutex := Mutex.new()
 static var _ld_sem := Semaphore.new()
 static var _ld_queue: Array = []  # [path, type hint] waiting for a loader; null asks one to stop
 static var _ld := {}  # path -> [ResourceLoader.ThreadLoadStatus, the resource once read]
 static var _ld_then: Array = []  # [path, then] for load(): handed the resource on the main thread
 static var _ld_threads: Array = []
+static var _LD_PROBE := OS.get_environment("GOC_PERF_PROBE") == "1"  # probe runs: each read's video memory printed (LOADED lines)
 
 
 ## Starts reading `path` on a loader thread (as ResourceLoader.load_threaded_request; asked again while it is out or
@@ -126,7 +127,13 @@ static func _ld_loop() -> void:
 			break  # only _ld_stop's own null ends a loader
 		if (job as Array).is_empty():
 			continue  # a wake with nothing queued never ends a loader (the realm-forming hang: every loader gone, reads out forever)
+		var tex0 := Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) if _LD_PROBE else 0.0
+		var buf0 := Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) if _LD_PROBE else 0.0
+		var t0 := Time.get_ticks_usec()
 		var res: Resource = ResourceLoader.load(job[0], job[1]) if ResourceLoader.exists(job[0], job[1]) else null
+		if _LD_PROBE:  # W15: each read's video memory (another loader's read may overlap: a share, not exact)
+			print("LOADED %s +%.0fMB textures +%.0fMB buffers (%.0f ms) video %.0fMB" % [job[0], (Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) - tex0) / 1048576.0,
+				(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) - buf0) / 1048576.0, (Time.get_ticks_usec() - t0) / 1000.0, Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0])
 		_ld_mutex.lock()
 		if _ld.has(job[0]) and int(_ld[job[0]][0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			_ld[job[0]] = [ResourceLoader.THREAD_LOAD_LOADED if res else ResourceLoader.THREAD_LOAD_FAILED, res]
