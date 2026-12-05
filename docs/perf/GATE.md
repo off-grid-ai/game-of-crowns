@@ -51,8 +51,11 @@ Besides the columns above, each line ends with the frame's main-thread phases (`
 `listen_ms` process_frame listeners (our staged coroutines), `nodes_ms` every node's `_process` (and the engine's own
 internal process: animation mixers on the engine's clock, agents, particles), `after_ms` from the last node to the draw
 call (deferred calls, timers, tweens, navigation, and `RenderingServer.sync`: the wait for the render thread),
-`gap_ms` from the last draw call to this frame's start (audio, input, work done at the draw point), `rt_draw_ms` the
-render thread's draw of the last frame. `GOC_PERF_CENSUS=1` adds a `census` every 300 frames (animation mixers,
+`gap_ms` from the last draw call to this frame's start (audio, input, work done at the draw point, and on Wayland
+the vsync wait: without the compositor's FIFO protocol Godot emulates vsync by waiting for its frame callback on the
+main thread; battle 2026-12-05 gap 5.5 ms median, 21.8 p90 with vsync, 0.1 and 3.2 with `GODOT="godot
+--disable-vsync"`), `rt_draw_ms` the render thread's draw of the last frame. `GOC_PERF_CENSUS=1` adds a `census` every
+5 s once the loading card is off (animation mixers,
 skeletons, particles, agents, bodies, 3D audio players, multimesh instances, nodes): a tree walk, so it is off in gate runs.
 
 `evaluate.py` prints metric, budget, actual, result, writes `gate.json` in each run dir and

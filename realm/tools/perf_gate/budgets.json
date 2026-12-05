@@ -40,6 +40,14 @@
     "pan.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 45 frames",
     "battle.worst_frame_ms": "spikes (J1/P5/P6/P9); r4: 1.1 s land_use land.tex",
     "battle.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 148 frames",
-    "title.video_mb": "P12: town sites behind the title ask the town life's whole ticket (~166 models, 2.05 GB r4); exact-path tickets fix it"
+    "title.video_mb": "P12: town sites behind the title ask the town life's whole ticket (~166 models, 2.05 GB r4); exact-path tickets fix it",
+    "pan.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 18.6 -> 18.6; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
+    "pan.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 43.2 -> 40.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
+    "pan.process_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 77.6 -> 80.3; process_ms is the engine's max over the last second, so one spike a second sets it",
+    "pan.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 20.2% -> 20.8%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
+    "battle.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 16.6 -> 16.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
+    "battle.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 44.5 -> 42.8 (30.3 with --disable-vsync); GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
+    "battle.process_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 99.1 -> 106.8; process_ms is the engine's max over the last second",
+    "battle.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 28.5% -> 28.5%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)"
   }
 }
