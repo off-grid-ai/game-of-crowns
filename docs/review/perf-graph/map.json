@@ -1,0 +1,11267 @@
+{
+ "facts": {
+  "frame": "runs every frame",
+  "gated": "limits its work (frame budget, on screen, LOD, paced)",
+  "thread": "uses worker threads",
+  "gpu": "hands work to the GPU (shaders, batches, particles, compute)",
+  "gen": "builds images or meshes while running",
+  "baked": "reads what the bake prepared",
+  "load": "loads files on the main thread",
+  "tload": "loads files on a thread",
+  "walk": "walks the scene tree",
+  "spawn": "makes nodes",
+  "free": "frees nodes",
+  "timer": "acts on timers",
+  "static": "keeps shared static state"
+ },
+ "memory_mb": {
+  "video": 7876,
+  "buffers": 1330,
+  "static": 3256
+ },
+ "logs": [
+  "/tmp/goc-siege2/game.log",
+  "/tmp/goc-allies3/game.log",
+  "/tmp/goc-pan1/game.log"
+ ],
+ "components": {
+  "realm_chunks": {
+   "lines": 557,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      195
+     ]
+    },
+    "gated": {
+     "n": 7,
+     "lines": [
+      160,
+      170,
+      200,
+      239,
+      242,
+      249,
+      250
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      181,
+      231,
+      232
+     ]
+    },
+    "gpu": {
+     "n": 17,
+     "lines": [
+      74,
+      75,
+      77,
+      78,
+      93,
+      94,
+      95,
+      103,
+      292,
+      415,
+      452,
+      478
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      271,
+      513
+     ]
+    },
+    "baked": {
+     "n": 16,
+     "lines": [
+      47,
+      53,
+      58,
+      63,
+      142,
+      145,
+      146,
+      156,
+      159,
+      169,
+      254,
+      268
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      325
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      138,
+      415
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      110,
+      134,
+      300,
+      362
+     ]
+    },
+    "free": {
+     "n": 6,
+     "lines": [
+      144,
+      243,
+      317,
+      332,
+      408,
+      475
+     ]
+    }
+   },
+   "refs": [
+    "batch",
+    "jobs",
+    "kept",
+    "occluders",
+    "perf_tools",
+    "view_tier",
+    "world_store"
+   ],
+   "file": "scripts/realm_chunks.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "beacons": {
+   "lines": 95,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      83
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      26,
+      77
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      64
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      26,
+      29
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "camp_kit",
+    "data",
+    "fire",
+    "heraldry",
+    "scenes",
+    "terrain"
+   ],
+   "file": "scripts/beacons.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_assault": {
+   "lines": 605,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      164
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      84
+     ]
+    },
+    "timer": {
+     "n": 5,
+     "lines": [
+      84,
+      86,
+      159,
+      248,
+      319
+     ]
+    },
+    "static": {
+     "n": 4,
+     "lines": [
+      29,
+      31,
+      32,
+      33
+     ]
+    }
+   },
+   "refs": [
+    "army_field",
+    "army_melee",
+    "data",
+    "fire",
+    "later",
+    "weapons",
+    "works"
+   ],
+   "file": "scripts/army_assault.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 6.2,
+   "labels": {
+    "army_assault": 6.2
+   }
+  },
+  "roadside_plan": {
+   "lines": 426,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      33,
+      34
+     ]
+    }
+   },
+   "refs": [
+    "perf_tools",
+    "view_tier"
+   ],
+   "file": "scripts/roadside_plan.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "world_store": {
+   "lines": 100,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 1,
+     "lines": [
+      25
+     ]
+    },
+    "baked": {
+     "n": 8,
+     "lines": [
+      32,
+      35,
+      36,
+      38,
+      46,
+      65,
+      86,
+      95
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      22,
+      23,
+      24,
+      25,
+      26
+     ]
+    }
+   },
+   "refs": [
+    "kept",
+    "perf_tools"
+   ],
+   "file": "scripts/world_store.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_layout": {
+   "lines": 1200,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "ground",
+    "realistic",
+    "town_plots",
+    "town_tiers",
+    "town_trades"
+   ],
+   "file": "scripts/town_layout.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "reckoning": {
+   "lines": 113,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 2,
+     "lines": [
+      59,
+      102
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      60
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/reckoning.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_ground": {
+   "lines": 180,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 1,
+     "lines": [
+      18
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      113
+     ]
+    },
+    "baked": {
+     "n": 4,
+     "lines": [
+      40,
+      44,
+      64,
+      169
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      17,
+      18,
+      19,
+      20,
+      21
+     ]
+    }
+   },
+   "refs": [
+    "kept",
+    "perf_tools",
+    "town_store",
+    "world_store"
+   ],
+   "file": "scripts/town_ground.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "fade": {
+   "lines": 37,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 3,
+     "lines": [
+      7,
+      31,
+      32
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/fade.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "later": {
+   "lines": 10,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/later.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "camera_rig": {
+   "lines": 1024,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      820
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      700
+     ]
+    },
+    "gpu": {
+     "n": 1,
+     "lines": [
+      566
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      565
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      708,
+      730
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      743
+     ]
+    },
+    "static": {
+     "n": 13,
+     "lines": [
+      19,
+      89,
+      90,
+      92,
+      93,
+      94,
+      95,
+      305,
+      306,
+      307,
+      545,
+      546
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools",
+    "settings",
+    "view_tier"
+   ],
+   "file": "scripts/camera_rig.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 170.7,
+   "labels": {
+    "camera_rig": 170.7
+   }
+  },
+  "castle_folk": {
+   "lines": 275,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "load": {
+     "n": 3,
+     "lines": [
+      178,
+      202,
+      238
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      96,
+      257
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      96,
+      110
+     ]
+    }
+   },
+   "refs": [
+    "castle_life",
+    "data",
+    "horse",
+    "mover",
+    "people",
+    "scene_cache",
+    "scenes",
+    "terrain",
+    "town_life",
+    "towns"
+   ],
+   "file": "scripts/castle_folk.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "on_screen": {
+   "lines": 47,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      35
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      27
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/on_screen.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "ground": {
+   "lines": 1965,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 3,
+     "lines": [
+      591,
+      600,
+      884
+     ]
+    },
+    "thread": {
+     "n": 1,
+     "lines": [
+      1592
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      219,
+      1347
+     ]
+    },
+    "baked": {
+     "n": 21,
+     "lines": [
+      65,
+      715,
+      716,
+      907,
+      908,
+      941,
+      1075,
+      1079,
+      1082,
+      1085,
+      1167,
+      1607
+     ]
+    },
+    "walk": {
+     "n": 4,
+     "lines": [
+      819,
+      824,
+      843,
+      1075
+     ]
+    },
+    "static": {
+     "n": 62,
+     "lines": [
+      39,
+      42,
+      67,
+      68,
+      69,
+      70,
+      71,
+      74,
+      75,
+      76,
+      77,
+      78
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "jobs",
+    "kept",
+    "land_bake",
+    "nav_ground",
+    "perf_tools",
+    "town_nav",
+    "town_store",
+    "view_tier",
+    "world_store"
+   ],
+   "file": "scripts/ground.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 394.2,
+   "labels": {
+    "ground.clear_points": 394.2,
+    "ground.stand": 118.5,
+    "ground.is_clear": 30.9,
+    "ground.area_free": 16.9,
+    "ground.trees": 9.7,
+    "ground.stand.lay": 2.7,
+    "ground.land": 1.2,
+    "ground.rev.town": 0.0
+   }
+  },
+  "vegetation": {
+   "lines": 214,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      104
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      21,
+      23,
+      26
+     ]
+    }
+   },
+   "refs": [
+    "batch",
+    "bulk",
+    "data",
+    "fade",
+    "forest",
+    "house_builder",
+    "realm_chunks",
+    "world_units"
+   ],
+   "file": "scripts/vegetation.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "roads": {
+   "lines": 1209,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      522
+     ]
+    },
+    "gated": {
+     "n": 27,
+     "lines": [
+      278,
+      339,
+      345,
+      350,
+      354,
+      378,
+      379,
+      390,
+      391,
+      397,
+      398,
+      409
+     ]
+    },
+    "thread": {
+     "n": 6,
+     "lines": [
+      353,
+      355,
+      481,
+      482,
+      532,
+      533
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      1207
+     ]
+    },
+    "baked": {
+     "n": 17,
+     "lines": [
+      3,
+      195,
+      245,
+      260,
+      322,
+      341,
+      495,
+      506,
+      507,
+      514,
+      558,
+      579
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      306,
+      313,
+      448
+     ]
+    },
+    "spawn": {
+     "n": 10,
+     "lines": [
+      48,
+      93,
+      137,
+      140,
+      150,
+      236,
+      435,
+      645,
+      730,
+      734
+     ]
+    },
+    "free": {
+     "n": 8,
+     "lines": [
+      86,
+      177,
+      180,
+      462,
+      466,
+      468,
+      723,
+      1187
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      11,
+      12,
+      210,
+      211,
+      212,
+      213
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bulk",
+    "data",
+    "house_builder",
+    "jobs",
+    "kept",
+    "nav_world",
+    "perf_tools",
+    "realistic",
+    "realm_chunks",
+    "view_tier",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/roads.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 4.8,
+   "labels": {
+    "roads": 4.8,
+    "resume.roads:read": 4.7,
+    "roads.read_back": 3.5,
+    "roads.sync": 0.6,
+    "roads.paint_run": 0.4,
+    "roads.clear_in": 0.3,
+    "roads.tex": 0.1
+   }
+  },
+  "camera_pad": {
+   "lines": 89,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      86
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      32
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      32,
+      35
+     ]
+    }
+   },
+   "refs": [
+    "pointer",
+    "settings",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/camera_pad.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "world_anchor": {
+   "lines": 136,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      46
+     ]
+    }
+   },
+   "refs": [
+    "perf_tools"
+   ],
+   "file": "scripts/world_anchor.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 25.0,
+   "labels": {
+    "world_anchor": 25.0
+   }
+  },
+  "town_plots": {
+   "lines": 560,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 2,
+     "lines": [
+      377,
+      545
+     ]
+    },
+    "static": {
+     "n": 12,
+     "lines": [
+      23,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      36,
+      37,
+      38
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/town_plots.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "credits": {
+   "lines": 138,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/credits.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_formation": {
+   "lines": 216,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 2,
+     "lines": [
+      105,
+      107
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "troops"
+   ],
+   "file": "scripts/army_formation.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "control_plane": {
+   "lines": 102,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "theme"
+   ],
+   "file": "scripts/control_plane.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "intro_story": {
+   "lines": 91,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "awareness",
+    "bridge",
+    "crowning",
+    "director",
+    "intro",
+    "main",
+    "scenes",
+    "settings",
+    "title",
+    "ui",
+    "units",
+    "villagers"
+   ],
+   "file": "scripts/intro_story.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "view_tier": {
+   "lines": 254,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      174
+     ]
+    },
+    "gated": {
+     "n": 3,
+     "lines": [
+      108,
+      152,
+      191
+     ]
+    },
+    "baked": {
+     "n": 3,
+     "lines": [
+      42,
+      44,
+      176
+     ]
+    },
+    "static": {
+     "n": 22,
+     "lines": [
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      33,
+      34,
+      39,
+      46,
+      47
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "kept",
+    "perf_tools"
+   ],
+   "file": "scripts/view_tier.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 136.2,
+   "labels": {
+    "view_tier.watch": 136.2,
+    "view_tier": 20.8
+   }
+  },
+  "scenes": {
+   "lines": 653,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 3,
+     "lines": [
+      98,
+      99,
+      112
+     ]
+    },
+    "gpu": {
+     "n": 1,
+     "lines": [
+      565
+     ]
+    },
+    "load": {
+     "n": 5,
+     "lines": [
+      41,
+      259,
+      260,
+      537,
+      539
+     ]
+    },
+    "walk": {
+     "n": 4,
+     "lines": [
+      310,
+      351,
+      545,
+      553
+     ]
+    },
+    "spawn": {
+     "n": 10,
+     "lines": [
+      159,
+      173,
+      176,
+      288,
+      297,
+      325,
+      326,
+      339,
+      457,
+      602
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      80,
+      621
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      259,
+      260,
+      262,
+      263,
+      264,
+      302,
+      596
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "combat",
+    "data",
+    "ground",
+    "heraldry",
+    "horse",
+    "house_builder",
+    "mover",
+    "particles",
+    "people",
+    "perf_tools",
+    "realistic",
+    "scene_kinds",
+    "town_life",
+    "town_nav",
+    "towns",
+    "view_tier"
+   ],
+   "file": "scripts/scenes.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "host_pick": {
+   "lines": 87,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      70
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/host_pick.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "village_talk": {
+   "lines": 343,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      25,
+      29
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "town_nav",
+    "world_clock"
+   ],
+   "file": "scripts/village_talk.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "realm_map": {
+   "lines": 428,
+   "class": null,
+   "extends": "Control",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      198
+     ]
+    },
+    "gen": {
+     "n": 8,
+     "lines": [
+      178,
+      192,
+      193,
+      194,
+      268,
+      285,
+      299,
+      300
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      50
+     ]
+    }
+   },
+   "refs": [
+    "heraldry",
+    "map_look",
+    "perf_tools",
+    "theme"
+   ],
+   "file": "scripts/realm_map.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 35.0,
+   "labels": {
+    "realm_map": 35.0
+   }
+  },
+  "villagers": {
+   "lines": 1232,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      94
+     ]
+    },
+    "gated": {
+     "n": 4,
+     "lines": [
+      322,
+      373,
+      374,
+      1128
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      132,
+      140
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      728,
+      748,
+      768,
+      769,
+      819
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      210,
+      236,
+      378
+     ]
+    },
+    "static": {
+     "n": 8,
+     "lines": [
+      11,
+      13,
+      51,
+      52,
+      53,
+      73,
+      74,
+      151
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "awareness",
+    "data",
+    "ground",
+    "jobs",
+    "mover",
+    "nav_world",
+    "npc_mind",
+    "people",
+    "perf_tools",
+    "presence",
+    "scene_cache",
+    "town_life",
+    "town_nav",
+    "town_scenes",
+    "view_tier",
+    "village_registry",
+    "village_slots",
+    "village_talk",
+    "weapons",
+    "works",
+    "world_clock"
+   ],
+   "file": "scripts/villagers.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 372.3,
+   "labels": {
+    "villagers": 372.3,
+    "villagers.keep_up": 17.6,
+    "villagers.square_count": 0.2
+   }
+  },
+  "troop_horse": {
+   "lines": 20,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "troop"
+   ],
+   "file": "scripts/troop_horse.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "fighting_unit": {
+   "lines": 43,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/fighting_unit.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "mesh_cpu": {
+   "lines": 45,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 1,
+     "lines": [
+      8
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/mesh_cpu.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_bar": {
+   "lines": 195,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "free": {
+     "n": 1,
+     "lines": [
+      74
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/army_bar.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_life": {
+   "lines": 2343,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 8,
+     "lines": [
+      105,
+      158,
+      159,
+      454,
+      455,
+      464,
+      465,
+      754
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      1972
+     ]
+    },
+    "baked": {
+     "n": 8,
+     "lines": [
+      166,
+      237,
+      238,
+      266,
+      270,
+      317,
+      320,
+      367
+     ]
+    },
+    "walk": {
+     "n": 20,
+     "lines": [
+      127,
+      146,
+      353,
+      413,
+      453,
+      496,
+      499,
+      598,
+      604,
+      730,
+      1038,
+      1052
+     ]
+    },
+    "spawn": {
+     "n": 23,
+     "lines": [
+      141,
+      249,
+      448,
+      635,
+      658,
+      696,
+      698,
+      703,
+      915,
+      1124,
+      1171,
+      1181
+     ]
+    },
+    "free": {
+     "n": 16,
+     "lines": [
+      129,
+      134,
+      281,
+      284,
+      310,
+      424,
+      457,
+      467,
+      471,
+      502,
+      663,
+      1138
+     ]
+    },
+    "timer": {
+     "n": 5,
+     "lines": [
+      91,
+      635,
+      655,
+      658,
+      661
+     ]
+    },
+    "static": {
+     "n": 13,
+     "lines": [
+      479,
+      480,
+      481,
+      519,
+      520,
+      521,
+      522,
+      542,
+      959,
+      1157,
+      1236,
+      1237
+     ]
+    }
+   },
+   "refs": [
+    "animals",
+    "awareness",
+    "data",
+    "dressing",
+    "fade",
+    "fire",
+    "ground",
+    "heraldry",
+    "horse",
+    "house_builder",
+    "kept",
+    "motion",
+    "npc_mind",
+    "particles",
+    "people",
+    "people_store",
+    "perf_tools",
+    "realistic",
+    "scene_cache",
+    "team_colour",
+    "town_life",
+    "town_plots",
+    "town_store",
+    "towns",
+    "view_tier",
+    "weapons",
+    "works",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/town_life.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 90.9,
+   "labels": {
+    "resume.town_life:134": 90.9,
+    "life.works": 88.3,
+    "life.work_site": 6.7,
+    "life.dress": 1.6,
+    "life.fields": 0.9,
+    "resume.town_life:86": 0.3,
+    "life.royal": 0.0
+   }
+  },
+  "battle_card": {
+   "lines": 98,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      23
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "moment_banner",
+    "perf_tools",
+    "terrain",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/battle_card.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 3.2,
+   "labels": {
+    "battle_card": 3.2
+   }
+  },
+  "camp_kit": {
+   "lines": 49,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      16
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      15
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      22
+     ]
+    }
+   },
+   "refs": [
+    "fire",
+    "realistic",
+    "scene_cache"
+   ],
+   "file": "scripts/camp_kit.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_camp": {
+   "lines": 98,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 2,
+     "lines": [
+      70,
+      79
+     ]
+    }
+   },
+   "refs": [
+    "bulk",
+    "camp_kit",
+    "data",
+    "heraldry",
+    "horse"
+   ],
+   "file": "scripts/army_camp.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "ledger_panel": {
+   "lines": 156,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      74
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      30,
+      75
+     ]
+    }
+   },
+   "refs": [
+    "heraldry",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/ledger_panel.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_nav": {
+   "lines": 85,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      47,
+      48
+     ]
+    }
+   },
+   "refs": [
+    "nav_ground",
+    "nav_world"
+   ],
+   "file": "scripts/town_nav.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "land3d": {
+   "lines": 912,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      737
+     ]
+    },
+    "gated": {
+     "n": 2,
+     "lines": [
+      44,
+      159
+     ]
+    },
+    "thread": {
+     "n": 2,
+     "lines": [
+      158,
+      160
+     ]
+    },
+    "gen": {
+     "n": 11,
+     "lines": [
+      163,
+      164,
+      168,
+      169,
+      176,
+      178,
+      180,
+      181,
+      233,
+      265,
+      295
+     ]
+    },
+    "baked": {
+     "n": 2,
+     "lines": [
+      230,
+      239
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      488
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      776,
+      778
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      785
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      205,
+      208,
+      214,
+      215,
+      216,
+      733,
+      844
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "jobs",
+    "kept",
+    "perf_tools",
+    "town_ground"
+   ],
+   "file": "scripts/land3d.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 2.7,
+   "labels": {
+    "land3d": 2.7,
+    "land3d.upload_soil": 0.9
+   }
+  },
+  "house_card": {
+   "lines": 206,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "free": {
+     "n": 1,
+     "lines": [
+      62
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/house_card.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "rivers": {
+   "lines": 229,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      68
+     ]
+    },
+    "gated": {
+     "n": 5,
+     "lines": [
+      40,
+      45,
+      46,
+      69,
+      75
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      152,
+      153,
+      183,
+      211,
+      227
+     ]
+    },
+    "baked": {
+     "n": 4,
+     "lines": [
+      146,
+      148,
+      160,
+      186
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      149
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      155
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      161
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      13
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "kept",
+    "perf_tools",
+    "view_tier",
+    "world_store"
+   ],
+   "file": "scripts/rivers.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 2.0,
+   "labels": {
+    "rivers.drape": 2.0
+   }
+  },
+  "app_services": {
+   "lines": 62,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "kept"
+   ],
+   "file": "scripts/app_services.gd",
+   "group": "Engine core",
+   "autoload": "AppServices",
+   "ms": 0.0,
+   "labels": {}
+  },
+  "motion": {
+   "lines": 315,
+   "class": null,
+   "extends": "AnimationTree",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 2,
+     "lines": [
+      271,
+      307
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "gait"
+   ],
+   "file": "scripts/motion.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "nav_ground": {
+   "lines": 334,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 1,
+     "lines": [
+      18
+     ]
+    },
+    "gpu": {
+     "n": 5,
+     "lines": [
+      167,
+      168,
+      169,
+      170,
+      207
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      85,
+      88,
+      174
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      16,
+      17,
+      18,
+      74,
+      292
+     ]
+    }
+   },
+   "refs": [
+    "batch",
+    "data",
+    "horse",
+    "mesh_cpu"
+   ],
+   "file": "scripts/nav_ground.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "news": {
+   "lines": 169,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      23,
+      24
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "control",
+    "data",
+    "director",
+    "main",
+    "scene_kinds",
+    "terrain",
+    "ui"
+   ],
+   "file": "scripts/news.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "nav_world": {
+   "lines": 1850,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      537
+     ]
+    },
+    "gated": {
+     "n": 2,
+     "lines": [
+      809,
+      921
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      64,
+      889,
+      1059
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      989,
+      1117,
+      1358,
+      1362,
+      1743
+     ]
+    },
+    "baked": {
+     "n": 22,
+     "lines": [
+      34,
+      173,
+      200,
+      205,
+      238,
+      248,
+      259,
+      299,
+      574,
+      653,
+      675,
+      803
+     ]
+    },
+    "static": {
+     "n": 53,
+     "lines": [
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "ground",
+    "kept",
+    "perf_tools",
+    "view_tier",
+    "world_clock",
+    "world_store"
+   ],
+   "file": "scripts/nav_world.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 35112.5,
+   "labels": {
+    "nav_world.bake": 35112.5,
+    "nav_world": 448.7,
+    "nav_world.watch": 303.6,
+    "nav_world.read": 252.7,
+    "nav_world.shapes": 243.2,
+    "nav_world.dispatch": 84.2,
+    "nav_world.confirm": 34.3,
+    "nav_world.landed": 26.5
+   }
+  },
+  "omens": {
+   "lines": 118,
+   "class": null,
+   "extends": "ColorRect",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      92
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      117
+     ]
+    },
+    "gpu": {
+     "n": 4,
+     "lines": [
+      71,
+      76,
+      114,
+      115
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools"
+   ],
+   "file": "scripts/omens.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {
+    "omens": 0.0
+   }
+  },
+  "news_actions": {
+   "lines": 472,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      25,
+      223
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "barks",
+    "data",
+    "news",
+    "terrain",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/news_actions.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_dress": {
+   "lines": 21,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_life"
+   ],
+   "file": "scripts/town_dress.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "team_colour": {
+   "lines": 287,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      225
+     ]
+    },
+    "gpu": {
+     "n": 37,
+     "lines": [
+      12,
+      70,
+      71,
+      76,
+      79,
+      82,
+      83,
+      84,
+      86,
+      87,
+      89,
+      90
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      183
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      63
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      19,
+      163,
+      188
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "camera_rig",
+    "data",
+    "heraldry",
+    "look",
+    "perf_tools",
+    "realistic",
+    "team_colour",
+    "towns"
+   ],
+   "file": "scripts/team_colour.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 65.1,
+   "labels": {
+    "team_colour": 65.1
+   }
+  },
+  "troop_archer": {
+   "lines": 19,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "troop"
+   ],
+   "file": "scripts/troop_archer.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "map_marks": {
+   "lines": 124,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      31
+     ]
+    },
+    "gated": {
+     "n": 6,
+     "lines": [
+      62,
+      80,
+      81,
+      85,
+      89,
+      96
+     ]
+    }
+   },
+   "refs": [
+    "map_look",
+    "perf_tools",
+    "pointer",
+    "terrain"
+   ],
+   "file": "scripts/map_marks.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 26.2,
+   "labels": {
+    "map_marks": 26.2
+   }
+  },
+  "painted_faces": {
+   "lines": 54,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "load": {
+     "n": 1,
+     "lines": [
+      53
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      13,
+      14
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/painted_faces.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_tiers": {
+   "lines": 127,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "realistic"
+   ],
+   "file": "scripts/town_tiers.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_near": {
+   "lines": 202,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      29
+     ]
+    },
+    "gated": {
+     "n": 4,
+     "lines": [
+      56,
+      57,
+      105,
+      188
+     ]
+    },
+    "gpu": {
+     "n": 2,
+     "lines": [
+      90,
+      123
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      86
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      177,
+      195
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "people",
+    "scenes",
+    "view_tier"
+   ],
+   "file": "scripts/army_near.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_mind": {
+   "lines": 68,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/army_mind.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "title": {
+   "lines": 1973,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "load": {
+     "n": 5,
+     "lines": [
+      52,
+      97,
+      736,
+      1696,
+      1959
+     ]
+    },
+    "walk": {
+     "n": 12,
+     "lines": [
+      397,
+      416,
+      528,
+      697,
+      776,
+      839,
+      853,
+      1112,
+      1434,
+      1524,
+      1624,
+      1853
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      1738
+     ]
+    },
+    "free": {
+     "n": 7,
+     "lines": [
+      698,
+      840,
+      854,
+      1483,
+      1829,
+      1839,
+      1854
+     ]
+    },
+    "timer": {
+     "n": 3,
+     "lines": [
+      1673,
+      1738,
+      1740
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      1955
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "credits",
+    "data",
+    "features",
+    "keys",
+    "painted_faces",
+    "royal_sheet",
+    "settings",
+    "spark",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/title.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "chronicle_book": {
+   "lines": 281,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      219
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      240,
+      249
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      224
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "keys",
+    "theme"
+   ],
+   "file": "scripts/chronicle_book.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "works": {
+   "lines": 585,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      389
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      180,
+      253
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      473
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "mover",
+    "works",
+    "world_clock",
+    "world_units"
+   ],
+   "file": "scripts/works.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "crowning": {
+   "lines": 109,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      56
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      29
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "royal_sheet",
+    "theme",
+    "towns",
+    "ui"
+   ],
+   "file": "scripts/crowning.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "kept": {
+   "lines": 254,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 4,
+     "lines": [
+      110,
+      192,
+      206,
+      207
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      67
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      17,
+      18,
+      41,
+      46,
+      130,
+      131
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "jobs",
+    "kept_mesh",
+    "kept_texture",
+    "perf_tools"
+   ],
+   "file": "scripts/kept.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "royal_sheet": {
+   "lines": 833,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      432,
+      440
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      276
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      111
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      454,
+      471
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "likeness",
+    "painted_faces",
+    "settings",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/royal_sheet.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "barks": {
+   "lines": 91,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "awareness",
+    "data",
+    "ui"
+   ],
+   "file": "scripts/barks.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "gait": {
+   "lines": 426,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 4,
+     "lines": [
+      22,
+      23,
+      24,
+      25
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "weapons",
+    "world_clock"
+   ],
+   "file": "scripts/gait.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "vat_crowd": {
+   "lines": 808,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 3,
+     "lines": [
+      214,
+      328,
+      412
+     ]
+    },
+    "gpu": {
+     "n": 37,
+     "lines": [
+      29,
+      45,
+      185,
+      491,
+      748,
+      750,
+      752,
+      753,
+      755,
+      757,
+      758,
+      759
+     ]
+    },
+    "gen": {
+     "n": 8,
+     "lines": [
+      189,
+      197,
+      603,
+      710,
+      720,
+      721,
+      804,
+      806
+     ]
+    },
+    "walk": {
+     "n": 6,
+     "lines": [
+      211,
+      242,
+      304,
+      331,
+      537,
+      555
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      36,
+      37,
+      38,
+      39,
+      40,
+      801
+     ]
+    }
+   },
+   "refs": [
+    "bulk",
+    "data",
+    "gait",
+    "jobs",
+    "people",
+    "view_tier",
+    "weapons",
+    "world_clock"
+   ],
+   "file": "scripts/vat_crowd.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "likeness": {
+   "lines": 102,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      92
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      19
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      51
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      19,
+      21
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      12
+     ]
+    }
+   },
+   "refs": [
+    "painted_faces"
+   ],
+   "file": "scripts/likeness.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "juice": {
+   "lines": 10,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/juice.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "blood": {
+   "lines": 108,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      27
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      74
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      91
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      16,
+      18,
+      19
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "later"
+   ],
+   "file": "scripts/blood.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_scenes": {
+   "lines": 2303,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      77
+     ]
+    },
+    "gated": {
+     "n": 8,
+     "lines": [
+      148,
+      149,
+      161,
+      162,
+      172,
+      856,
+      858,
+      1590
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      450
+     ]
+    },
+    "load": {
+     "n": 9,
+     "lines": [
+      187,
+      252,
+      261,
+      420,
+      421,
+      493,
+      512,
+      513,
+      822
+     ]
+    },
+    "walk": {
+     "n": 6,
+     "lines": [
+      1525,
+      1551,
+      2131,
+      2132,
+      2244,
+      2258
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      1269,
+      1495
+     ]
+    },
+    "free": {
+     "n": 9,
+     "lines": [
+      1034,
+      1245,
+      1357,
+      1483,
+      1541,
+      1832,
+      1843,
+      2089,
+      2299
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      36,
+      49,
+      50,
+      779,
+      1147
+     ]
+    }
+   },
+   "refs": [
+    "animals",
+    "awareness",
+    "data",
+    "fade",
+    "ground",
+    "mover",
+    "npc_mind",
+    "people",
+    "people_store",
+    "perf_tools",
+    "scene_cache",
+    "scene_kinds",
+    "scenes",
+    "town_life",
+    "town_nav",
+    "town_scenes",
+    "towns",
+    "view_tier",
+    "weapons",
+    "works",
+    "world_clock"
+   ],
+   "file": "scripts/town_scenes.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 135.3,
+   "labels": {
+    "town_scenes.body": 135.3,
+    "resume.town_scenes.cast": 129.4,
+    "resume.town_scenes.mind": 78.8,
+    "resume.town_scenes:135": 72.0,
+    "town_scenes.anchor.open": 38.4,
+    "town_scenes.mind_post": 25.2,
+    "town_scenes.give": 24.8,
+    "town_scenes.place": 15.7
+   }
+  },
+  "batch": {
+   "lines": 70,
+   "class": null,
+   "extends": "MultiMeshInstance3D",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 8,
+     "lines": [
+      1,
+      37,
+      48,
+      49,
+      53,
+      54,
+      63,
+      64
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      49
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      28
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      15,
+      17
+     ]
+    }
+   },
+   "refs": [
+    "batch",
+    "data"
+   ],
+   "file": "scripts/batch.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "kept_mesh": {
+   "lines": 88,
+   "class": null,
+   "extends": "ArrayMesh",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 4,
+     "lines": [
+      1,
+      16,
+      78,
+      80
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/kept_mesh.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "perf_tools": {
+   "lines": 1009,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 8,
+     "lines": [
+      157,
+      214,
+      222,
+      263,
+      273,
+      400,
+      437,
+      447
+     ]
+    },
+    "gpu": {
+     "n": 9,
+     "lines": [
+      661,
+      662,
+      851,
+      852,
+      853,
+      863,
+      880,
+      919,
+      944
+     ]
+    },
+    "walk": {
+     "n": 14,
+     "lines": [
+      246,
+      586,
+      597,
+      650,
+      680,
+      746,
+      749,
+      851,
+      859,
+      863,
+      872,
+      918
+     ]
+    },
+    "static": {
+     "n": 38,
+     "lines": [
+      31,
+      32,
+      33,
+      34,
+      35,
+      75,
+      141,
+      142,
+      156,
+      157,
+      183,
+      204
+     ]
+    }
+   },
+   "refs": [
+    "bridge",
+    "bulk",
+    "control",
+    "countryside",
+    "director",
+    "draw_census",
+    "kept",
+    "main",
+    "perf_tools",
+    "roads",
+    "scenes",
+    "terrain",
+    "towns",
+    "ui",
+    "units",
+    "villagers"
+   ],
+   "file": "scripts/perf_tools.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 447.1,
+   "labels": {
+    "perf.walk": 447.1,
+    "perf.log": 2.2
+   }
+  },
+  "weapons": {
+   "lines": 294,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "walk": {
+     "n": 7,
+     "lines": [
+      115,
+      134,
+      161,
+      172,
+      206,
+      242,
+      291
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      196,
+      233
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      118,
+      137,
+      256,
+      293
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      68,
+      72,
+      88,
+      190,
+      191
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "people",
+    "scene_cache"
+   ],
+   "file": "scripts/weapons.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "forest": {
+   "lines": 687,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      652,
+      653
+     ]
+    },
+    "gpu": {
+     "n": 16,
+     "lines": [
+      153,
+      247,
+      366,
+      367,
+      374,
+      378,
+      381,
+      382,
+      383,
+      384,
+      385,
+      387
+     ]
+    },
+    "gen": {
+     "n": 3,
+     "lines": [
+      252,
+      316,
+      328
+     ]
+    },
+    "baked": {
+     "n": 4,
+     "lines": [
+      318,
+      319,
+      326,
+      331
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      320,
+      381
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      147
+     ]
+    },
+    "static": {
+     "n": 17,
+     "lines": [
+      15,
+      16,
+      17,
+      20,
+      21,
+      24,
+      28,
+      29,
+      30,
+      31,
+      261,
+      367
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "fade",
+    "ground",
+    "house_builder",
+    "kept",
+    "mesh_cpu",
+    "perf_tools",
+    "realistic",
+    "realm_chunks",
+    "view_tier",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/forest.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 9.1,
+   "labels": {
+    "resume.forest:lanes": 9.1
+   }
+  },
+  "gpu_probe": {
+   "lines": 129,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 1,
+     "lines": [
+      12
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/gpu_probe.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "news_chips": {
+   "lines": 126,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 1,
+     "lines": [
+      111
+     ]
+    }
+   },
+   "refs": [
+    "herald",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/news_chips.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "theme": {
+   "lines": 221,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 3,
+     "lines": [
+      27,
+      40,
+      170
+     ]
+    },
+    "load": {
+     "n": 5,
+     "lines": [
+      86,
+      89,
+      93,
+      97,
+      100
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/theme.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "walls": {
+   "lines": 608,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "baked": {
+     "n": 1,
+     "lines": [
+      415
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      93
+     ]
+    },
+    "spawn": {
+     "n": 5,
+     "lines": [
+      39,
+      110,
+      376,
+      442,
+      456
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      127,
+      345,
+      477
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      39,
+      42
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "beacons",
+    "castle_builder",
+    "castle_life",
+    "data",
+    "heraldry",
+    "perf_tools",
+    "scenes",
+    "stone_wall",
+    "terrain",
+    "towns",
+    "world_clock",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/walls.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_panel": {
+   "lines": 342,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "heraldry",
+    "royal_sheet",
+    "theme",
+    "town_life",
+    "ui"
+   ],
+   "file": "scripts/town_panel.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "reign_track": {
+   "lines": 108,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/reign_track.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "bulk": {
+   "lines": 362,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gpu": {
+     "n": 16,
+     "lines": [
+      58,
+      103,
+      132,
+      158,
+      178,
+      179,
+      184,
+      290,
+      302,
+      303,
+      308,
+      309
+     ]
+    },
+    "gen": {
+     "n": 6,
+     "lines": [
+      238,
+      246,
+      247,
+      260,
+      266,
+      282
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      174,
+      184,
+      305,
+      314
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      113,
+      339
+     ]
+    },
+    "static": {
+     "n": 10,
+     "lines": [
+      18,
+      19,
+      21,
+      22,
+      23,
+      24,
+      25,
+      200,
+      201,
+      302
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "fade",
+    "perf_tools",
+    "view_tier"
+   ],
+   "file": "scripts/bulk.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "shot_harness": {
+   "lines": 597,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 3,
+     "lines": [
+      261,
+      351,
+      374
+     ]
+    },
+    "timer": {
+     "n": 43,
+     "lines": [
+      162,
+      164,
+      167,
+      170,
+      186,
+      206,
+      218,
+      255,
+      258,
+      261,
+      263,
+      270
+     ]
+    }
+   },
+   "refs": [
+    "autoplay",
+    "awareness",
+    "bridge",
+    "control",
+    "data",
+    "director",
+    "interior",
+    "intro",
+    "kept",
+    "lore",
+    "main",
+    "perf_tools",
+    "scenes",
+    "terrain",
+    "title",
+    "towns",
+    "ui"
+   ],
+   "file": "scripts/shot_harness.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "cinematics": {
+   "lines": 348,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      78
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      308
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      159,
+      337
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      316
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      209,
+      317
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bridge",
+    "control",
+    "interior",
+    "lore",
+    "perf_tools",
+    "scenes",
+    "terrain",
+    "title",
+    "towns",
+    "ui",
+    "world_cover"
+   ],
+   "file": "scripts/cinematics.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "data": {
+   "lines": 52,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      9,
+      10
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/data.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_melee": {
+   "lines": 341,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      81
+     ]
+    },
+    "static": {
+     "n": 4,
+     "lines": [
+      23,
+      24,
+      25,
+      304
+     ]
+    }
+   },
+   "refs": [
+    "army_mind",
+    "combat",
+    "data",
+    "ground",
+    "mover",
+    "perf_tools"
+   ],
+   "file": "scripts/army_melee.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 5.4,
+   "labels": {
+    "army_melee": 5.4
+   }
+  },
+  "sound_v2": {
+   "lines": 413,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      224
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      56,
+      64,
+      145,
+      152
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      317,
+      336
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      260
+     ]
+    },
+    "timer": {
+     "n": 4,
+     "lines": [
+      131,
+      154,
+      186,
+      219
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "horse",
+    "perf_tools",
+    "works"
+   ],
+   "file": "scripts/sound_v2.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 17.4,
+   "labels": {
+    "sound_v2": 17.4
+   }
+  },
+  "traffic": {
+   "lines": 288,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      38
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      259
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      268,
+      270
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      16,
+      17,
+      18
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "fade",
+    "mover",
+    "people",
+    "perf_tools",
+    "view_tier",
+    "works"
+   ],
+   "file": "scripts/traffic.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 63.8,
+   "labels": {
+    "traffic": 63.8
+   }
+  },
+  "mic": {
+   "lines": 118,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      47
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      12,
+      13,
+      14
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools"
+   ],
+   "file": "scripts/mic.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 2.9,
+   "labels": {
+    "mic": 2.9
+   }
+  },
+  "army_banners": {
+   "lines": 144,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 29,
+     "lines": [
+      13,
+      24,
+      25,
+      26,
+      29,
+      30,
+      31,
+      32,
+      33,
+      44,
+      45,
+      46
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      39,
+      139
+     ]
+    }
+   },
+   "refs": [
+    "army_bar",
+    "data",
+    "heraldry"
+   ],
+   "file": "scripts/army_banners.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_fields": {
+   "lines": 88,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "realistic",
+    "town_plots"
+   ],
+   "file": "scripts/town_fields.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "horse": {
+   "lines": 439,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      338
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      151
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      98,
+      99,
+      110,
+      194,
+      221
+     ]
+    },
+    "spawn": {
+     "n": 5,
+     "lines": [
+      94,
+      187,
+      188,
+      220,
+      264
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      175,
+      178,
+      223
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      21,
+      25,
+      30,
+      32,
+      68,
+      69,
+      70
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "animals",
+    "data",
+    "horse",
+    "people",
+    "people_store",
+    "perf_tools",
+    "realistic",
+    "scene_cache",
+    "world_units"
+   ],
+   "file": "scripts/horse.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 97.8,
+   "labels": {
+    "horse": 97.8
+   }
+  },
+  "overview": {
+   "lines": 125,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "awareness",
+    "bridge",
+    "main",
+    "map_look",
+    "political_overlay",
+    "realm_map",
+    "terrain",
+    "world_cover"
+   ],
+   "file": "scripts/overview.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "event_card": {
+   "lines": 232,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      146
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      148
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "painted_faces",
+    "royal_sheet",
+    "theme"
+   ],
+   "file": "scripts/event_card.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "scheme_marks": {
+   "lines": 158,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      23
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      89,
+      145
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      61
+     ]
+    }
+   },
+   "refs": [
+    "perf_tools",
+    "terrain",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/scheme_marks.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 3.3,
+   "labels": {
+    "scheme_marks": 3.3
+   }
+  },
+  "dressing": {
+   "lines": 378,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 1,
+     "lines": [
+      352
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      21,
+      326
+     ]
+    },
+    "baked": {
+     "n": 9,
+     "lines": [
+      39,
+      40,
+      44,
+      251,
+      326,
+      327,
+      332,
+      350,
+      357
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      41,
+      326
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      261
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      276
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      21,
+      22
+     ]
+    }
+   },
+   "refs": [
+    "bulk",
+    "data",
+    "ground",
+    "house_builder",
+    "kept",
+    "mesh_cpu",
+    "perf_tools",
+    "works",
+    "world_store"
+   ],
+   "file": "scripts/dressing.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "land_use": {
+   "lines": 474,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      154
+     ]
+    },
+    "gated": {
+     "n": 3,
+     "lines": [
+      170,
+      242,
+      243
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      216
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      449
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bulk",
+    "countryside",
+    "data",
+    "ground",
+    "house_builder",
+    "perf_tools",
+    "realistic",
+    "terrain",
+    "town_plots",
+    "towns",
+    "view_tier"
+   ],
+   "file": "scripts/land_use.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 558.9,
+   "labels": {
+    "land.field": 558.9,
+    "land_use": 554.2,
+    "land.tex": 548.5,
+    "resume.land_use": 50.2,
+    "land.fell": 30.6,
+    "land.sow": 17.0,
+    "land.batch": 10.1,
+    "land.plough": 6.8
+   }
+  },
+  "land_paths": {
+   "lines": 87,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "nav_world"
+   ],
+   "file": "scripts/land_paths.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "settings": {
+   "lines": 47,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      24
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      46
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      9
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/settings.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "people_store": {
+   "lines": 459,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 2,
+     "lines": [
+      287,
+      289
+     ]
+    },
+    "gpu": {
+     "n": 4,
+     "lines": [
+      93,
+      132,
+      155,
+      156
+     ]
+    },
+    "baked": {
+     "n": 3,
+     "lines": [
+      43,
+      49,
+      161
+     ]
+    },
+    "load": {
+     "n": 3,
+     "lines": [
+      183,
+      356,
+      451
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      123,
+      172,
+      190,
+      363,
+      419
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      300
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      130,
+      143,
+      369,
+      428
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      283
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "batch",
+    "jobs",
+    "kept",
+    "motion",
+    "mover",
+    "particles",
+    "people",
+    "perf_tools",
+    "town_store"
+   ],
+   "file": "scripts/people_store.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "realistic": {
+   "lines": 1027,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      467,
+      470
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      480,
+      498,
+      614
+     ]
+    },
+    "gen": {
+     "n": 14,
+     "lines": [
+      114,
+      143,
+      344,
+      348,
+      386,
+      618,
+      628,
+      629,
+      632,
+      634,
+      636,
+      638
+     ]
+    },
+    "baked": {
+     "n": 6,
+     "lines": [
+      529,
+      677,
+      679,
+      681,
+      692,
+      697
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      165,
+      281,
+      531,
+      760
+     ]
+    },
+    "walk": {
+     "n": 13,
+     "lines": [
+      80,
+      85,
+      103,
+      285,
+      535,
+      537,
+      543,
+      568,
+      673,
+      738,
+      762,
+      1004
+     ]
+    },
+    "spawn": {
+     "n": 10,
+     "lines": [
+      165,
+      242,
+      281,
+      380,
+      391,
+      531,
+      557,
+      623,
+      652,
+      654
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      250,
+      294,
+      541,
+      659
+     ]
+    },
+    "static": {
+     "n": 20,
+     "lines": [
+      16,
+      18,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      29,
+      30,
+      236,
+      370
+     ]
+    }
+   },
+   "refs": [
+    "camera_rig",
+    "castle_builder",
+    "data",
+    "forest",
+    "house_builder",
+    "jobs",
+    "kept",
+    "kept_texture",
+    "mesh_cpu",
+    "perf_tools",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/realistic.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "reign_cards": {
+   "lines": 612,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "load": {
+     "n": 2,
+     "lines": [
+      113,
+      379
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      234,
+      507
+     ]
+    },
+    "free": {
+     "n": 8,
+     "lines": [
+      25,
+      184,
+      217,
+      303,
+      313,
+      327,
+      367,
+      517
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "royal_sheet",
+    "theme",
+    "ui",
+    "world_cover"
+   ],
+   "file": "scripts/reign_cards.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "world_cover": {
+   "lines": 35,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      28
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      14
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/world_cover.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "heraldry": {
+   "lines": 243,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gpu": {
+     "n": 16,
+     "lines": [
+      55,
+      69,
+      71,
+      72,
+      73,
+      117,
+      119,
+      121,
+      122,
+      123,
+      124,
+      126
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      42,
+      94
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      33,
+      71,
+      121,
+      153
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      193
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      213,
+      216,
+      227
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      15,
+      26,
+      56,
+      81,
+      138,
+      158
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/heraldry.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "houses_strip": {
+   "lines": 177,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 2,
+     "lines": [
+      68,
+      121
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      69
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/houses_strip.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "director": {
+   "lines": 256,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      65
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      8,
+      9
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "perf_tools",
+    "scene_kinds"
+   ],
+   "file": "scripts/director.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 9.1,
+   "labels": {
+    "director": 9.1
+   }
+  },
+  "countryside": {
+   "lines": 1290,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 13,
+     "lines": [
+      117,
+      274,
+      286,
+      370,
+      382,
+      495,
+      496,
+      1017,
+      1054,
+      1055,
+      1093,
+      1113
+     ]
+    },
+    "thread": {
+     "n": 2,
+     "lines": [
+      381,
+      383
+     ]
+    },
+    "gpu": {
+     "n": 16,
+     "lines": [
+      461,
+      750,
+      752,
+      753,
+      913,
+      914,
+      982,
+      983,
+      993,
+      997,
+      998,
+      1000
+     ]
+    },
+    "gen": {
+     "n": 4,
+     "lines": [
+      721,
+      747,
+      989,
+      1012
+     ]
+    },
+    "baked": {
+     "n": 28,
+     "lines": [
+      4,
+      166,
+      177,
+      184,
+      211,
+      215,
+      226,
+      255,
+      347,
+      348,
+      350,
+      357
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      719
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      432,
+      457,
+      461,
+      930,
+      932
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      49,
+      392,
+      1021,
+      1282
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      92,
+      331,
+      1063
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      49,
+      52
+     ]
+    },
+    "static": {
+     "n": 16,
+     "lines": [
+      22,
+      595,
+      683,
+      688,
+      689,
+      694,
+      695,
+      696,
+      842,
+      852,
+      853,
+      854
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "batch",
+    "bulk",
+    "data",
+    "fade",
+    "field_work",
+    "ground",
+    "house_builder",
+    "jobs",
+    "kept",
+    "land_use",
+    "mesh_cpu",
+    "perf_tools",
+    "realistic",
+    "realm_chunks",
+    "roads",
+    "town_store",
+    "view_tier",
+    "world_clock",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/countryside.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 10.3,
+   "labels": {
+    "resume.countryside:grass_keys": 10.3,
+    "resume.countryside:805": 8.4,
+    "resume.countryside:grass_roads": 7.9,
+    "countryside": 0.4
+   }
+  },
+  "town_trades": {
+   "lines": 77,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "realistic"
+   ],
+   "file": "scripts/town_trades.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "troops": {
+   "lines": 20,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "troop",
+    "troop_archer",
+    "troop_foot",
+    "troop_horse"
+   ],
+   "file": "scripts/troops.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "castle_builder": {
+   "lines": 318,
+   "class": null,
+   "extends": null,
+   "singleton_hint": true,
+   "facts": {
+    "gen": {
+     "n": 3,
+     "lines": [
+      24,
+      233,
+      266
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      313
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      313
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      315
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      303
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "heraldry",
+    "house_builder"
+   ],
+   "file": "scripts/castle_builder.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "battle_orders_bar": {
+   "lines": 134,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      56
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      53
+     ]
+    }
+   },
+   "refs": [
+    "battle_orders",
+    "data",
+    "theme"
+   ],
+   "file": "scripts/battle_orders_bar.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "siege_camp": {
+   "lines": 947,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      919
+     ]
+    },
+    "gpu": {
+     "n": 2,
+     "lines": [
+      874,
+      940
+     ]
+    },
+    "load": {
+     "n": 3,
+     "lines": [
+      318,
+      449,
+      620
+     ]
+    },
+    "walk": {
+     "n": 4,
+     "lines": [
+      320,
+      635,
+      670,
+      932
+     ]
+    },
+    "spawn": {
+     "n": 10,
+     "lines": [
+      117,
+      129,
+      140,
+      148,
+      318,
+      449,
+      620,
+      655,
+      842,
+      910
+     ]
+    },
+    "free": {
+     "n": 6,
+     "lines": [
+      114,
+      453,
+      625,
+      661,
+      859,
+      893
+     ]
+    },
+    "timer": {
+     "n": 7,
+     "lines": [
+      246,
+      655,
+      659,
+      821,
+      822,
+      892,
+      946
+     ]
+    }
+   },
+   "refs": [
+    "bulk",
+    "camp_kit",
+    "data",
+    "ground",
+    "heraldry",
+    "later",
+    "mover",
+    "particles",
+    "perf_tools",
+    "realistic",
+    "works"
+   ],
+   "file": "scripts/siege_camp.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 3.3,
+   "labels": {
+    "siege_camp": 3.3
+   }
+  },
+  "minimap": {
+   "lines": 392,
+   "class": null,
+   "extends": "Control",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      254
+     ]
+    },
+    "gpu": {
+     "n": 15,
+     "lines": [
+      119,
+      128,
+      129,
+      166,
+      240,
+      241,
+      242,
+      244,
+      245,
+      247,
+      248,
+      249
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      148,
+      158,
+      163,
+      171,
+      172
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      147
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      24
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "perf_tools",
+    "political_overlay",
+    "scene_kinds"
+   ],
+   "file": "scripts/minimap.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 29.3,
+   "labels": {
+    "minimap": 29.3
+   }
+  },
+  "draw_census": {
+   "lines": 229,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gated": {
+     "n": 1,
+     "lines": [
+      110
+     ]
+    },
+    "gpu": {
+     "n": 6,
+     "lines": [
+      28,
+      29,
+      129,
+      130,
+      144,
+      196
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      181,
+      182
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      19,
+      22,
+      123
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      175
+     ]
+    }
+   },
+   "refs": [
+    "draw_census",
+    "view_tier"
+   ],
+   "file": "scripts/draw_census.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "towns": {
+   "lines": 3198,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      382
+     ]
+    },
+    "gated": {
+     "n": 16,
+     "lines": [
+      160,
+      252,
+      254,
+      282,
+      313,
+      314,
+      352,
+      376,
+      456,
+      500,
+      501,
+      2712
+     ]
+    },
+    "gpu": {
+     "n": 5,
+     "lines": [
+      682,
+      732,
+      750,
+      754,
+      2637
+     ]
+    },
+    "gen": {
+     "n": 3,
+     "lines": [
+      3002,
+      3008,
+      3009
+     ]
+    },
+    "baked": {
+     "n": 8,
+     "lines": [
+      11,
+      469,
+      476,
+      477,
+      480,
+      510,
+      600,
+      1285
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      1780
+     ]
+    },
+    "walk": {
+     "n": 15,
+     "lines": [
+      251,
+      273,
+      297,
+      308,
+      494,
+      496,
+      512,
+      679,
+      685,
+      749,
+      1683,
+      1695
+     ]
+    },
+    "spawn": {
+     "n": 8,
+     "lines": [
+      620,
+      1662,
+      1764,
+      1772,
+      1780,
+      2051,
+      2054,
+      2766
+     ]
+    },
+    "free": {
+     "n": 12,
+     "lines": [
+      98,
+      259,
+      275,
+      287,
+      317,
+      321,
+      505,
+      592,
+      684,
+      689,
+      1702,
+      3066
+     ]
+    },
+    "timer": {
+     "n": 1,
+     "lines": [
+      224
+     ]
+    },
+    "static": {
+     "n": 10,
+     "lines": [
+      24,
+      2525,
+      2537,
+      2540,
+      2624,
+      2636,
+      2683,
+      2969,
+      2989,
+      3084
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "batch",
+    "camera_rig",
+    "countryside",
+    "data",
+    "fade",
+    "fire",
+    "hearths",
+    "heraldry",
+    "horse",
+    "house_builder",
+    "kept",
+    "occluders",
+    "perf_tools",
+    "realistic",
+    "roads",
+    "team_colour",
+    "town_banners",
+    "town_fields",
+    "town_ground",
+    "town_layout",
+    "town_life",
+    "town_plots",
+    "town_store",
+    "town_tiers",
+    "town_trades",
+    "view_tier",
+    "walls",
+    "world_store",
+    "world_units"
+   ],
+   "file": "scripts/towns.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 338.9,
+   "labels": {
+    "resume.towns:2350": 338.9,
+    "towns.save_copy": 116.6,
+    "towns.grow": 44.5,
+    "towns": 38.8,
+    "build@towns.gd:2086": 4.4,
+    "towns.take": 4.2,
+    "towns.sync": 1.4
+   }
+  },
+  "lore": {
+   "lines": 1044,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "load": {
+     "n": 2,
+     "lines": [
+      333,
+      608
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      88,
+      211,
+      213,
+      478,
+      875
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      89,
+      214,
+      479,
+      876
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "keys",
+    "painted_faces",
+    "realm_map",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/lore.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "court_panel": {
+   "lines": 951,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 3,
+     "lines": [
+      257,
+      883,
+      931
+     ]
+    },
+    "free": {
+     "n": 5,
+     "lines": [
+      179,
+      261,
+      679,
+      837,
+      887
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      726
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "event_card",
+    "heraldry",
+    "painted_faces",
+    "royal_sheet",
+    "settings",
+    "spark",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/court_panel.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "scene_cache": {
+   "lines": 189,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 1,
+     "lines": [
+      22
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      31,
+      32,
+      55,
+      62
+     ]
+    },
+    "static": {
+     "n": 4,
+     "lines": [
+      19,
+      20,
+      21,
+      22
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "horse",
+    "jobs",
+    "people",
+    "realistic",
+    "weapons"
+   ],
+   "file": "scripts/scene_cache.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "world_clock": {
+   "lines": 52,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      40
+     ]
+    },
+    "gpu": {
+     "n": 2,
+     "lines": [
+      37,
+      51
+     ]
+    },
+    "timer": {
+     "n": 1,
+     "lines": [
+      31
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      10,
+      11
+     ]
+    }
+   },
+   "refs": [
+    "perf_tools"
+   ],
+   "file": "scripts/world_clock.gd",
+   "group": "Engine core",
+   "autoload": "Clock",
+   "ms": 8.1,
+   "labels": {
+    "world_clock": 8.1
+   }
+  },
+  "look": {
+   "lines": 418,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      295
+     ]
+    },
+    "gpu": {
+     "n": 4,
+     "lines": [
+      229,
+      230,
+      238,
+      240
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      187,
+      230
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      394
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      244
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      11
+     ]
+    }
+   },
+   "refs": [
+    "camera_rig",
+    "data",
+    "perf_tools"
+   ],
+   "file": "scripts/look.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 24.8,
+   "labels": {
+    "look": 24.8
+   }
+  },
+  "chronicle_panel": {
+   "lines": 758,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 12,
+     "lines": [
+      165,
+      175,
+      185,
+      199,
+      354,
+      367,
+      371,
+      396,
+      455,
+      464,
+      538,
+      545
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      58
+     ]
+    },
+    "free": {
+     "n": 6,
+     "lines": [
+      120,
+      132,
+      227,
+      400,
+      725,
+      755
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      58,
+      62
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      729
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "map_tip",
+    "news_actions",
+    "news_chips",
+    "settings",
+    "theme",
+    "ui",
+    "world_clock"
+   ],
+   "file": "scripts/chronicle_panel.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "fire": {
+   "lines": 1537,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      599
+     ]
+    },
+    "gated": {
+     "n": 5,
+     "lines": [
+      640,
+      718,
+      770,
+      771,
+      772
+     ]
+    },
+    "thread": {
+     "n": 1,
+     "lines": [
+      1420
+     ]
+    },
+    "gpu": {
+     "n": 47,
+     "lines": [
+      17,
+      18,
+      30,
+      656,
+      669,
+      670,
+      740,
+      845,
+      850,
+      854,
+      898,
+      942
+     ]
+    },
+    "gen": {
+     "n": 8,
+     "lines": [
+      1444,
+      1471,
+      1503,
+      1507,
+      1510,
+      1513,
+      1515,
+      1520
+     ]
+    },
+    "baked": {
+     "n": 6,
+     "lines": [
+      1407,
+      1408,
+      1410,
+      1445,
+      1471,
+      1481
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      1204,
+      1409
+     ]
+    },
+    "walk": {
+     "n": 7,
+     "lines": [
+      655,
+      668,
+      739,
+      845,
+      846,
+      1023,
+      1172
+     ]
+    },
+    "spawn": {
+     "n": 7,
+     "lines": [
+      223,
+      366,
+      784,
+      822,
+      925,
+      950,
+      972
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      425,
+      900,
+      914,
+      1042
+     ]
+    },
+    "timer": {
+     "n": 3,
+     "lines": [
+      366,
+      368,
+      1012
+     ]
+    },
+    "static": {
+     "n": 10,
+     "lines": [
+      23,
+      25,
+      26,
+      27,
+      1021,
+      1366,
+      1367,
+      1368,
+      1369,
+      1479
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "batch",
+    "bridge",
+    "data",
+    "fade",
+    "jobs",
+    "kept",
+    "particles",
+    "perf_tools",
+    "realistic",
+    "scene_kinds",
+    "towns",
+    "view_tier",
+    "weather_fx",
+    "world_store"
+   ],
+   "file": "scripts/fire.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 10.6,
+   "labels": {
+    "fire": 10.6
+   }
+  },
+  "field_work": {
+   "lines": 444,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      63
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      78,
+      80,
+      152
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      115
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      189,
+      232,
+      297,
+      363
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      292,
+      315,
+      346
+     ]
+    }
+   },
+   "refs": [
+    "animals",
+    "awareness",
+    "countryside",
+    "data",
+    "npc_mind",
+    "people",
+    "perf_tools",
+    "town_life"
+   ],
+   "file": "scripts/field_work.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 89.8,
+   "labels": {
+    "field_work": 89.8
+   }
+  },
+  "kept_texture": {
+   "lines": 100,
+   "class": null,
+   "extends": "Texture2D",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/kept_texture.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "ui": {
+   "lines": 1515,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      707
+     ]
+    },
+    "gated": {
+     "n": 2,
+     "lines": [
+      1370,
+      1388
+     ]
+    },
+    "load": {
+     "n": 5,
+     "lines": [
+      436,
+      983,
+      989,
+      997,
+      1005
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      306
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      1240
+     ]
+    }
+   },
+   "refs": [
+    "army_bar",
+    "awareness",
+    "camera_pad",
+    "character_form",
+    "chronicle_book",
+    "chronicle_panel",
+    "control_plane",
+    "court_panel",
+    "data",
+    "event_card",
+    "features",
+    "fps_meter",
+    "heraldry",
+    "house_card",
+    "houses_panel",
+    "houses_strip",
+    "keys",
+    "ledger_panel",
+    "minimap",
+    "moment_banner",
+    "news_chips",
+    "omens",
+    "pause_note",
+    "perf_tools",
+    "rank_strip",
+    "reckoning",
+    "reign_cards",
+    "reign_track",
+    "royal_sheet",
+    "settings",
+    "theme",
+    "top_bar",
+    "town_panel",
+    "war_council",
+    "world_anchor"
+   ],
+   "file": "scripts/ui.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 104.4,
+   "labels": {
+    "ui": 104.4,
+    "ui.set_world": 15.0,
+    "ui.houses": 9.1,
+    "ui.reign": 4.0,
+    "ui.top_bar": 0.7,
+    "ui.rank": 0.4,
+    "ui.effects": 0.1,
+    "ui.omens": 0.0
+   }
+  },
+  "map_seat": {
+   "lines": 72,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      55
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      36
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      46
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      36
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "heraldry",
+    "perf_tools",
+    "realistic"
+   ],
+   "file": "scripts/map_seat.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 17.5,
+   "labels": {
+    "map_seat": 17.5
+   }
+  },
+  "features": {
+   "lines": 9,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/features.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "land_bake": {
+   "lines": 309,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "thread": {
+     "n": 10,
+     "lines": [
+      46,
+      94,
+      96,
+      110,
+      112,
+      127,
+      129,
+      132,
+      135,
+      138
+     ]
+    },
+    "gen": {
+     "n": 7,
+     "lines": [
+      72,
+      106,
+      183,
+      186,
+      205,
+      248,
+      284
+     ]
+    },
+    "baked": {
+     "n": 3,
+     "lines": [
+      85,
+      102,
+      156
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "kept",
+    "perf_tools",
+    "world_store"
+   ],
+   "file": "scripts/land_bake.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "battle_orders": {
+   "lines": 61,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 1,
+     "lines": [
+      11
+     ]
+    }
+   },
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/battle_orders.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "soundscape": {
+   "lines": 865,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      351
+     ]
+    },
+    "load": {
+     "n": 6,
+     "lines": [
+      153,
+      478,
+      644,
+      715,
+      721,
+      746
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      493,
+      809
+     ]
+    },
+    "timer": {
+     "n": 1,
+     "lines": [
+      763
+     ]
+    },
+    "static": {
+     "n": 8,
+     "lines": [
+      35,
+      36,
+      37,
+      43,
+      298,
+      299,
+      300,
+      523
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "people",
+    "perf_tools",
+    "sound_v2"
+   ],
+   "file": "scripts/soundscape.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 95.2,
+   "labels": {
+    "soundscape": 95.2
+   }
+  },
+  "hearths": {
+   "lines": 273,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      105
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      129
+     ]
+    },
+    "gpu": {
+     "n": 4,
+     "lines": [
+      28,
+      51,
+      60,
+      191
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      190
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      28,
+      29,
+      30
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "particles",
+    "perf_tools",
+    "towns",
+    "view_tier",
+    "villagers",
+    "weather_fx",
+    "works"
+   ],
+   "file": "scripts/hearths.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 22.1,
+   "labels": {
+    "hearths": 22.1
+   }
+  },
+  "walking": {
+   "lines": 113,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 1,
+     "lines": [
+      59
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bridge",
+    "control",
+    "features",
+    "interior",
+    "main",
+    "mic",
+    "settings",
+    "terrain",
+    "towns",
+    "ui",
+    "villagers"
+   ],
+   "file": "scripts/walking.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_combat": {
+   "lines": 69,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "troops"
+   ],
+   "file": "scripts/army_combat.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "interior": {
+   "lines": 417,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      365
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      157
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      224,
+      252
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      93,
+      99,
+      152,
+      212,
+      401
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      73,
+      224,
+      246,
+      287
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      94,
+      213
+     ]
+    }
+   },
+   "refs": [
+    "heraldry",
+    "people",
+    "perf_tools",
+    "realistic",
+    "theme",
+    "world_units"
+   ],
+   "file": "scripts/interior.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "terrain": {
+   "lines": 1402,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 5,
+     "lines": [
+      61,
+      65,
+      71,
+      75,
+      365
+     ]
+    },
+    "gpu": {
+     "n": 68,
+     "lines": [
+      121,
+      123,
+      124,
+      164,
+      168,
+      176,
+      177,
+      214,
+      215,
+      217,
+      227,
+      235
+     ]
+    },
+    "gen": {
+     "n": 25,
+     "lines": [
+      43,
+      282,
+      317,
+      378,
+      384,
+      447,
+      458,
+      494,
+      523,
+      547,
+      753,
+      766
+     ]
+    },
+    "baked": {
+     "n": 12,
+     "lines": [
+      3,
+      455,
+      459,
+      533,
+      1082,
+      1248,
+      1249,
+      1275,
+      1276,
+      1283,
+      1285,
+      1400
+     ]
+    },
+    "load": {
+     "n": 8,
+     "lines": [
+      456,
+      842,
+      843,
+      871,
+      1001,
+      1227,
+      1250,
+      1278
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      101,
+      254,
+      862
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      845,
+      974,
+      1153
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      102
+     ]
+    },
+    "static": {
+     "n": 4,
+     "lines": [
+      131,
+      748,
+      1178,
+      1179
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "forest",
+    "kept",
+    "land3d",
+    "land_paths",
+    "perf_tools",
+    "political_overlay",
+    "realm_chunks",
+    "rivers",
+    "terrain",
+    "town_ground",
+    "vegetation",
+    "wear",
+    "world_store"
+   ],
+   "file": "scripts/terrain.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 7.4,
+   "labels": {
+    "tiled.load": 7.4,
+    "tiled.build": 0.0
+   }
+  },
+  "army_field": {
+   "lines": 1858,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      512
+     ]
+    },
+    "gated": {
+     "n": 5,
+     "lines": [
+      464,
+      465,
+      621,
+      664,
+      1422
+     ]
+    },
+    "gpu": {
+     "n": 12,
+     "lines": [
+      56,
+      627,
+      900,
+      993,
+      1061,
+      1252,
+      1306,
+      1323,
+      1386,
+      1393,
+      1394,
+      1400
+     ]
+    },
+    "gen": {
+     "n": 3,
+     "lines": [
+      257,
+      486,
+      1398
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      93,
+      164
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      122,
+      140,
+      1719
+     ]
+    },
+    "spawn": {
+     "n": 4,
+     "lines": [
+      986,
+      1231,
+      1400,
+      1823
+     ]
+    },
+    "free": {
+     "n": 5,
+     "lines": [
+      154,
+      1212,
+      1237,
+      1277,
+      1433
+     ]
+    },
+    "timer": {
+     "n": 6,
+     "lines": [
+      189,
+      310,
+      615,
+      644,
+      1231,
+      1234
+     ]
+    }
+   },
+   "refs": [
+    "army",
+    "army_combat",
+    "army_field",
+    "army_formation",
+    "army_mind",
+    "army_near",
+    "awareness",
+    "battle_orders",
+    "battle_orders_bar",
+    "data",
+    "field_cells",
+    "field_host",
+    "fire",
+    "ground",
+    "heraldry",
+    "mover",
+    "on_screen",
+    "perf_tools",
+    "scenes",
+    "terrain",
+    "troops",
+    "view_tier"
+   ],
+   "file": "scripts/army_field.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 230.1,
+   "labels": {
+    "field.walk_men": 230.1,
+    "army_field": 229.2,
+    "field.keep_up": 121.6,
+    "field.toward": 31.5,
+    "field.follow_runners": 28.6,
+    "field.breathe": 24.6,
+    "field.step_cells": 15.1,
+    "field.fly": 10.8
+   }
+  },
+  "awareness": {
+   "lines": 653,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      544
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      43,
+      44,
+      45,
+      46,
+      47
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "data",
+    "scene_kinds",
+    "world_clock"
+   ],
+   "file": "scripts/awareness.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "spark": {
+   "lines": 70,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "theme"
+   ],
+   "file": "scripts/spark.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "ruins": {
+   "lines": 272,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      39
+     ]
+    },
+    "gpu": {
+     "n": 3,
+     "lines": [
+      216,
+      217,
+      222
+     ]
+    },
+    "baked": {
+     "n": 6,
+     "lines": [
+      80,
+      82,
+      91,
+      98,
+      107,
+      161
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      254,
+      270
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      157,
+      170,
+      222
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      146,
+      151
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      88,
+      89
+     ]
+    }
+   },
+   "refs": [
+    "ground",
+    "kept",
+    "perf_tools",
+    "political_overlay",
+    "realistic",
+    "world_store"
+   ],
+   "file": "scripts/ruins.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.1,
+   "labels": {
+    "ruins": 0.1
+   }
+  },
+  "field_cells": {
+   "lines": 432,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "troops"
+   ],
+   "file": "scripts/field_cells.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "pointer": {
+   "lines": 33,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 3,
+     "lines": [
+      9,
+      10,
+      11
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/pointer.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "map_look": {
+   "lines": 284,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "static": {
+     "n": 2,
+     "lines": [
+      102,
+      103
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry"
+   ],
+   "file": "scripts/map_look.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "occluders": {
+   "lines": 117,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      93
+     ]
+    }
+   },
+   "refs": [
+    "castle_builder",
+    "data"
+   ],
+   "file": "scripts/occluders.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "jobs": {
+   "lines": 464,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      281
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      303
+     ]
+    },
+    "thread": {
+     "n": 14,
+     "lines": [
+      36,
+      49,
+      65,
+      66,
+      170,
+      194,
+      214,
+      227,
+      325,
+      326,
+      332,
+      333
+     ]
+    },
+    "gpu": {
+     "n": 4,
+     "lines": [
+      51,
+      396,
+      413,
+      444
+     ]
+    },
+    "gen": {
+     "n": 3,
+     "lines": [
+      213,
+      261,
+      364
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      107,
+      112,
+      129,
+      438
+     ]
+    },
+    "tload": {
+     "n": 1,
+     "lines": [
+      107
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      387
+     ]
+    },
+    "static": {
+     "n": 11,
+     "lines": [
+      30,
+      31,
+      34,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      158
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools",
+    "view_tier"
+   ],
+   "file": "scripts/jobs.gd",
+   "group": "Engine core",
+   "autoload": "Jobs",
+   "ms": 0.0,
+   "labels": {}
+  },
+  "army_visual": {
+   "lines": 233,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gpu": {
+     "n": 30,
+     "lines": [
+      38,
+      39,
+      40,
+      41,
+      42,
+      44,
+      46,
+      47,
+      49,
+      55,
+      57,
+      58
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      101,
+      115,
+      118,
+      123,
+      133
+     ]
+    },
+    "baked": {
+     "n": 4,
+     "lines": [
+      116,
+      117,
+      121,
+      141
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      39,
+      118
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      106
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      105
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      108,
+      111
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      16
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "heraldry",
+    "kept",
+    "mesh_lods",
+    "scene_cache",
+    "world_store"
+   ],
+   "file": "scripts/army_visual.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "pause_note": {
+   "lines": 64,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "keys",
+    "theme"
+   ],
+   "file": "scripts/pause_note.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "map_tip": {
+   "lines": 142,
+   "class": null,
+   "extends": "PanelContainer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      27
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "perf_tools",
+    "pointer",
+    "terrain",
+    "theme",
+    "towns",
+    "ui"
+   ],
+   "file": "scripts/map_tip.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 44.0,
+   "labels": {
+    "map_tip": 44.0
+   }
+  },
+  "mesh_lods": {
+   "lines": 43,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      19
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/mesh_lods.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "units": {
+   "lines": 957,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      940
+     ]
+    },
+    "gated": {
+     "n": 3,
+     "lines": [
+      188,
+      212,
+      912
+     ]
+    },
+    "gpu": {
+     "n": 1,
+     "lines": [
+      527
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      371,
+      526
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      293,
+      505,
+      506
+     ]
+    },
+    "free": {
+     "n": 4,
+     "lines": [
+      136,
+      617,
+      676,
+      764
+     ]
+    },
+    "timer": {
+     "n": 1,
+     "lines": [
+      759
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      72,
+      443
+     ]
+    }
+   },
+   "refs": [
+    "army",
+    "awareness",
+    "data",
+    "ground",
+    "heraldry",
+    "horse",
+    "host_pick",
+    "map_look",
+    "mover",
+    "nav_world",
+    "people",
+    "perf_tools",
+    "scene_cache",
+    "scenes",
+    "team_colour",
+    "view_tier",
+    "weapons",
+    "world_units"
+   ],
+   "file": "scripts/units.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 18.5,
+   "labels": {
+    "units": 18.5,
+    "units.sync": 4.0,
+    "resume.units:206": 0.2
+   }
+  },
+  "control": {
+   "lines": 855,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      238
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      118
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      690
+     ]
+    },
+    "free": {
+     "n": 7,
+     "lines": [
+      137,
+      139,
+      143,
+      147,
+      150,
+      159,
+      691
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      538,
+      581
+     ]
+    }
+   },
+   "refs": [
+    "combat",
+    "ground",
+    "heraldry",
+    "horse",
+    "keys",
+    "nav_world",
+    "perf_tools",
+    "scenes",
+    "settings",
+    "spark",
+    "theme",
+    "world_clock",
+    "world_units"
+   ],
+   "file": "scripts/control.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 2.7,
+   "labels": {
+    "control": 2.7
+   }
+  },
+  "troop": {
+   "lines": 65,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data",
+    "fighting_unit"
+   ],
+   "file": "scripts/troop.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "folk_tip": {
+   "lines": 229,
+   "class": null,
+   "extends": "PanelContainer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      51
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      71,
+      73,
+      227
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      12,
+      21
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "barks",
+    "data",
+    "perf_tools",
+    "pointer",
+    "terrain",
+    "theme",
+    "villagers"
+   ],
+   "file": "scripts/folk_tip.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 11.3,
+   "labels": {
+    "folk_tip": 11.3
+   }
+  },
+  "troop_foot": {
+   "lines": 3,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "troop"
+   ],
+   "file": "scripts/troop_foot.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "scene_kind": {
+   "lines": 39,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      32
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      32,
+      36
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/scene_kind.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "keys": {
+   "lines": 123,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "load": {
+     "n": 3,
+     "lines": [
+      77,
+      98,
+      107
+     ]
+    }
+   },
+   "refs": [],
+   "file": "scripts/keys.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "npc_mind": {
+   "lines": 2134,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      1066
+     ]
+    },
+    "load": {
+     "n": 7,
+     "lines": [
+      269,
+      408,
+      1013,
+      1073,
+      1897,
+      2015,
+      2057
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      243,
+      1344
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      800
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "awareness",
+    "data",
+    "ground",
+    "motion",
+    "mover",
+    "npc_mind",
+    "people",
+    "people_store",
+    "perf_tools",
+    "scene_kinds",
+    "town_life",
+    "town_scenes",
+    "weapons",
+    "weather_fx",
+    "works",
+    "world_clock"
+   ],
+   "file": "scripts/npc_mind.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 238.9,
+   "labels": {
+    "minds": 238.9
+   }
+  },
+  "animals": {
+   "lines": 311,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "load": {
+     "n": 1,
+     "lines": [
+      130
+     ]
+    },
+    "walk": {
+     "n": 6,
+     "lines": [
+      31,
+      105,
+      143,
+      145,
+      163,
+      197
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      52,
+      134,
+      135
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      52,
+      79
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      95
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "animals",
+    "data",
+    "people_store",
+    "realistic",
+    "roadside",
+    "scene_cache"
+   ],
+   "file": "scripts/animals.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "wear": {
+   "lines": 344,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      38
+     ]
+    },
+    "gen": {
+     "n": 4,
+     "lines": [
+      103,
+      219,
+      249,
+      252
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      67,
+      234
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      15
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools"
+   ],
+   "file": "scripts/wear.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 96.6,
+   "labels": {
+    "wear": 96.6
+   }
+  },
+  "combat": {
+   "lines": 344,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "timer": {
+     "n": 2,
+     "lines": [
+      226,
+      324
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      18,
+      19,
+      20,
+      21,
+      22,
+      28,
+      29
+     ]
+    }
+   },
+   "refs": [
+    "blood",
+    "data",
+    "later",
+    "mover",
+    "weapons"
+   ],
+   "file": "scripts/combat.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "chatter": {
+   "lines": 598,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      94
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      493
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      516
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      510
+     ]
+    },
+    "timer": {
+     "n": 3,
+     "lines": [
+      396,
+      471,
+      473
+     ]
+    },
+    "static": {
+     "n": 5,
+     "lines": [
+      21,
+      23,
+      39,
+      244,
+      245
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools",
+    "scene_kinds",
+    "settings"
+   ],
+   "file": "scripts/chatter.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 7.2,
+   "labels": {
+    "chatter": 7.2
+   }
+  },
+  "village_slots": {
+   "lines": 362,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "static": {
+     "n": 3,
+     "lines": [
+      34,
+      36,
+      38
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "ground",
+    "town_nav",
+    "town_plots",
+    "town_scenes",
+    "world_clock"
+   ],
+   "file": "scripts/village_slots.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "house_builder": {
+   "lines": 438,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 1,
+     "lines": [
+      408
+     ]
+    },
+    "gen": {
+     "n": 12,
+     "lines": [
+      137,
+      154,
+      169,
+      188,
+      201,
+      209,
+      213,
+      354,
+      386,
+      397,
+      432,
+      433
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      17,
+      79
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      141,
+      325,
+      375
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      18
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      166,
+      313,
+      380
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      26,
+      45,
+      65,
+      95,
+      185,
+      303,
+      415
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "house_tiers",
+    "mesh_cpu",
+    "perf_tools",
+    "realistic"
+   ],
+   "file": "scripts/house_builder.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "political_overlay": {
+   "lines": 441,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 3,
+     "lines": [
+      291,
+      292,
+      440
+     ]
+    },
+    "gen": {
+     "n": 15,
+     "lines": [
+      52,
+      55,
+      191,
+      242,
+      256,
+      263,
+      264,
+      284,
+      286,
+      343,
+      363,
+      364
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      313
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "heraldry",
+    "look",
+    "map_look",
+    "perf_tools"
+   ],
+   "file": "scripts/political_overlay.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "houses_panel": {
+   "lines": 427,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 3,
+     "lines": [
+      153,
+      394,
+      409
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      154,
+      410
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "event_card",
+    "heraldry",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/houses_panel.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "anim_lod": {
+   "lines": 698,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      193
+     ]
+    },
+    "gated": {
+     "n": 5,
+     "lines": [
+      369,
+      380,
+      596,
+      598,
+      688
+     ]
+    },
+    "gpu": {
+     "n": 3,
+     "lines": [
+      84,
+      153,
+      331
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      115,
+      119,
+      132
+     ]
+    },
+    "static": {
+     "n": 28,
+     "lines": [
+      21,
+      25,
+      26,
+      30,
+      31,
+      51,
+      57,
+      58,
+      59,
+      60,
+      61,
+      66
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "people",
+    "perf_tools",
+    "vat_crowd",
+    "view_tier"
+   ],
+   "file": "scripts/anim_lod.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 1196.9,
+   "labels": {
+    "anim_lod": 1196.9,
+    "anim_lod.track": 112.5,
+    "anim_lod.cold": 9.9,
+    "anim_lod.lane": 3.2
+   }
+  },
+  "autoplay": {
+   "lines": 1679,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      47
+     ]
+    },
+    "gated": {
+     "n": 2,
+     "lines": [
+      1090,
+      1094
+     ]
+    },
+    "load": {
+     "n": 10,
+     "lines": [
+      422,
+      423,
+      488,
+      514,
+      571,
+      578,
+      589,
+      604,
+      621,
+      635
+     ]
+    },
+    "walk": {
+     "n": 23,
+     "lines": [
+      275,
+      312,
+      366,
+      390,
+      486,
+      492,
+      497,
+      564,
+      582,
+      686,
+      945,
+      954
+     ]
+    },
+    "timer": {
+     "n": 43,
+     "lines": [
+      61,
+      136,
+      154,
+      226,
+      231,
+      237,
+      254,
+      281,
+      287,
+      290,
+      295,
+      301
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bridge",
+    "control",
+    "countryside",
+    "data",
+    "director",
+    "field_work",
+    "fire",
+    "gpu_probe",
+    "ground",
+    "host_pick",
+    "intro",
+    "lore",
+    "people",
+    "roads",
+    "scenes",
+    "settings",
+    "shot_harness",
+    "terrain",
+    "title",
+    "town_nav",
+    "towns",
+    "ui",
+    "units",
+    "works"
+   ],
+   "file": "scripts/autoplay.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "castle_life": {
+   "lines": 633,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      276,
+      277
+     ]
+    },
+    "gen": {
+     "n": 2,
+     "lines": [
+      330,
+      516
+     ]
+    },
+    "baked": {
+     "n": 1,
+     "lines": [
+      162
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      619
+     ]
+    },
+    "spawn": {
+     "n": 7,
+     "lines": [
+      40,
+      349,
+      470,
+      529,
+      614,
+      619,
+      623
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      66,
+      286,
+      303
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      40,
+      43
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      312
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "bulk",
+    "castle_builder",
+    "castle_folk",
+    "data",
+    "fade",
+    "fire",
+    "ground",
+    "heraldry",
+    "house_builder",
+    "later",
+    "mover",
+    "people",
+    "perf_tools",
+    "realistic",
+    "scenes",
+    "team_colour",
+    "terrain",
+    "towns",
+    "view_tier",
+    "works",
+    "world_units"
+   ],
+   "file": "scripts/castle_life.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "world_units": {
+   "lines": 4,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/world_units.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "intro": {
+   "lines": 478,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      254
+     ]
+    },
+    "gated": {
+     "n": 1,
+     "lines": [
+      68
+     ]
+    },
+    "load": {
+     "n": 2,
+     "lines": [
+      164,
+      385
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      155,
+      250,
+      441
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      156,
+      442
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "features",
+    "heraldry",
+    "jobs",
+    "keys",
+    "perf_tools",
+    "theme",
+    "view_tier",
+    "world_cover"
+   ],
+   "file": "scripts/intro.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "fps_meter": {
+   "lines": 180,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      42
+     ]
+    },
+    "gpu": {
+     "n": 2,
+     "lines": [
+      159,
+      161
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      145,
+      150
+     ]
+    }
+   },
+   "refs": [
+    "draw_census",
+    "people",
+    "perf_tools",
+    "settings",
+    "terrain",
+    "ui",
+    "world_cover"
+   ],
+   "file": "scripts/fps_meter.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 2166.1,
+   "labels": {
+    "fps_meter": 2166.1
+   }
+  },
+  "herald": {
+   "lines": 36,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/herald.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "presence": {
+   "lines": 257,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      76
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      45
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      16,
+      17,
+      18,
+      20,
+      21,
+      22,
+      23
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "data",
+    "people",
+    "perf_tools"
+   ],
+   "file": "scripts/presence.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 13.1,
+   "labels": {
+    "presence": 13.1
+   }
+  },
+  "spacing": {
+   "lines": 194,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      39
+     ]
+    },
+    "static": {
+     "n": 7,
+     "lines": [
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "data",
+    "mover",
+    "people"
+   ],
+   "file": "scripts/spacing.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "checks": {
+   "lines": 132,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      27
+     ]
+    },
+    "walk": {
+     "n": 6,
+     "lines": [
+      32,
+      35,
+      50,
+      78,
+      90,
+      106
+     ]
+    }
+   },
+   "refs": [
+    "ground",
+    "people",
+    "scenes"
+   ],
+   "file": "scripts/checks.gd",
+   "group": "Probe",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "host_command": {
+   "lines": 1142,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      742
+     ]
+    },
+    "gpu": {
+     "n": 8,
+     "lines": [
+      51,
+      52,
+      55,
+      837,
+      844,
+      857,
+      858,
+      860
+     ]
+    },
+    "gen": {
+     "n": 4,
+     "lines": [
+      886,
+      888,
+      902,
+      903
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      111
+     ]
+    },
+    "walk": {
+     "n": 4,
+     "lines": [
+      138,
+      357,
+      559,
+      605
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      94,
+      860,
+      949
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      783
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "barks",
+    "battle_card",
+    "bridge",
+    "data",
+    "host_pick",
+    "keys",
+    "perf_tools",
+    "team_colour",
+    "terrain",
+    "theme",
+    "towns",
+    "ui",
+    "units"
+   ],
+   "file": "scripts/host_command.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 23.9,
+   "labels": {
+    "host_command": 23.9
+   }
+  },
+  "bridge": {
+   "lines": 622,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      45
+     ]
+    },
+    "free": {
+     "n": 10,
+     "lines": [
+      157,
+      169,
+      211,
+      222,
+      462,
+      480,
+      550,
+      561,
+      573,
+      583
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      45,
+      48
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      23
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "heraldry",
+    "perf_tools",
+    "view_tier"
+   ],
+   "file": "scripts/bridge.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "mover": {
+   "lines": 1364,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      1082
+     ]
+    },
+    "gated": {
+     "n": 10,
+     "lines": [
+      86,
+      388,
+      452,
+      921,
+      1091,
+      1096,
+      1114,
+      1123,
+      1127,
+      1280
+     ]
+    },
+    "thread": {
+     "n": 2,
+     "lines": [
+      234,
+      236
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      78
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      861
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      1347
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      1314,
+      1342
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      1347,
+      1352
+     ]
+    },
+    "static": {
+     "n": 8,
+     "lines": [
+      208,
+      209,
+      210,
+      571,
+      572,
+      573,
+      794,
+      795
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "data",
+    "ground",
+    "mover",
+    "nav_world",
+    "on_screen",
+    "people",
+    "perf_tools",
+    "scenes",
+    "terrain",
+    "town_nav"
+   ],
+   "file": "scripts/mover.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 37.9,
+   "labels": {
+    "mover.straight": 37.9,
+    "mover.path": 24.0,
+    "mover.clear_leg": 7.1
+   }
+  },
+  "army": {
+   "lines": 2392,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      1949
+     ]
+    },
+    "gated": {
+     "n": 3,
+     "lines": [
+      305,
+      2135,
+      2232
+     ]
+    },
+    "gpu": {
+     "n": 17,
+     "lines": [
+      45,
+      250,
+      1047,
+      1050,
+      1054,
+      1059,
+      1060,
+      1064,
+      1097,
+      1198,
+      1250,
+      1251
+     ]
+    },
+    "gen": {
+     "n": 6,
+     "lines": [
+      1108,
+      1309,
+      1313,
+      1314,
+      2153,
+      2157
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      1251
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      1045,
+      1274
+     ]
+    },
+    "free": {
+     "n": 5,
+     "lines": [
+      505,
+      508,
+      545,
+      607,
+      1999
+     ]
+    },
+    "timer": {
+     "n": 4,
+     "lines": [
+      137,
+      152,
+      298,
+      887
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      1245,
+      1246,
+      1303
+     ]
+    }
+   },
+   "refs": [
+    "army_banners",
+    "army_camp",
+    "army_formation",
+    "army_visual",
+    "awareness",
+    "bulk",
+    "data",
+    "ground",
+    "heraldry",
+    "horse",
+    "host_pick",
+    "later",
+    "mover",
+    "perf_tools",
+    "scene_cache",
+    "scenes",
+    "terrain",
+    "towns",
+    "view_tier",
+    "world_clock",
+    "world_units"
+   ],
+   "file": "scripts/army.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 244.9,
+   "labels": {
+    "army": 244.9
+   }
+  },
+  "village_registry": {
+   "lines": 78,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [],
+   "file": "scripts/village_registry.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "scene_kinds": {
+   "lines": 61,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "battle",
+    "convoy",
+    "feast",
+    "handover",
+    "muster",
+    "refugees",
+    "rider",
+    "sack",
+    "siege"
+   ],
+   "file": "scripts/scene_kinds.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "war_council": {
+   "lines": 132,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      65
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      66
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/war_council.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "top_bar": {
+   "lines": 894,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 5,
+     "lines": [
+      51,
+      84,
+      130,
+      604,
+      733
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      260
+     ]
+    },
+    "free": {
+     "n": 3,
+     "lines": [
+      131,
+      605,
+      734
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      260,
+      263
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "features",
+    "juice",
+    "keys",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/top_bar.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "particles": {
+   "lines": 170,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gpu": {
+     "n": 10,
+     "lines": [
+      17,
+      39,
+      45,
+      46,
+      64,
+      65,
+      79,
+      107,
+      138,
+      139
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      155
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      8,
+      9
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "fade",
+    "perf_tools"
+   ],
+   "file": "scripts/particles.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "town_banners": {
+   "lines": 168,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      167
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      25,
+      166
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      61
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "map_seat",
+    "world_clock"
+   ],
+   "file": "scripts/town_banners.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "moment_banner": {
+   "lines": 115,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "free": {
+     "n": 3,
+     "lines": [
+      58,
+      77,
+      106
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "news",
+    "theme",
+    "view_tier"
+   ],
+   "file": "scripts/moment_banner.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "gold_mines": {
+   "lines": 262,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      46
+     ]
+    },
+    "baked": {
+     "n": 1,
+     "lines": [
+      103
+     ]
+    },
+    "load": {
+     "n": 4,
+     "lines": [
+      108,
+      144,
+      187,
+      261
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      118,
+      192
+     ]
+    },
+    "spawn": {
+     "n": 6,
+     "lines": [
+      108,
+      120,
+      144,
+      187,
+      223,
+      261
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      201,
+      251
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "ground",
+    "heraldry",
+    "npc_mind",
+    "people",
+    "perf_tools",
+    "realistic",
+    "scenes",
+    "terrain"
+   ],
+   "file": "scripts/gold_mines.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "character_form": {
+   "lines": 266,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      255
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      34,
+      193
+     ]
+    }
+   },
+   "refs": [
+    "likeness",
+    "spark",
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/character_form.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "people": {
+   "lines": 1612,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gpu": {
+     "n": 30,
+     "lines": [
+      153,
+      1304,
+      1347,
+      1348,
+      1354,
+      1355,
+      1358,
+      1359,
+      1360,
+      1361,
+      1363,
+      1364
+     ]
+    },
+    "gen": {
+     "n": 3,
+     "lines": [
+      1316,
+      1403,
+      1411
+     ]
+    },
+    "load": {
+     "n": 3,
+     "lines": [
+      732,
+      1117,
+      1231
+     ]
+    },
+    "walk": {
+     "n": 18,
+     "lines": [
+      238,
+      572,
+      722,
+      752,
+      758,
+      763,
+      772,
+      871,
+      905,
+      919,
+      1106,
+      1124
+     ]
+    },
+    "spawn": {
+     "n": 12,
+     "lines": [
+      237,
+      560,
+      759,
+      793,
+      862,
+      980,
+      988,
+      1032,
+      1091,
+      1170,
+      1417,
+      1422
+     ]
+    },
+    "free": {
+     "n": 9,
+     "lines": [
+      254,
+      754,
+      774,
+      804,
+      1093,
+      1217,
+      1244,
+      1444,
+      1576
+     ]
+    },
+    "static": {
+     "n": 28,
+     "lines": [
+      13,
+      34,
+      35,
+      109,
+      110,
+      111,
+      168,
+      179,
+      198,
+      256,
+      329,
+      354
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "data",
+    "gait",
+    "heraldry",
+    "jobs",
+    "mesh_cpu",
+    "motion",
+    "mover",
+    "on_screen",
+    "people",
+    "presence",
+    "realistic",
+    "scene_cache",
+    "weapons",
+    "world_units"
+   ],
+   "file": "scripts/people.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "weather_fx": {
+   "lines": 418,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": true,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      126
+     ]
+    },
+    "gpu": {
+     "n": 17,
+     "lines": [
+      42,
+      43,
+      58,
+      60,
+      117,
+      164,
+      167,
+      176,
+      177,
+      253,
+      255,
+      256
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      399,
+      408,
+      410,
+      413,
+      415
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      275,
+      291
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      312,
+      373
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      285
+     ]
+    },
+    "static": {
+     "n": 6,
+     "lines": [
+      33,
+      34,
+      51,
+      52,
+      55,
+      388
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools",
+    "terrain"
+   ],
+   "file": "scripts/weather_fx.gd",
+   "group": "Look",
+   "autoload": null,
+   "ms": 160.2,
+   "labels": {
+    "weather_fx": 160.2
+   }
+  },
+  "stone_wall": {
+   "lines": 1032,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      789
+     ]
+    },
+    "gpu": {
+     "n": 13,
+     "lines": [
+      62,
+      63,
+      80,
+      249,
+      250,
+      262,
+      285,
+      287,
+      288,
+      289,
+      290,
+      291
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      81,
+      112,
+      296,
+      299,
+      940
+     ]
+    },
+    "load": {
+     "n": 6,
+     "lines": [
+      97,
+      288,
+      289,
+      290,
+      291,
+      917
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      114,
+      262
+     ]
+    },
+    "timer": {
+     "n": 2,
+     "lines": [
+      440,
+      472
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      80,
+      81,
+      82
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "perf_tools",
+    "stone_wall",
+    "world_units"
+   ],
+   "file": "scripts/stone_wall.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "touch_scroll": {
+   "lines": 34,
+   "class": null,
+   "extends": "Node",
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "data"
+   ],
+   "file": "scripts/touch_scroll.gd",
+   "group": "Engine core",
+   "autoload": "TouchScroll",
+   "ms": 0.0,
+   "labels": {}
+  },
+  "rank_strip": {
+   "lines": 135,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      116
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      36,
+      118
+     ]
+    }
+   },
+   "refs": [
+    "theme",
+    "ui"
+   ],
+   "file": "scripts/rank_strip.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "map_labels": {
+   "lines": 381,
+   "class": null,
+   "extends": "CanvasLayer",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      54
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      148
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "map_look",
+    "perf_tools",
+    "theme"
+   ],
+   "file": "scripts/map_labels.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 50.2,
+   "labels": {
+    "map_labels": 50.2
+   }
+  },
+  "field_host": {
+   "lines": 75,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 1,
+     "lines": [
+      51
+     ]
+    },
+    "gpu": {
+     "n": 1,
+     "lines": [
+      62
+     ]
+    }
+   },
+   "refs": [
+    "army",
+    "troops"
+   ],
+   "file": "scripts/field_host.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "house_tiers": {
+   "lines": 429,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "gen": {
+     "n": 1,
+     "lines": [
+      144
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      132
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      137
+     ]
+    },
+    "static": {
+     "n": 1,
+     "lines": [
+      24
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "look"
+   ],
+   "file": "scripts/house_tiers.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "decisions_world": {
+   "lines": 634,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      53
+     ]
+    },
+    "gated": {
+     "n": 3,
+     "lines": [
+      240,
+      291,
+      292
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      312,
+      322,
+      607
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      258,
+      376,
+      430
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      306
+     ]
+    },
+    "static": {
+     "n": 3,
+     "lines": [
+      33,
+      35,
+      67
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "heraldry",
+    "later",
+    "mover",
+    "particles",
+    "perf_tools",
+    "realistic",
+    "scenes",
+    "terrain",
+    "towns",
+    "view_tier"
+   ],
+   "file": "scripts/decisions_world.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 6.1,
+   "labels": {
+    "decisions_world": 6.1
+   }
+  },
+  "roadside": {
+   "lines": 1108,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      76
+     ]
+    },
+    "gated": {
+     "n": 6,
+     "lines": [
+      194,
+      295,
+      296,
+      498,
+      505,
+      832
+     ]
+    },
+    "thread": {
+     "n": 2,
+     "lines": [
+      504,
+      506
+     ]
+    },
+    "gpu": {
+     "n": 2,
+     "lines": [
+      486,
+      543
+     ]
+    },
+    "gen": {
+     "n": 1,
+     "lines": [
+      110
+     ]
+    },
+    "baked": {
+     "n": 17,
+     "lines": [
+      32,
+      208,
+      211,
+      215,
+      217,
+      218,
+      361,
+      363,
+      365,
+      368,
+      370,
+      371
+     ]
+    },
+    "load": {
+     "n": 1,
+     "lines": [
+      947
+     ]
+    },
+    "walk": {
+     "n": 5,
+     "lines": [
+      485,
+      539,
+      543,
+      606,
+      967
+     ]
+    },
+    "spawn": {
+     "n": 7,
+     "lines": [
+      231,
+      375,
+      465,
+      627,
+      847,
+      947,
+      964
+     ]
+    },
+    "free": {
+     "n": 6,
+     "lines": [
+      288,
+      475,
+      522,
+      739,
+      935,
+      1000
+     ]
+    },
+    "static": {
+     "n": 4,
+     "lines": [
+      425,
+      426,
+      427,
+      428
+     ]
+    }
+   },
+   "refs": [
+    "animals",
+    "bulk",
+    "camera_rig",
+    "countryside",
+    "data",
+    "fade",
+    "fire",
+    "ground",
+    "horse",
+    "jobs",
+    "kept",
+    "mesh_cpu",
+    "mover",
+    "npc_mind",
+    "particles",
+    "people",
+    "perf_tools",
+    "realistic",
+    "realm_chunks",
+    "rivers",
+    "roads",
+    "roadside_plan",
+    "scene_cache",
+    "scenes",
+    "terrain",
+    "town_life",
+    "towns",
+    "view_tier",
+    "world_store"
+   ],
+   "file": "scripts/roadside.gd",
+   "group": "World",
+   "autoload": null,
+   "ms": 139.5,
+   "labels": {
+    "resume.roadside:plan": 139.5,
+    "roadside": 87.2,
+    "roadside.watch": 59.1,
+    "resume.roadside:read": 20.9,
+    "resume.roadside:raise": 6.2,
+    "roadside.life": 3.0,
+    "roadside.traffic": 3.0
+   }
+  },
+  "main": {
+   "lines": 1681,
+   "class": null,
+   "extends": "Node3D",
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 6,
+     "lines": [
+      665,
+      1224,
+      1225,
+      1295,
+      1298,
+      1306
+     ]
+    },
+    "baked": {
+     "n": 1,
+     "lines": [
+      1240
+     ]
+    },
+    "load": {
+     "n": 20,
+     "lines": [
+      434,
+      624,
+      626,
+      629,
+      630,
+      631,
+      635,
+      637,
+      640,
+      653,
+      655,
+      931
+     ]
+    },
+    "walk": {
+     "n": 2,
+     "lines": [
+      599,
+      1072
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      454
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      657,
+      1158
+     ]
+    },
+    "timer": {
+     "n": 5,
+     "lines": [
+      454,
+      459,
+      508,
+      560,
+      1009
+     ]
+    },
+    "static": {
+     "n": 8,
+     "lines": [
+      8,
+      702,
+      703,
+      704,
+      707,
+      1128,
+      1129,
+      1130
+     ]
+    }
+   },
+   "refs": [
+    "anim_lod",
+    "army",
+    "army_field",
+    "awareness",
+    "barks",
+    "batch",
+    "bridge",
+    "camera_rig",
+    "castle_life",
+    "chatter",
+    "checks",
+    "cinematics",
+    "countryside",
+    "data",
+    "decisions_world",
+    "director",
+    "dressing",
+    "fire",
+    "folk_tip",
+    "forest",
+    "gold_mines",
+    "ground",
+    "hearths",
+    "heraldry",
+    "host_command",
+    "intro",
+    "intro_story",
+    "juice",
+    "keys",
+    "land_use",
+    "likeness",
+    "look",
+    "lore",
+    "map_labels",
+    "map_marks",
+    "map_tip",
+    "nav_world",
+    "news",
+    "news_actions",
+    "overview",
+    "people",
+    "perf_tools",
+    "realistic",
+    "roads",
+    "roadside",
+    "ruins",
+    "scene_cache",
+    "scenes",
+    "scheme_marks",
+    "settings",
+    "shot_harness",
+    "soundscape",
+    "spacing",
+    "team_colour",
+    "terrain",
+    "title",
+    "town_scenes",
+    "towns",
+    "traffic",
+    "ui",
+    "units",
+    "view_tier",
+    "villagers",
+    "walking",
+    "walls",
+    "weather_fx",
+    "world_cover",
+    "world_store"
+   ],
+   "file": "scripts/main.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 933.7,
+   "labels": {
+    "main": 933.7,
+    "resume.main:countryside": 10.1,
+    "resume.main:sync": 6.2,
+    "resume.main:roads": 0.5,
+    "resume.main:kings_road": 0.4
+   }
+  },
+  "town_store": {
+   "lines": 274,
+   "class": null,
+   "extends": "RefCounted",
+   "singleton_hint": true,
+   "facts": {
+    "thread": {
+     "n": 4,
+     "lines": [
+      121,
+      123,
+      186,
+      188
+     ]
+    },
+    "gpu": {
+     "n": 7,
+     "lines": [
+      86,
+      94,
+      96,
+      97,
+      99,
+      126,
+      146
+     ]
+    },
+    "baked": {
+     "n": 12,
+     "lines": [
+      29,
+      30,
+      38,
+      39,
+      50,
+      91,
+      135,
+      136,
+      164,
+      167,
+      196,
+      209
+     ]
+    },
+    "walk": {
+     "n": 3,
+     "lines": [
+      85,
+      143,
+      210
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      76,
+      206
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      90
+     ]
+    },
+    "static": {
+     "n": 2,
+     "lines": [
+      23,
+      182
+     ]
+    }
+   },
+   "refs": [
+    "batch",
+    "jobs",
+    "kept",
+    "perf_tools"
+   ],
+   "file": "scripts/town_store.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "shut_roads": {
+   "lines": 44,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/shut_roads.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "bell": {
+   "lines": 19,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      11
+     ]
+    }
+   },
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/bell.gd",
+   "group": "Sound",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "bonfire": {
+   "lines": 10,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/bonfire.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "stalls": {
+   "lines": 44,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress",
+    "town_plots"
+   ],
+   "file": "scripts/town_dress/stalls.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "hot": {
+   "lines": 17,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/hot.gd",
+   "group": "Engine core",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "build": {
+   "lines": 9,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/build.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "yards": {
+   "lines": 41,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "animals",
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/yards.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "quay": {
+   "lines": 46,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress",
+    "town_plots"
+   ],
+   "file": "scripts/town_dress/quay.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "devoted": {
+   "lines": 15,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/devoted.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "doorsteps": {
+   "lines": 32,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "ground",
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/doorsteps.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "market_day": {
+   "lines": 62,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress",
+    "weapons"
+   ],
+   "file": "scripts/town_dress/market_day.gd",
+   "group": "Towns",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "gallows": {
+   "lines": 21,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/gallows.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "camp": {
+   "lines": 48,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      31
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      20
+     ]
+    }
+   },
+   "refs": [
+    "town_dress",
+    "towns"
+   ],
+   "file": "scripts/town_dress/camp.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "funeral": {
+   "lines": 45,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/funeral.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "raid": {
+   "lines": 17,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "fire",
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/raid.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "dole": {
+   "lines": 18,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/dole.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "rebuild": {
+   "lines": 48,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "fire",
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/rebuild.gd",
+   "group": "UI",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "woodpiles": {
+   "lines": 27,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/woodpiles.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "riot": {
+   "lines": 47,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      31
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      18
+     ]
+    }
+   },
+   "refs": [
+    "town_dress",
+    "towns"
+   ],
+   "file": "scripts/town_dress/riot.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "grant": {
+   "lines": 23,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/grant.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "rebels": {
+   "lines": 31,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/rebels.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "scrawl": {
+   "lines": 42,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      25
+     ]
+    }
+   },
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/scrawl.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "mourning": {
+   "lines": 52,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      42
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      25,
+      44
+     ]
+    }
+   },
+   "refs": [
+    "dressing",
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/mourning.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "plague_doors": {
+   "lines": 41,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 2,
+     "lines": [
+      28,
+      33
+     ]
+    }
+   },
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/plague_doors.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "leaving": {
+   "lines": 50,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "town_dress"
+   ],
+   "file": "scripts/town_dress/leaving.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "feast": {
+   "lines": 119,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      53
+     ]
+    },
+    "spawn": {
+     "n": 3,
+     "lines": [
+      20,
+      40,
+      73
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      107
+     ]
+    }
+   },
+   "refs": [
+    "particles",
+    "realistic",
+    "scene_kind",
+    "town_life",
+    "town_nav"
+   ],
+   "file": "scripts/scene_kinds/feast.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "sack": {
+   "lines": 59,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 3,
+     "lines": [
+      31,
+      38,
+      53
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      52
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      20,
+      42
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      56
+     ]
+    }
+   },
+   "refs": [
+    "fade",
+    "fire",
+    "particles",
+    "refugees"
+   ],
+   "file": "scripts/scene_kinds/sack.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "convoy": {
+   "lines": 86,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      79,
+      80
+     ]
+    },
+    "spawn": {
+     "n": 2,
+     "lines": [
+      23,
+      26
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      64
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "mover",
+    "perf_tools",
+    "scene_kind",
+    "view_tier"
+   ],
+   "file": "scripts/scene_kinds/convoy.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "rider": {
+   "lines": 55,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "spawn": {
+     "n": 1,
+     "lines": [
+      32
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      39,
+      51
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "data",
+    "horse",
+    "mover",
+    "scene_kind"
+   ],
+   "file": "scripts/scene_kinds/rider.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "siege": {
+   "lines": 386,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      339,
+      340
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      86
+     ]
+    },
+    "spawn": {
+     "n": 5,
+     "lines": [
+      63,
+      70,
+      81,
+      196,
+      374
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      91,
+      384
+     ]
+    },
+    "timer": {
+     "n": 11,
+     "lines": [
+      52,
+      70,
+      73,
+      81,
+      84,
+      196,
+      200,
+      348,
+      370,
+      374,
+      377
+     ]
+    }
+   },
+   "refs": [
+    "army_assault",
+    "awareness",
+    "data",
+    "ground",
+    "heraldry",
+    "later",
+    "perf_tools",
+    "scene_kind",
+    "siege_camp",
+    "view_tier"
+   ],
+   "file": "scripts/scene_kinds/siege.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "handover": {
+   "lines": 76,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "walk": {
+     "n": 1,
+     "lines": [
+      24
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      27
+     ]
+    },
+    "free": {
+     "n": 1,
+     "lines": [
+      26
+     ]
+    }
+   },
+   "refs": [
+    "awareness",
+    "ground",
+    "mover",
+    "scene_kind"
+   ],
+   "file": "scripts/scene_kinds/handover.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "muster": {
+   "lines": 29,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {},
+   "refs": [
+    "army",
+    "heraldry",
+    "scene_kind"
+   ],
+   "file": "scripts/scene_kinds/muster.gd",
+   "group": "Events and scenes",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "refugees": {
+   "lines": 59,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 2,
+     "lines": [
+      42,
+      43
+     ]
+    },
+    "walk": {
+     "n": 1,
+     "lines": [
+      39
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      34
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      38,
+      40
+     ]
+    }
+   },
+   "refs": [
+    "data",
+    "ground",
+    "mover",
+    "perf_tools",
+    "scene_kind",
+    "view_tier"
+   ],
+   "file": "scripts/scene_kinds/refugees.gd",
+   "group": "People",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "battle": {
+   "lines": 445,
+   "class": null,
+   "extends": null,
+   "singleton_hint": false,
+   "facts": {
+    "gated": {
+     "n": 7,
+     "lines": [
+      182,
+      248,
+      249,
+      262,
+      263,
+      281,
+      282
+     ]
+    },
+    "thread": {
+     "n": 3,
+     "lines": [
+      179,
+      181,
+      183
+     ]
+    },
+    "timer": {
+     "n": 3,
+     "lines": [
+      61,
+      133,
+      144
+     ]
+    }
+   },
+   "refs": [
+    "army_field",
+    "awareness",
+    "data",
+    "ground",
+    "perf_tools",
+    "scene_kind",
+    "view_tier"
+   ],
+   "file": "scripts/scene_kinds/battle.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 712.8,
+   "labels": {
+    "resume.battle:field": 712.8
+   }
+  },
+  "vat_multi_mesh_instance_3d": {
+   "lines": 471,
+   "class": "VATMultiMeshInstance3D",
+   "extends": "MultiMeshInstance3D",
+   "singleton_hint": false,
+   "facts": {
+    "frame": {
+     "n": 1,
+     "lines": [
+      107
+     ]
+    },
+    "gpu": {
+     "n": 50,
+     "lines": [
+      2,
+      3,
+      31,
+      40,
+      42,
+      59,
+      72,
+      82,
+      86,
+      87,
+      89,
+      90
+     ]
+    },
+    "gen": {
+     "n": 5,
+     "lines": [
+      11,
+      76,
+      77,
+      127,
+      138
+     ]
+    },
+    "spawn": {
+     "n": 1,
+     "lines": [
+      390
+     ]
+    },
+    "free": {
+     "n": 2,
+     "lines": [
+      410,
+      412
+     ]
+    }
+   },
+   "refs": [
+    "world_clock"
+   ],
+   "file": "addons/godot_vat/vat_multi_mesh_instance_3d.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "godot_vat": {
+   "lines": 13,
+   "class": null,
+   "extends": "EditorPlugin",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 3,
+     "lines": [
+      5,
+      8,
+      12
+     ]
+    }
+   },
+   "refs": [],
+   "file": "addons/godot_vat/godot_vat.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "vat_visual_shader": {
+   "lines": 116,
+   "class": "VisualShaderVATNode",
+   "extends": "VisualShaderNodeCustom",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 9,
+     "lines": [
+      13,
+      16,
+      19,
+      22,
+      35,
+      36,
+      37,
+      38,
+      51
+     ]
+    }
+   },
+   "refs": [],
+   "file": "addons/godot_vat/src/vat_visual_shader.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  },
+  "vat_animation_track": {
+   "lines": 43,
+   "class": "VATAnimationTrack",
+   "extends": "Resource",
+   "singleton_hint": false,
+   "facts": {
+    "gpu": {
+     "n": 1,
+     "lines": [
+      2
+     ]
+    }
+   },
+   "refs": [],
+   "file": "addons/godot_vat/src/vat_animation_track.gd",
+   "group": "Battles",
+   "autoload": null,
+   "ms": 0.0,
+   "labels": {}
+  }
+ }
+}

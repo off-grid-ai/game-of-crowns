@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""System map scanner: reads every game script and records, per component, the facts that decide performance.
+
+Run from the repo root:  python3 docs/review/system-map/scan.py [game.log ...] > docs/review/system-map/map.json
+Facts are found by pattern, so they are leads to read, not proofs. Each fact keeps the line numbers it came from.
+"""
+import json, os, re, sys
+from collections import defaultdict
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..", "..", "realm")
+ROOT = os.path.abspath(ROOT)
+
+# What each fact means, and the patterns that find it.
+FACTS = {
+    "frame":    (r"^func _(process|physics_process)\(", "runs every frame"),
+    "gated":    (r"ViewTier\.spend_ok|spend_ok\(|on_screen\(|AnimLOD\.every|PerfTools\.next_frame|_due\(|set_process\(false\)", "limits its work (frame budget, on screen, LOD, paced)"),
+    "thread":   (r"WorkerThreadPool|Thread\.new|PerfTools\.task\(|Jobs\.(add|run|post)|Mutex\.new|Semaphore", "uses worker threads"),
+    "gpu":      (r"MultiMesh|GPUParticles|ShaderMaterial|\.gdshader|RenderingDevice|VAT|vat_|shader_parameter|instance_shader", "hands work to the GPU (shaders, batches, particles, compute)"),
+    "gen":      (r"Image\.create|\.set_pixel|SurfaceTool|ArrayMesh|add_surface_from_arrays|blit_rect|ImageTexture\.create_from_image|\.resize\(|create_from_arrays", "builds images or meshes while running"),
+    "baked":    (r"Kept\.|WorldStore|world_store|\.missing\(|Kept\.baking|kept_file", "reads what the bake prepared"),
+    "load":     (r"(?<!pre)load\(\"|ResourceLoader\.load\(|load\(\w", "loads files on the main thread"),
+    "tload":    (r"load_threaded", "loads files on a thread"),
+    "walk":     (r"get_children\(\)|find_child\(|find_children\(|get_nodes_in_group\(|call_group\(|propagate_", "walks the scene tree"),
+    "spawn":    (r"\.instantiate\(|(MeshInstance3D|Node3D|Decal|Sprite3D|Label3D|OmniLight3D|AnimationPlayer|Timer)\.new\(", "makes nodes"),
+    "free":     (r"queue_free\(|\.free\(\)", "frees nodes"),
+    "timer":    (r"create_timer\(|Timer\.new|\.timeout\.connect", "acts on timers"),
+    "static":   (r"^static var ", "keeps shared static state"),
+}
+SINGLETON_HINT = re.compile(r"static var _?(one|single|instance|me)\b|static func get_one\(|^static var \w+ *:= *\{\}", re.M)
+
+# Subsystem by file name (first match wins).
+GROUPS = [
+    ("Probe", r"^(perf|fps_meter|shot_harness|autoplay|hand_play|freeze|checks|draw_census|gpu_probe)"),
+    ("Engine core", r"^(main|app_services|jobs|data|bridge|control|control_plane|keys|settings|world_clock|awareness|on_screen|batch|bulk|mesh_cpu|mesh_lods|scene_cache|world_units|spacing|world_anchor|pointer|touch_scroll|theme|motion|later|hot)$"),
+    ("Sound", r"^(sound|soundscape|mic|bell|barks|herald)"),
+    ("Events and scenes", r"^(feast|funeral|gallows|riot|sack|raid|plague|crowning|convoy|bonfire|camp|muster|mourning|dole|devoted|handover|leaving|grant|omens|rebels|reckoning|scene_kind|moment|interior|quay|stalls|woodpiles|yards|doorsteps|hearths|beacons|spark|shut_roads|walking|village|rider|news|decisions|reign|royal|lore|scrawl|scheme|credits|title|character|overview|pause|political|world_cover|painted|heraldry|realistic|particles|gold_mines|stone_wall|features)"),
+    ("Battles", r"^(army|field_|battle|siege|regiment|host_|clash|cells|war_|banner|blood|arrow|vat|godot_vat|troop|fighting|combat|weapons)"),
+    ("People", r"^(npc|mover|people|villager|traffic|chatter|crowd|folk|refugee|presence|gait|horse|animals|likeness|units|mind)"),
+    ("Towns", r"^(town|house|works|market|dressing|scenes|castle|wall|life|kept_town)"),
+    ("World", r"^(terrain|ground|road|land|forest|river|nav_|realm_|vegetation|fields|countryside|wear|occluder|fade|kept|world_store|roadside|water|bridge_geo|chunk)"),
+    ("Look", r"^(weather|fire|sky|light|look|season|team_colour|smoke|anim_lod|view_tier|camera|cinematic|director|imposter|lod)"),
+    ("UI", r"(panel|_bar|minimap|map_|tip|_card|ui|hud|menu|chronicle|top_|strip|intro|toast|label)"),
+    ("Core", r"."),
+]
+
+ALIAS = {"land": "land_use", "field": "army_field", "tiled": "terrain", "life": "town_life", "scenes": "town_scenes",
+         "army": "army", "perf": "perf_tools", "minds": "npc_mind", "rivers": "rivers", "stage": "battle"}
+
+
+def group_of(name):
+    for g, pat in GROUPS:
+        if re.search(pat, name):
+            return g
+    return "Core"
+
+
+def scan_file(path, rel):
+    text = open(path, encoding="utf-8", errors="replace").read()
+    lines = text.split("\n")
+    facts = {}
+    for key, (pat, _) in FACTS.items():
+        rx = re.compile(pat)
+        hits = [i + 1 for i, l in enumerate(lines) if rx.search(l) and not l.lstrip().startswith("#")]
+        if hits:
+            facts[key] = {"n": len(hits), "lines": hits[:12]}
+    calls = set(re.findall(r'res://scripts/([\w/]+)\.gd', text))
+    calls |= set(re.findall(r'\bmain\.(\w+)\b', text))
+    return {
+        "lines": len(lines),
+        "class": (re.search(r"^class_name (\w+)", text, re.M) or [None, None])[1],
+        "extends": (re.search(r"^extends (\w+)", text, re.M) or [None, None])[1],
+        "singleton_hint": bool(SINGLETON_HINT.search(text)),
+        "facts": facts,
+        "refs": sorted(calls),
+    }
+
+
+def autoloads():
+    out = {}
+    src = open(os.path.join(ROOT, "project.godot")).read()
+    block = re.search(r"\[autoload\](.*?)(\n\[|\Z)", src, re.S)
+    for name, p in re.findall(r'^(\w+)="\*?res://([^"]+)"', block.group(1) if block else "", re.M):
+        out[p] = name
+    return out
+
+
+def probe_costs(logs):
+    """Per label: the largest cumulative ms seen in any log's last PERF line, and the memory figures."""
+    cost, mem = defaultdict(float), {}
+    for lg in logs:
+        last = None
+        for l in open(lg, errors="replace"):
+            if l.startswith("PERF "):
+                last = l
+        if not last:
+            continue
+        for k in ("video", "buffers", "static"):
+            m = re.search(rf"\b{k}=(\d+)MB", last)
+            if m:
+                mem[k] = max(mem.get(k, 0), int(m.group(1)))
+        jobs = re.search(r"jobs=(.*)", last)
+        for lab, ms, n in re.findall(r"([\w.:@/]+):([\d.]+)ms/(\d+)", jobs.group(1) if jobs else ""):
+            cost[lab] = max(cost[lab], float(ms))
+    return cost, mem
+
+
+def label_file(lab, names):
+    for part in re.split(r"[.:@]", lab):
+        if part in ("resume", "build") or not part:
+            continue
+        p = ALIAS.get(part, part)
+        if p in names:
+            return p
+        return None
+    return None
+
+
+def main():
+    logs = sys.argv[1:]
+    al = autoloads()
+    comps = {}
+    for base in ("scripts", "addons/godot_vat"):
+        for dp, _, fs in os.walk(os.path.join(ROOT, base)):
+            for f in fs:
+                if not f.endswith(".gd") or "/tools" in dp:
+                    continue
+                full = os.path.join(dp, f)
+                rel = os.path.relpath(full, ROOT)
+                name = f[:-3]
+                d = scan_file(full, rel)
+                d["file"] = rel
+                d["group"] = group_of(name)
+                d["autoload"] = al.get(rel)
+                comps[name] = d
+    names = set(comps)
+    cost, mem = probe_costs(logs)
+    for c in comps.values():
+        c["ms"] = 0.0
+        c["labels"] = {}
+    for lab, ms in cost.items():
+        n = label_file(lab, names)
+        if n:
+            comps[n]["labels"][lab] = round(ms, 1)
+    for c in comps.values():
+        # the component's own top-level label if present, else the sum of its sub-labels (they nest, so take the max as a floor)
+        if c["labels"]:
+            c["ms"] = round(max(c["labels"].values()), 1)
+        c["labels"] = dict(sorted(c["labels"].items(), key=lambda kv: -kv[1])[:8])
+        c["refs"] = [r.split("/")[-1] for r in c["refs"] if r.split("/")[-1] in names and r.split("/")[-1] != c["file"]]
+    json.dump({"facts": {k: v[1] for k, v in FACTS.items()}, "memory_mb": mem, "logs": logs, "components": comps}, sys.stdout, indent=1)
+
+
+if __name__ == "__main__":
+    main()

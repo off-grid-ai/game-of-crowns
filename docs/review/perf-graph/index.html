@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Perf change graph</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an engineering desk's audit sheet, plain and exact.
+   IDEA: a wiring board: what the player feels on the left, the fix in the middle, the file it touches on the right.
+   PICTURE: the graph itself, hover a fix to light its wires; shared files glow where two threads meet.
+   COLOUR and TYPE: white, ink #101418, a yellow slab behind the key figure, one red for collisions; Manrope.
+   LAYOUT: figures, the graph, the decisions waiting on Ali, then the full list. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b1);--line:light-dark(#d9dee3,#2a323a);--slab:#ffd84a;--hot:#d6452f;--me:light-dark(#101418,#eef1f4);--card:light-dark(#f5f7f9,#171d23)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1340px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;margin:0 0 10px;text-wrap:balance}
+h2{font-size:24px;margin:0 0 6px}
+p.lede{max-width:70ch;color:var(--mute);margin:0}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:22px}
+.fig1{padding:14px 16px;border:1px solid var(--line);border-radius:10px}
+.fig1 b{display:block;font-size:30px;line-height:1.1;white-space:nowrap}
+.fig1.key{background:var(--slab);color:#101418;border-color:var(--slab)}
+.fig1 span{font-size:14px;color:inherit;opacity:.8}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:14px;color:var(--mute);margin:14px 0}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:6px}
+.board{position:relative;border:1px solid var(--line);border-radius:12px;overflow-x:auto;background:var(--card)}
+.board svg{display:block;min-width:900px;width:100%;height:auto}
+.board text{font:13px Manrope,system-ui,sans-serif;fill:currentColor}
+.calls{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:16px}
+.call{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.call h3{margin:0;font-size:18px;line-height:1.25}
+.call p{margin:0;font-size:15px}.call .k{color:var(--mute);font-size:13px}
+.opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+button{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible{outline:3px solid var(--slab);outline-offset:2px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.rec::after{content:" · recommended";font-size:12px;opacity:.75}
+.ask{align-self:flex-start;border-style:dashed}
+.state{font-size:13px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;margin-top:14px;font-size:15px}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.id{font-weight:700;white-space:nowrap}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);white-space:nowrap}
+.tag.me{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.hotf{color:var(--hot);font-weight:700}
+.scroll{overflow-x:auto}
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;padding:8px max(5vw,16px);overflow-x:auto}
+.tabs a{flex:none;padding:10px 14px;border-radius:8px;color:var(--ink);text-decoration:none;font-weight:600;min-height:44px}
+.tabs a.on{background:var(--ink);color:var(--bg)}
+[data-view]{display:none}[data-view].show{display:block}
+.flow svg{display:block;width:100%;min-width:980px;height:auto}
+.flow text{font:13px Manrope,system-ui,sans-serif;fill:currentColor}
+.flow .t{font-weight:700}.flow .m{fill:var(--mute)}
+.qs{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-top:16px}
+.q{border:1px solid var(--line);border-radius:12px;padding:16px}
+.q h3{margin:0 0 4px;font-size:17px}.q .v{font-weight:700;font-size:15px;margin:0 0 6px}.q p{margin:0;font-size:15px}
+.v.bad{color:var(--hot)}.v.ok{color:light-dark(#1d7a46,#5fd08f)}.v.mix{color:light-dark(#8a6200,#ffd84a)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chips button.on{background:var(--ink);color:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px}
+.grp h3{font-size:15px;margin:0 0 8px;color:var(--mute)}
+.tiles{display:flex;flex-wrap:wrap;gap:6px}
+.tile{font:13px Manrope,system-ui,sans-serif;min-height:34px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:flex;gap:6px;align-items:center}
+.tile .b{font-size:11px;font-weight:700;padding:1px 4px;border-radius:3px;border:1px solid currentColor;opacity:.8}
+.tile.flag{border-color:var(--hot);border-width:2px}
+.tile.dim{opacity:.18}
+.tile .ms{font-size:11px;color:var(--mute)}
+.detail{position:sticky;top:70px;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--card)}
+.detail h3{margin:0 0 4px;font-size:20px}.detail ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+@media(max-width:900px){.split{grid-template-columns:1fr}.detail{position:static}}
+.key{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:12px}
+
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<nav class="tabs" aria-label="Views"><a href="#runs" data-tab="runs">How it runs</a><a href="#parts" data-tab="parts">Every component</a><a href="#changes" data-tab="changes">Changes and decisions</a></nav>
+
+<div data-view="runs">
+<section class="band">
+<h1>Startup loads everything and keeps it; play builds some things the bake should have</h1>
+<p class="lede">How a frame of Game of Crowns flows, from what the bake prepares to what the GPU draws. Red marks are where the audits found work in the wrong place. Numbers are measured on 5 December 2026 unless marked as estimates.</p>
+<div class="board flow" style="margin-top:20px"><svg id="flow" viewBox="0 0 1200 640" role="img" aria-label="Lanes from bake to startup to main thread to workers to render thread and GPU, with problem points marked"></svg></div>
+</section>
+<section class="band" style="padding-top:0">
+<h2>Your questions, answered from the code</h2>
+<p class="lede">Counts come from a scanner that reads all the scripts (docs/review/system-map/scan.py) and rerun each round, so they stay true as the code changes. They're leads found by pattern; the verdicts come from the audits that read the code.</p>
+<div class="qs" id="qs"></div>
+</section>
+</div>
+
+<div data-view="parts">
+<section class="band">
+<h1>Every component, and what it does with the frame</h1>
+<p class="lede">Each tile is a script. Badges say what it does; red borders are where an audit found a problem; the number is its largest measured cost in the three runs. Pick a filter to see one kind at a glance, tap a tile for the detail.</p>
+<div class="chips" id="chips"></div>
+<div class="key"><span><b>F!</b> every frame, no limit found</span><span><b>F</b> every frame, limited</span><span><b>S</b> singleton or shared state</span><span><b>T</b> threads</span><span><b>G</b> GPU</span><span><b>R</b> builds at runtime</span><span><b>K</b> reads the bake</span><span><b>L</b> loads files on the main thread</span></div>
+<div class="split" style="margin-top:14px"><div class="grid" id="grid"></div><aside class="detail" id="detail"><h3>Pick a component</h3><p class="lede">Its facts, line numbers, measured costs and what it calls show here.</p></aside></div>
+</section>
+</div>
+
+<div data-view="changes">
+<section class="band">
+<h1>Battles stutter because of work that lands in the middle of the fight, not the fight itself</h1>
+<p class="lede">Every open perf change in Game of Crowns, wired to what the player feels and to the files it touches. Hover or tap a fix to light its wires. Red files are touched by both this session and the small-fixes thread, so their order matters. Measured 5 December 2026 on the drawn battle, siege and town-pan runs.</p>
+<div class="figs">
+<div class="fig1 key"><b>1 in 8</b><span>battle frames over 50 ms (45 fps average)</span></div>
+<div class="fig1"><b>3.5 s</b><span>worst single frame (siege, while loading)</span></div>
+<div class="fig1"><b>8.4 GB</b><span>memory, target under 3 GB</span></div>
+<div class="fig1"><b>7.9 GB</b><span>video memory, target under 3 GB</span></div>
+</div>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>The graph</h2>
+<div class="legend"><span><i style="background:var(--me)"></i>This session (big items)</span><span><i style="border:2px solid var(--mute)"></i>Small-fixes thread</span><span><i style="background:var(--hot)"></i>File both threads change</span></div>
+<div class="board" id="board"><svg id="g" role="img" aria-label="Graph linking player symptoms to perf fixes to the files each fix changes"></svg></div>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>Decisions waiting on you</h2>
+<p class="lede">Pick one on each. Your choice is saved here and I act on it next round. Ask puts a question to me on that card.</p>
+<div class="calls" id="calls"></div>
+</section>
+
+<section class="band" style="padding-top:0">
+<h2>Every change</h2>
+<div class="scroll"><table class="stack" id="tbl"><thead><tr><th>Item</th><th>What</th><th>Who</th><th>Status</th><th>Cost now</th><th>Files</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+</div>
+
+<script>
+{
+const SYM=[
+ {id:"battle",t:"Battle stutter"},
+ {id:"play",t:"Freezes while playing"},
+ {id:"load",t:"Freezes while loading"},
+ {id:"cpu",t:"CPU always busy (4 cores)"},
+ {id:"mem",t:"Heavy memory"},
+ {id:"probe",t:"False spikes in my numbers"}];
+const CH=[
+ {id:"W1",t:"Field ground texture made in play",o:"me",s:"In work",c:"0.3–0.55 s a field",sym:["play","battle"],f:["land_use.gd","terrain.gd"]},
+ {id:"FIELD",t:"Battlefield chosen in one frame, not paced",o:"me",s:"Cause found, fix next",c:"1.5 s per battle start",sym:["battle"],f:["battle.gd","army_field.gd","cinematics.gd","shot_harness.gd","ground.gd"]},
+ {id:"WAKE",t:"Everything the intro paused restarts in one frame",o:"me",s:"Cause found, fix next",c:"0.1–0.37 s",sym:["play","battle"],f:["intro_story.gd","anim_lod.gd","vat_crowd.gd"]},
+ {id:"B17",t:"Rare long freeze after a battle",o:"me",s:"Watching, timers in",c:"13 s, seen rarely",sym:["battle"],f:["army_field.gd"]},
+ {id:"LOAD",t:"Boot work done in single frames",o:"me",s:"Cause found: behind the loading card",c:"0.5–2.8 s frames, longer loading",sym:["load"],f:["castle_life.gd","town_life.gd","land3d.gd","forest.gd","army_visual.gd","main.gd"]},
+ {id:"T12",t:"Far towns freed a piece at a time",o:"me",s:"Coded, waiting on a run",c:"one-frame free",sym:["play","mem"],f:["towns.gd"]},
+ {id:"WARM",t:"Startup loads every model and never lets go",o:"me",s:"Cause found",c:"5.25 GB video memory at the title",sym:["mem","load"],f:["main.gd","scene_cache.gd","realistic.gd","jobs.gd"]},
+ {id:"TEX",t:"Huge textures: 4096 px weapons, a 127-texture wheelbarrow, no size limits",o:"me",s:"Cause found",c:"~1.9 GB video memory",sym:["mem"],f:["weapons.gd","assets"]},
+ {id:"OFF",t:"Towns off to the side stay whole",o:"me",s:"Cause found",c:"+1.3 GB memory over a pan",sym:["mem"],f:["towns.gd"]},
+ {id:"NAV",t:"Path-map bake counted on the wrong thread",o:"me",s:"Fixed, waiting on a run",c:"false 2.8 s (bake is on a worker)",sym:["probe"],f:["nav_world.gd"]},
+ {id:"PROBE",t:"Probe's tree walk and fps census",o:"me",s:"Cause found: probe only",c:"0.3–1.2 s, probe only",sym:["probe"],f:["perf_tools.gd"]},
+ {id:"W13",t:"Polling every frame: roadside, towns, field work",o:"th",s:"Coded, run queued",c:"~0.25 s roadside",sym:["play","cpu"],f:["roadside.gd","ground.gd","field_work.gd","towns.gd"]},
+ {id:"M11",t:"A process per walker; carts scan everyone",o:"th",s:"Coded, run queued",c:"",sym:["cpu","battle"],f:["mover.gd"]},
+ {id:"M13",t:"Empty process per regiment; a tween per man",o:"th",s:"Coded, run queued",c:"",sym:["battle"],f:["vat addon"]},
+ {id:"B10",t:"Blood: a new particle system per blow",o:"th",s:"Coded, run queued",c:"",sym:["battle"],f:["blood.gd"]},
+ {id:"M15",t:"Horses animated off screen",o:"th",s:"Coded, run queued",c:"",sym:["cpu"],f:["horse.gd"]},
+ {id:"M16",t:"Mind loads on enter; roof colours walked",o:"th",s:"Coded, run queued",c:"",sym:["cpu"],f:["npc_mind.gd","team_colour.gd"]},
+ {id:"M17",t:"Every villager checked against travellers",o:"th",s:"Coded, run queued",c:"",sym:["cpu"],f:["villagers.gd"]},
+ {id:"W5",t:"Wear walks all people; uploads textures",o:"th",s:"Coded, run queued",c:"",sym:["cpu"],f:["wear.gd"]},
+ {id:"T15",t:"Mill wheels turned on the CPU",o:"th",s:"Coded, run queued",c:"",sym:["cpu"],f:["works.gd"]},
+ {id:"U10–16",t:"Portraits, labels, sync, music, director, voice",o:"th",s:"Coded, run queued",c:"",sym:["cpu","play"],f:["main.gd","likeness.gd","map_labels.gd","director.gd","map_seat.gd","bridge.gd"]}];
+const CALLS=[
+ {id:"load-screen",t:"The first ~55 s: loading screen, or show the world sooner?",what:"Towns, terrain and armies are set up in big single frames while the game starts, so the screen hangs for up to 3.5 s at a time.",risk:"Left as is, the game looks frozen when it opens.",opts:["Loading screen with progress","Spread the work, world shows sooner","Both"],rec:2},
+ {id:"vram-compress",t:"Compress textures in video memory?",what:"Ground, road and field textures are kept uncompressed: 132 files, 261 MB on disk, far more once loaded.",risk:"Compressed textures lose a little sharpness when zoomed right in.",opts:["Yes, compress","Only far and ground textures","No"],rec:0},
+ {id:"drop-ssil",t:"Drop one of the two light-bounce passes?",what:"The renderer runs SDFGI and SSIL, which mostly do the same job, plus SSAO, fog and glow.",risk:"Corners may look slightly flatter. I'd show you before and after shots first.",opts:["Show me shots, then decide","Drop it","Keep it"],rec:0},
+ {id:"harvest-pause",t:"Pause harvest for one 10-minute battle test?",what:"Harvest shares the GPU (its model holds 53 GB of video memory and keeps the card busy), so battle numbers taken now are mixed with its load.",risk:"Harvest stops for ten minutes.",opts:["Yes, pause it once","No, test alongside"],rec:0}];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const FILES=[...new Set(CH.flatMap(c=>c.f))];
+const owners={};CH.forEach(c=>c.f.forEach(f=>{(owners[f]=owners[f]||new Set()).add(c.o)}));
+const hot=f=>owners[f].size>1;
+FILES.sort((a,b)=>(hot(b)-hot(a))||a.localeCompare(b));
+
+const svg=document.getElementById("g");
+let sel=null;
+function draw(){
+ const W=Math.max(900,svg.parentElement.clientWidth),RH=30,top=46;
+ const H=top+Math.max(CH.length,FILES.length,SYM.length)*RH+20;
+ const x0=16,w0=200,x1=Math.round(W*0.30),w1=Math.round(W*0.36),x2=Math.round(W*0.76),w2=W-x2-16;
+ const ys=i=>top+i*RH;
+ const symY=i=>top+i*((H-top-20)/SYM.length);
+ svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+ let e="",n="";
+ n+=`<text x="${x0}" y="26" font-weight="700">What the player feels</text><text x="${x1}" y="26" font-weight="700">The fix</text><text x="${x2}" y="26" font-weight="700">File it changes</text>`;
+ CH.forEach((c,i)=>{
+  const on=!sel||sel===c.id,op=on?(sel?0.95:0.28):0.06,y=ys(i)+11;
+  c.sym.forEach(s=>{const j=SYM.findIndex(q=>q.id===s),sy=symY(j)+14;e+=`<path d="M${x0+w0} ${sy} C ${(x0+w0+x1)/2} ${sy}, ${(x0+w0+x1)/2} ${y}, ${x1} ${y}" fill="none" stroke="currentColor" stroke-width="${sel===c.id?2:1.2}" opacity="${op}"/>`});
+  c.f.forEach(f=>{const j=FILES.indexOf(f),fy=ys(j)+11,col=hot(f)?"var(--hot)":"currentColor";e+=`<path d="M${x1+w1} ${y} C ${(x1+w1+x2)/2} ${y}, ${(x1+w1+x2)/2} ${fy}, ${x2} ${fy}" fill="none" stroke="${col}" stroke-width="${sel===c.id?2:1.2}" opacity="${hot(f)&&!sel?0.6:op}"/>`});
+ });
+ SYM.forEach((s,j)=>{const y=symY(j);const lit=sel&&CH.find(c=>c.id===sel).sym.includes(s.id);n+=`<rect x="${x0}" y="${y}" width="${w0}" height="28" rx="6" fill="var(--bg)" stroke="currentColor" stroke-width="${lit?2:1}" opacity="${!sel||lit?1:0.45}"/><text x="${x0+10}" y="${y+18}" opacity="${!sel||lit?1:0.5}">${esc(s.t)}</text>`});
+ CH.forEach((c,i)=>{const y=ys(i),me=c.o==="me",act=!sel||sel===c.id;
+  n+=`<g data-id="${esc(c.id)}" style="cursor:pointer" tabindex="0" role="button" aria-label="${esc(c.id+": "+c.t)}" opacity="${act?1:0.4}"><rect x="${x1}" y="${y}" width="${w1}" height="23" rx="5" fill="${me?"var(--me)":"var(--bg)"}" stroke="${me?"var(--me)":"var(--mute)"}" stroke-width="1.4"/><text x="${x1+8}" y="${y+16}" font-weight="700" fill="${me?"var(--bg)":"currentColor"}" style="fill:${me?"var(--bg)":"currentColor"}">${esc(c.id)}</text><text x="${x1+76}" y="${y+16}" style="fill:${me?"var(--bg)":"currentColor"}">${esc(c.t.length>Math.floor((w1-90)/6.6)?c.t.slice(0,Math.floor((w1-90)/6.6)-1)+"…":c.t)}</text></g>`});
+ FILES.forEach((f,j)=>{const y=ys(j),h=hot(f),lit=sel&&CH.find(c=>c.id===sel).f.includes(f);
+  n+=`<rect x="${x2}" y="${y}" width="${w2}" height="23" rx="5" fill="var(--bg)" stroke="${h?"var(--hot)":"currentColor"}" stroke-width="${lit||h?2:1}" opacity="${!sel||lit?1:0.4}"/><text x="${x2+8}" y="${y+16}" style="fill:${h?"var(--hot)":"currentColor"}" font-weight="${h?700:400}" opacity="${!sel||lit?1:0.5}">${esc(f)}${h?"  · both threads":""}</text>`});
+ svg.innerHTML=e+n;
+ svg.querySelectorAll("g[data-id]").forEach(g=>{
+  const id=g.dataset.id;
+  g.addEventListener("mouseenter",()=>{sel=id;draw()});
+  g.addEventListener("click",()=>{sel=sel===id?null:id;draw()});
+  g.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();sel=sel===id?null:id;draw()}});
+ });
+}
+svg.addEventListener("mouseleave",()=>{sel=null;draw()});
+const ro=new ResizeObserver(draw);ro.observe(svg.parentElement);
+
+document.querySelector("#tbl tbody").innerHTML=CH.map(c=>`<tr><td class="id">${esc(c.id)}</td><td>${esc(c.t)}</td><td><span class="tag ${c.o==="me"?"me":""}">${c.o==="me"?"This session":"Small-fixes thread"}</span></td><td>${esc(c.s)}</td><td>${esc(c.c)}</td><td>${c.f.map(f=>hot(f)?`<span class="hotf">${esc(f)}</span>`:esc(f)).join(", ")}</td></tr>`).join("");
+
+const callsEl=document.getElementById("calls");
+callsEl.innerHTML=CALLS.map(c=>`<article class="call" id="call-${esc(c.id)}"><h3>${esc(c.t)}</h3><p>${esc(c.what)}</p><p class="k">Risk: ${esc(c.risk)}</p><div class="opts">${c.opts.map((o,i)=>`<button data-call="${esc(c.id)}" data-i="${i}" class="${i===c.rec?"rec":""}">${esc(o)}</button>`).join("")}</div><div class="state" data-state="${esc(c.id)}">Not decided yet</div><button class="ask" data-ask="${esc(c.id)}">Ask Claude about this</button></article>`).join("");
+
+let db=null,cm=null;
+function show(id,doc){
+ document.querySelectorAll(`button[data-call="${id}"]`).forEach(b=>b.classList.toggle("on",doc&&String(doc.choice)===b.textContent.replace(" · recommended","")));
+ const st=document.querySelector(`[data-state="${id}"]`);
+ if(st)st.textContent=doc?`Decided: ${doc.choice}`:"Not decided yet";
+}
+callsEl.addEventListener("click",async ev=>{
+ const b=ev.target.closest("button[data-call]");
+ if(b){const id=b.dataset.call,c=CALLS.find(x=>x.id===id),choice=c.opts[+b.dataset.i];
+  show(id,{choice});
+  if(!db){document.querySelector(`[data-state="${id}"]`).textContent="Picked here, but this view can't save it. Tell me in chat.";return}
+  try{await db.collection("calls").doc(id).set({screen:id,choice,at:Date.now()})}catch(err){document.querySelector(`[data-state="${id}"]`).textContent="Couldn't save that. Try again."}
+  return}
+ const a=ev.target.closest("button[data-ask]");
+ if(a){if(cm&&cm.openComposer){try{await cm.openComposer({element:document.getElementById("call-"+a.dataset.ask)})}catch(err){}}else{a.textContent="Ask in chat (comments are off in this view)"}}
+});
+(async()=>{
+ if(!window.claude)return;
+ try{cm=await claude.use("comments")}catch(err){}
+ try{db=await claude.use("db")}catch(err){}
+ if(!db)return;
+ db.collection("calls").onSnapshot(snap=>{const seen={};snap.docs.forEach(d=>{seen[d.id]=d.data()});CALLS.forEach(c=>show(c.id,seen[c.id]))},()=>{});
+})();
+
+/* ---------- How it runs ---------- */
+const FLAG={castle_life:"Builds four bailey houses and loads a torch in one timer tick, untimed (likely the 2.8 s load frame)",forest:"Tree kits loaded on the main thread; duplicate() reads meshes back from the GPU (0.5–0.9 s at load)",army_visual:"First soldier kit loaded on the main thread (0.3 s)",main:"Warms every model at startup and keeps it (part of 5.25 GB video memory)",scene_cache:"Holds every model it loads, forever",realistic:"Warm-up loads kept forever",jobs:"Keeps loads until something takes them",weapons:"60 weapon textures at 4096 px (~1.4 GB); the wheelbarrow pulls a 127-texture pack",towns:"Towns off to the side stay whole (+1.3 GB memory over a pan); boot steps in single frames",terrain:"Tiled ground textures uncompressed and never evicted (~350 MB); field textures built in play",land_use:"Field ground texture built in play (0.3–0.55 s)",battle:"Battlefield chosen in one frame on three paths (1.5 s)",army_field:"Frees every runner in one frame; rare 13 s freeze after a battle",cinematics:"Calls the one-frame battlefield choice",shot_harness:"Calls the one-frame battlefield choice twice (test only)",anim_lod:"Restarts everything at once after the intro; shadow switch on every new body",intro_story:"Resumes six systems in the same frame",vat_crowd:"All 16 crowd casts loaded at start; tree search before the frame budget",nav_world:"Bakes on workers (good); cost was booked to the main thread by mistake (fixed); chunks never evicted",mesh_cpu:"28 meshes copied back from the GPU and kept",perf_tools:"Probe only: whole-tree walks once a minute (0.3–1.2 s)",fps_meter:"Probe or details setting: walks all people every 2 s",roadside:"Polls every frame (small-fixes thread)",ground:"Polls towns every frame (small-fixes thread)",field_work:"Runs with the camera still (small-fixes thread)",weather_fx:"Rain and snow add a second pass over every building and leaf",town_life:"A boot step of about 1 s in one frame",land3d:"Land layers built in one frame at boot (0.6–0.75 s)",works:"Mill wheels turned on the CPU every frame",horse:"Horses animated off screen",wear:"Walks all people every 0.25 s; uploads textures every 3 s"};
+function flowSvg(){
+ const R=(x,y,w,h,t,sub,bad,n)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="var(--bg)" stroke="${bad?"var(--hot)":"currentColor"}" stroke-width="${bad?2.4:1.2}"/><text class="t" x="${x+12}" y="${y+22}">${t}</text>${sub.map((l,i)=>`<text class="m" x="${x+12}" y="${y+40+i*16}">${l}</text>`).join("")}${n?`<circle cx="${x+w-14}" cy="${y+16}" r="11" fill="var(--hot)"/><text x="${x+w-14}" y="${y+20.5}" text-anchor="middle" style="fill:#fff;font-weight:700">${n}</text>`:""}`;
+ const A=(x1,y1,x2,y2,lab,bad,lx,ly)=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${bad?"var(--hot)":"currentColor"}" stroke-width="1.6" marker-end="url(#${bad?"ah":"a"})"/>${lab?`<text x="${lx??(x1+x2)/2}" y="${ly??((y1+y2)/2-6)}" text-anchor="middle" class="m" style="font-size:12px">${lab}</text>`:""}`;
+ const L=(y,h,t,sub)=>`<rect x="0" y="${y}" width="1200" height="${h}" fill="currentColor" opacity="0.035"/><text class="t" x="14" y="${y+24}">${t}</text><text class="m" x="14" y="${y+42}">${sub}</text>`;
+ return `<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#d6452f"/></marker></defs>
+ ${L(10,100,"Bake","before the game ships")}${L(120,100,"Startup","main thread, once")}${L(230,130,"Every frame","main thread")}${L(370,90,"Workers","thread pool")}${L(470,100,"Draw","render thread, GPU")}${L(580,52,"Held","never released")}
+ ${R(170,30,230,62,"Bake",["land_bake, kept, world_store"],0)}
+ ${A(400,61,455,61,"writes")}
+ ${R(460,30,300,62,"baked/ on disk: 595 MB",["tiled ground 261 MB, crowd motion 179 MB"],0)}
+ ${R(170,140,200,62,"Warm-up in main.gd",["Real, SceneCache, Dressing, People"],0)}
+ ${A(370,171,515,171,"loads every model",1,442,163)}
+ ${R(520,140,270,62,"Everything resident",["5.25 GB video memory at the title"],1,1)}
+ ${A(610,92,610,138,"kept files read",0,668,120)}
+ ${R(170,250,200,84,"Engine frame",["scripts, then physics,","then hand-over to draw"],0)}
+ ${A(370,292,395,292,"")}
+ ${R(400,250,250,84,"65 parts tick every frame",["34 with no limit found","16 being cut (small fixes)"],1,2)}
+ ${A(650,292,675,292,"")}
+ ${R(680,250,220,84,"Frame budget",["ViewTier.spend_ok, on screen,","detail level: one shared gate"],0)}
+ <polyline points="525,334 525,352 1057,352 1057,339" fill="none" stroke="var(--hot)" stroke-width="1.6" marker-end="url(#ah)"/><text x="900" y="347" text-anchor="middle" class="m" style="font-size:12px">when the bake has no copy</text>
+ ${R(930,250,255,84,"Built during play",["field textures 0.3–0.55 s","battlefield choice 1.5 s","intro wake-up 0.37 s"],1,3)}
+ ${R(400,385,280,62,"Worker pool: 24 parts",["path maps, terrain chunks, roads, loads"],0)}
+ ${A(600,385,600,356,"results land every 0.5 s",0,700,378)}
+ ${A(270,340,270,483,"draw lists",0,310,420)}
+ ${R(170,485,200,62,"Render thread",["sends the frame to the GPU"],0)}
+ ${A(370,516,395,516,"")}
+ ${R(400,485,250,62,"GPU",["batched meshes, crowd motion, 54 shaders"],0)}
+ ${R(680,485,220,62,"Ground paint as decals",["~1,000 a town"],1,4)}
+ ${R(930,485,255,62,"Lighting passes",["two light-bounce passes, SSAO, fog"],1,5)}
+ <text x="170" y="612">Models from warm-up · tiled ground textures ~350 MB · towns off to the side +1.3 GB · path-map chunks · 28 mesh copies</text>
+ <circle cx="1170" cy="606" r="11" fill="var(--hot)"/><text x="1170" y="610.5" text-anchor="middle" style="fill:#fff;font-weight:700">6</text>`;
+}
+document.getElementById("flow").innerHTML=flowSvg();
+
+let MAP=null;
+const has=(c,k)=>!!c.facts[k];
+const ungated=c=>has(c,"frame")&&!has(c,"gated");
+const isS=c=>c.singleton_hint||!!c.autoload||has(c,"static");
+function questions(){
+ const C=Object.entries(MAP.components).filter(([k,c])=>c.group!=="Probe");
+ const n=f=>C.filter(([k,c])=>f(c)).length;
+ const Q=[
+  ["Where are the singletons?","mix",`${n(isS)} parts keep shared state; 4 are engine globals (AppServices, Clock, TouchScroll, Jobs).`,"Shared state is fine in itself. The trouble is the caches among them that never empty: SceneCache, tiled ground textures, path-map chunks and the mesh copies (mark 6)."],
+  ["Is work spread over threads?","mix",`${n(c=>has(c,"thread"))} parts use the worker pool: path maps, terrain chunks, ground, roads, loads.`,"Path-map baking was already on workers; the probe booked its time to the main thread by mistake. What still runs on the main thread: field textures, the battlefield choice, boot steps. Scene-tree work has to stay there (one crash came from a worker touching the tree)."],
+  ["Is the GPU doing GPU work?","mix",`${n(c=>has(c,"gpu"))} parts hand work to the GPU: batched meshes, crowd animation baked into textures, shaders.`,"Still on the CPU: mill wheels (T15), horse skeletons off screen (M15), a state machine per man (M12), wear textures uploaded every 3 s (W5). And the GPU itself is over-asked by ~1,000 ground decals a town and stacked lighting passes (marks 4 and 5)."],
+  ["Are we overloading memory?","bad","Yes: 5.25 GB of video memory before the map even shows.","Warm-up loads every model and keeps it (mark 1); 60 weapon textures at 4096 px; a wheelbarrow pulls a 127-texture pack; 468 textures uncompressed; no import has a size limit. Fixing those takes video memory from 7.9 to about 3.5 GB (estimate)."],
+  ["Are we using the pre-bakes?","mix",`${n(c=>has(c,"baked"))} parts read the bake.`,"Where the bake has no copy, play builds it on the main thread: field textures (W1), towns missing from the bake or growing (T7), land use laid out again on every launch. That's mark 3."],
+  ["Are we generating things at runtime?","bad",`${n(c=>has(c,"gen"))} parts build images or meshes while running.`,"Most do it once while loading, which is fine behind a loading screen. The ones that land in play are mark 3: fields, the battlefield choice, town growth."],
+  ["How much runs every frame?","bad",`${n(c=>has(c,"frame"))} parts run every frame; ${n(ungated)} with no limit found.`,"The small-fixes thread is cutting 16 of the worst. Every-frame work that's on screen and limited is fine; the rest should wake on change."],
+  ["What should be central, and is it?","mix","Three central pieces already exist and are under-used.","The frame budget (ViewTier.spend_ok), the worker pool (PerfTools.task and Jobs), and the bake (Kept and WorldStore). Nearly every fix on this page routes something through one of them. None needs a new system."]];
+ document.getElementById("qs").innerHTML=Q.map(q=>`<div class="q"><h3>${esc(q[0])}</h3><p class="v ${q[1]}">${esc(q[2])}</p><p>${esc(q[3])}</p></div>`).join("");
+}
+/* ---------- Every component ---------- */
+const FILTERS=[["all","All"],["flag","Problems found"],["F!","Every frame, no limit",ungated],["R","Builds at runtime",c=>has(c,"gen")],["S","Shared state",isS],["T","Threads",c=>has(c,"thread")],["G","GPU",c=>has(c,"gpu")],["K","Reads the bake",c=>has(c,"baked")],["L","Loads on main thread",c=>has(c,"load")]];
+let filt="all",pick=null;
+function badges(c){const b=[];if(has(c,"frame"))b.push(ungated(c)?"F!":"F");if(isS(c))b.push("S");if(has(c,"thread"))b.push("T");if(has(c,"gpu"))b.push("G");if(has(c,"gen"))b.push("R");if(has(c,"baked"))b.push("K");if(has(c,"load"))b.push("L");return b}
+function grid(){
+ const by={};Object.entries(MAP.components).forEach(([k,c])=>{(by[c.group]=by[c.group]||[]).push([k,c])});
+ const order=["Engine core","World","Towns","People","Battles","Look","Events and scenes","UI","Sound","Probe"];
+ const f=FILTERS.find(x=>x[0]===filt);
+ document.getElementById("grid").innerHTML=order.filter(g=>by[g]).map(g=>`<div class="grp"><h3>${esc(g)} · ${by[g].length}</h3><div class="tiles">${by[g].sort((a,b)=>b[1].ms-a[1].ms||a[0].localeCompare(b[0])).map(([k,c])=>{const on=filt==="all"||(filt==="flag"?!!FLAG[k]:f[2](c));return `<button class="tile ${FLAG[k]?"flag":""} ${on?"":"dim"}" data-k="${esc(k)}">${esc(k)}${badges(c).map(b=>`<span class="b">${b}</span>`).join("")}${c.ms>=1&&k!=="nav_world"?`<span class="ms">${c.ms>=1000?(c.ms/1000).toFixed(1)+" s":Math.round(c.ms)+" ms"}</span>`:""}</button>`}).join("")}</div></div>`).join("");
+}
+function detail(k){
+ const c=MAP.components[k];if(!c)return;
+ const by=Object.entries(MAP.components).filter(([n,o])=>o.refs.includes(k)).map(([n])=>n);
+ const facts=Object.entries(c.facts).map(([f,v])=>`<li>${esc(MAP.facts[f])}: ${v.n} place${v.n>1?"s":""}, lines ${esc(v.lines.slice(0,6).join(", "))}${v.n>6?"…":""}</li>`).join("");
+ const labs=Object.entries(c.labels).map(([l,ms])=>`<li>${esc(l)}: ${esc(ms)} ms in total</li>`).join("");
+ document.getElementById("detail").innerHTML=`<h3>${esc(k)}</h3><p class="state">${esc(c.file)} · ${esc(c.group)} · ${c.lines} lines${c.autoload?" · engine global "+esc(c.autoload):""}</p>${FLAG[k]?`<p class="v bad" style="color:var(--hot);font-weight:700;margin:8px 0">${esc(FLAG[k])}</p>`:""}<b>What it does</b><ul>${facts||"<li>nothing the scanner looks for</li>"}</ul>${labs?`<b>Measured</b><ul>${labs}</ul>`:""}<b>Calls</b><p class="state">${esc(c.refs.join(", ")||"none found")}</p><b>Called by</b><p class="state">${esc(by.join(", ")||"none found")}</p>`;
+}
+document.getElementById("chips").innerHTML=FILTERS.map(f=>`<button data-f="${f[0]}" class="${f[0]===filt?"on":""}">${esc(f[1])}</button>`).join("");
+document.getElementById("chips").addEventListener("click",ev=>{const b=ev.target.closest("button[data-f]");if(!b)return;filt=b.dataset.f;document.querySelectorAll("#chips button").forEach(x=>x.classList.toggle("on",x===b));if(MAP)grid()});
+document.getElementById("grid").addEventListener("click",ev=>{const b=ev.target.closest(".tile");if(b){pick=b.dataset.k;detail(pick)}});
+fetch("map.json").then(r=>r.json()).then(m=>{MAP=m;questions();grid();detail("main")}).catch(()=>{document.getElementById("qs").textContent="The component data didn't load. Reload the page to try again."});
+/* ---------- tabs ---------- */
+function route(){const v=["runs","parts","changes"].includes(location.hash.slice(1))?location.hash.slice(1):"runs";document.querySelectorAll("[data-view]").forEach(e=>e.classList.toggle("show",e.dataset.view===v));document.querySelectorAll("[data-tab]").forEach(a=>a.classList.toggle("on",a.dataset.tab===v));if(v==="changes")draw()}
+addEventListener("hashchange",route);route();
+}
+</script>
+</body></html>
