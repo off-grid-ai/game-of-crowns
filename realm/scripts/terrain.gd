@@ -1247,7 +1247,9 @@ func _tiled_near(path: String, fx: float, fy: float, edge: String) -> Texture2D:
 				return _tiled[key]
 			var cached := Kept.path("tiled", key.md5_text())
 			if Kept.has(cached):
+				var t_l := Time.get_ticks_usec()
 				var t := load(cached) as Texture2D
+				PerfTools.add("tiled.near_load", Time.get_ticks_usec() - t_l)  # W1: is the near copy's read the field's cost?
 				if t:
 					_tiled[key] = t
 					return t
@@ -1286,7 +1288,9 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 		# In play, a length the bake never made (a road trimmed at a town's setts, a road the reign laid) takes the
 		# nearest kept one of its kind, its copies a few percent longer or shorter, rather than drawing one pixel by
 		# pixel on the main thread (audit W3: one such stretch held a frame for a second, battle and siege runs at 125 s).
+		var t_n := Time.get_ticks_usec()
 		var near := _tiled_near(path, fx, fy, edge)
+		PerfTools.add("tiled.near", Time.get_ticks_usec() - t_n)
 		if near != null:
 			_tiled[key] = near
 			return near
