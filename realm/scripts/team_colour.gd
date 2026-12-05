@@ -155,7 +155,7 @@ func _take(g: GeometryInstance3D, town: int) -> void:
 	# its own; the castle, the hall and anything else (2, the shader's default) the full colour.
 	var rank := _rank_of(g)
 	if rank < 2:
-		g.set_instance_shader_parameter("team_rank", float(rank))
+		preload("res://scripts/town_store.gd").shader_param(g, &"team_rank", float(rank))  # kept for a town's copy (town_store.gd)
 	# Which town it stands in (`town`, _take_all): the town whose node holds it (towns.gd keeps each town's root).
 	if town >= 0:
 		_members[g.get_instance_id()] = [g, town]
@@ -270,7 +270,7 @@ func _process_timed(delta: float) -> void:
 		var now: Color = _shown.get(key, target)  # a new town takes its colour at once; a change of hands eases
 		var next := now.lerp(target, step) if now != target and _shown.has(key) else target
 		if not _shown.has(key) or next != now:
-			g.set_instance_shader_parameter("team_color", next)
+			preload("res://scripts/town_store.gd").shader_param(g, &"team_color", next)
 			_shown[key] = next
 		if next != target:
 			eases[key] = true

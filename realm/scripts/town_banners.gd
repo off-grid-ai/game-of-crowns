@@ -164,4 +164,4 @@ func raise() -> void:
 ## A sworn house's banners carry a gold fringe (banner_cloth.gdshader).
 func fringe(flag: Node, on: bool) -> void:
 	for g in ([flag] if flag is GeometryInstance3D else flag.find_children("*", "GeometryInstance3D", true, false)):
-		(g as GeometryInstance3D).set_instance_shader_parameter("fringe", 1.0 if on else 0.0)
+		preload("res://scripts/town_store.gd").shader_param(g as GeometryInstance3D, &"fringe", 1.0 if on else 0.0)  # kept for a town's copy (town_store.gd)
