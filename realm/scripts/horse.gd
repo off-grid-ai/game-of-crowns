@@ -344,7 +344,21 @@ func _process(delta: float) -> void:
 	PerfTools.add("horse", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Off the lens (AnimLOD.every 0: its anim isn't moved either), the horse's gait is worked out UNSEEN_S apart with all
+## the time it is owed, not every frame (M15, as mover.gd _due).
+const UNSEEN_S := 0.5
+var _owed := 0.0
 func _process_timed(delta: float) -> void:
+	_owed += delta
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null and _owed < UNSEEN_S and preload("res://scripts/anim_lod.gd").every(cam, self, 40.0) == 0:
+		return
+	var due := _owed
+	_owed = 0.0
+	_step(due)
+
+
+func _step(delta: float) -> void:
 	# How fast it was moved, eased so a jerky path doesn't flicker the gait.
 	if _last != Vector3.INF and delta > 0.0:
 		var flat := global_position - _last

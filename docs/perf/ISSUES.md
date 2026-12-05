@@ -56,7 +56,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | M12 | Per-man state machines built from JSON and updated every frame anywhere | army_mind.gd; army_assault.gd 183 | A F G | open |
 | M13 | VAT addon: an empty `_process` per regiment; one fade tween per man | addons/godot_vat 107; army_field.gd | H F | open |
 | M14 | Siege camp stakes: a scene and a synchronous load each, in one call | siege_camp.gd 301-327 | A C E | open |
-| M15 | Horses and beasts processed every frame off screen; CPU skeletons | horse.gd 338-360; animals.gd 153 | G D | open |
+| M15 | Horses and beasts processed every frame off screen; CPU skeletons | horse.gd 338-360; animals.gd 153 | G D | fixed: a horse off the lens (AnimLOD.every 0, its anim already still) works out its gait every 0.5 s with the time owed. Beasts: stale, their anim is AnimLOD's and their idle life a Timer every few seconds. Drawn A/B /tmp/goc-small-3base vs -2 (a town tour, horses mostly in view): horse 0.0071 to 0.0068 ms/call |
 | M16 | `Weigh` loads on each enter; team colours walk every roof while one eases | npc_mind.gd 1003; team_colour.gd 241 | F | fixed: Weigh loads town_scenes once (static), keeps which activities are playable, skips plan_bend with no plan; team colours walk only the roofs still easing between syncs. Drawn A/B /tmp/goc-small-3base vs -2: minds 0.178 to 0.123 ms/call, team_colour 0.0265 to 0.0135 |
 | M17 | `_give_way`: every villager of every town x travellers every 0.25 s | villagers.gd 462-468 | F G | fixed: each town's standing folk are tested only against the travellers inside their own box (grown by SPACE); a town with none is passed by. Drawn A/B /tmp/goc-small-3base vs -2: villagers 0.159 to 0.120 ms/call |
 
