@@ -142,6 +142,12 @@ const SYM=[
  {id:"mem",t:"Heavy memory"},
  {id:"probe",t:"False spikes in my numbers"}];
 const CH=[
+ {id:"FX",t:"Lighting effects and shadows off (SDFGI, SSAO, SSIL, fog, glow, sun shadows)",o:"me",s:"Fixed · d4417b2a (Mac's call)",c:"1.26 GB at the title; GPU p95 32.6 → 19.2 ms",sym:["mem","battle"],f:["main.gd","look.gd","interior.gd","project.godot"],done:true},
+ {id:"MARKET",t:"Market pack (127 textures) read whole for a handcart and melons",o:"me",s:"Fixed · cbaaae1a (own small glTFs)",c:"451 MB at the title",sym:["mem"],f:["weapons.gd","assets.json","tools/gltf_subset.py"],done:true},
+ {id:"LAZY",t:"Every town model read at the title",o:"me",s:"Fixed · 0252289f (read on first sight)",c:"~0.8 GB at the title",sym:["mem"],f:["main.gd","realistic.gd"],done:true},
+ {id:"CACHE",t:"No standard eviction: caches never let go",o:"me",s:"Fixed · 0252289f (one Cache, one sweeper; 168 → 162 dictionaries)",c:"pan ~6.9 → ~4.8 GB",sym:["mem","play"],f:["cache.gd","jobs.gd","realistic.gd","scene_cache.gd","bulk.gd","mesh_cpu.gd","nav_ground.gd","ground.gd","fire.gd"],done:true},
+ {id:"MSAA",t:"Finest drew supersampled and with 4x MSAA",o:"me",s:"Fixed · 0252289f (same look at 3x zoom)",c:"~450 MB, ~4.7 ms GPU close up",sym:["mem","battle"],f:["main.gd","interior.gd","cinematics.gd"],done:true},
+ {id:"TAKE",t:"Jobs.take waited behind the whole loader queue (18 s freeze)",o:"me",s:"Fixed · 0252289f (pan re-run checking)",c:"18 s once",sym:["play"],f:["jobs.gd"]},
  {id:"W1",t:"Field ground texture made in play",o:"me",s:"In work",c:"0.3–0.55 s a field",sym:["play","battle"],f:["land_use.gd","terrain.gd"]},
  {id:"FIELD",t:"Battlefield chosen in one frame, not paced",o:"me",s:"Fixed · 16699f68",c:"1.5 s per battle start",sym:["battle"],f:["battle.gd","army_field.gd","cinematics.gd","shot_harness.gd","ground.gd"],done:true},
  {id:"WAKE",t:"Everything the intro paused restarts in one frame",o:"me",s:"Better · 16699f68 (a 0.4 s frame left as the card lifts)",c:"0.1–0.37 s",sym:["play","battle"],f:["intro_story.gd","anim_lod.gd","vat_crowd.gd"]},
