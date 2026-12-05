@@ -1237,6 +1237,23 @@ const Data := preload("res://scripts/data.gd")
 const Kept := preload("res://scripts/kept.gd")  # each tiled ground made once and kept in a file of its own
 const TILED_MOST := 2048  # px: the longest side of a tiled ground texture
 
+## The kept tiled texture of `path` and `edge` nearest `fy` copies long (one copy at a time each way, up to a fifth of
+## its length; none for a short one), already made this run or in the bake's files; null if there is none.
+func _tiled_near(path: String, fx: float, fy: float, edge: String) -> Texture2D:
+	for k in range(1, int(floor(fy * 0.2)) + 1):
+		for dy in [float(k), -float(k)]:
+			var key := "%s:%.2f:%.2f:%s" % [path, fx, fy + dy, edge]
+			if _tiled.has(key):
+				return _tiled[key]
+			var cached := Kept.path("tiled", key.md5_text())
+			if Kept.has(cached):
+				var t := load(cached) as Texture2D
+				if t:
+					_tiled[key] = t
+					return t
+	return null
+
+
 func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# The copies asked for are the copies drawn, a part copy too (setts_probe: a 12-across cap stretched Kingsmere's 19
 	# sheets into 12, stones twice their size; a street half a sheet wide squeezed a whole one in); a wide or long
@@ -1257,12 +1274,23 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# play (a dev run's key carried the source's date and never found the bake's: 4 tiled textures built per load).
 	var cached := Kept.path("tiled", key.md5_text())
 	if Kept.has(cached):
+		var t_load := Time.get_ticks_usec()
 		var kept := load(cached) as Texture2D  # kept_texture.gd: drawn from the pixels the file holds
+		PerfTools.add("tiled.load", Time.get_ticks_usec() - t_load)
 		if kept:
 			_tiled[key] = kept
 			return kept
 	if preload("res://scripts/world_store.gd").missing("tiled", key):  # the bake's copy is missing: nothing tiled in play
 		return null
+	if not Kept.baking:
+		# In play, a length the bake never made (a road trimmed at a town's setts, a road the reign laid) takes the
+		# nearest kept one of its kind, its copies a few percent longer or shorter, rather than drawing one pixel by
+		# pixel on the main thread (audit W3: one such stretch held a frame for a second, battle and siege runs at 125 s).
+		var near := _tiled_near(path, fx, fy, edge)
+		if near != null:
+			_tiled[key] = near
+			return near
+	PerfTools.add("tiled.build", 0)  # a texture drawn pixel by pixel in play (its time shows in the caller's part)
 	var N := clampi(TILED_MOST / maxi(nx, ny), 32, 256)
 	var fscale := 256.0 / N  # the edges' noise is sized for 256 pixels a copy: the same on the ground at any N
 	var src := _source_image(path)

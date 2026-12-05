@@ -541,13 +541,15 @@ func _process_timed(delta: float) -> void:
 		var was: Vector3 = tr.get("track_at", tp)
 		tr["track_at"] = tp
 		print("TRACK %.3f dt %.4f step %.4f speed %.3f yaw %.3f state %s gait %s" % [clock, delta, Vector2(tp.x - was.x, tp.z - was.z).length(), Vector2(tp.x - was.x, tp.z - was.z).length() / maxf(delta, 0.0001), (tr["node"] as Node3D).rotation.y, tr.get("state_name", ""), tr.get("gait", "")])
-	_fly()
-	_keep_up()
-	_alarm(delta)
-	_step_cells(delta)
-	_foe_order(delta)
-	_breathe(delta)
-	_day()
+	# Each step named (a battle held the frame 13-40 s with nothing named, the freeze watch between anim_lod and the
+	# field's own walk: 2026-12-05 siege2, re-2, rg-1).
+	PerfTools.timed("field.fly", _fly)
+	PerfTools.timed("field.keep_up", _keep_up)
+	PerfTools.timed("field.alarm", _alarm.bind(delta))
+	PerfTools.timed("field.step_cells", _step_cells.bind(delta))
+	PerfTools.timed("field.foe_order", _foe_order.bind(delta))
+	PerfTools.timed("field.breathe", _breathe.bind(delta))
+	PerfTools.timed("field.day", _day)
 	if not play.is_empty():
 		# In play: the field held a while, then the battle is gone (its dead too); the camera is never moved.
 		if _over and _over_at < 0.0:

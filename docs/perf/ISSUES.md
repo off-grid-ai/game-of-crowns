@@ -80,6 +80,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | B14 | Banner scale set every frame; all 2048 arrow slots uploaded every frame; lists that only grow | army_banners.gd 108; army_field.gd 1373 | F H | in work: banner view skipped when nothing changed; arrows not written or sent while their box is off the lens; growing lists open |
 | B15 | Three or more armies on one field (two sides, several houses): the bridge merged only the first two, allies drawn in the leader's colours, presses checked against the wrong side | bridge/battles.js `merge`; army_field.gd `_raise_in_play`; field_cells.gd | I | in work (this round): every house kept on its side with its own colours and kit; awaiting the on-camera run |
 | B16 | Every field battle is over in 4-14 s (every run since play1: a few 8-figure troops a side, one figure a blow, "fight to the death"): too short to watch, and an autoplay camera arrives after it | battle.json field.play, field.cells | quality | for Mac: pace is a design call (longer fight: fewer losses a blow, or more troops) |
+| B17 | The game froze 13-40 s mid-play after a battle (nothing named; engine work tiny; the freeze watch between anim_lod and the field's walk), in drawn and headless runs | army_field.gd `_process_timed` | bug | in work (this round): each battle step now named to find which one waits |
 | P1 | People in a town under siege, storm, sack or fire stood calm in the square | awareness.gd; npc_mind.gd; town_scenes | quality | in work (this round): war reaches twice as far; everyone near runs from it, then cowers and looks back (npc_mind `Flee`) |
 
 Too many owners for one fact: five ways to move a man, three fight systems at a siege, three judges of clear ground,
@@ -122,7 +123,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | U12 | `_sync_pass` work when nothing changed; /court every second | main.gd 1228-1347 | F | open |
 | U13 | Music mood scans towns and players at 4 Hz | main.gd 1020-1052 | F | open |
 | U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | open |
-| U15 | Chronicle entries and the minimap's seen-scenes never pruned | chronicle_panel.gd 90; minimap.gd 95 | H | open |
+| U15 | Chronicle entries and the minimap's seen-scenes never pruned | chronicle_panel.gd 90; minimap.gd 95 | H |won't fix: the entries are the book of the reign's record, and the seen keys are a few short strings a turn |
 | U16 | Voice clips turned into audio on the main thread | bridge.gd 163-170 | B | open |
 
 ## Already solved (the audits' evidence)

@@ -1080,17 +1080,21 @@ func _segment(a: Vector3, b: Vector3, parent: Node3D = null, width := WIDTH, own
 		if wet:
 			if not sea:
 				_remember(owner, p, q, width * 0.5, road)
-				terrain.ford(p, q, width * 0.5)
+				PerfTools.timed("roads.ford", func(): terrain.ford(p, q, width * 0.5))  # parts of kings_road.paint (live12: 1 s a stretch)
 				_bed(parent, p, q, width * 0.5, true)
 			continue
 		_remember(owner, p, q, width * 0.5, road)
 		_bed(parent, p, q, width * 0.5, false)
+		var t_run := Time.get_ticks_usec()
 		_painted.append([p, q, width, owner, parent if parent else self, _paint_run(p, q, width, owner, parent)])
+		PerfTools.add("roads.paint_run", Time.get_ticks_usec() - t_run)
 	# Every earlier stretch was trimmed when it was painted or when its disc was laid: rescanning them all for every
 	# segment was segments x towns x stretches (11:01 load, 2 fps for minutes in kings_road; SEGV trace clear_in).
+	var t_clear := Time.get_ticks_usec()
 	for d in _stone_discs:
 		if _reaches(d, fresh):
 			clear_in(d[0], float(d[1]), false, fresh)
+	PerfTools.add("roads.clear_in", Time.get_ticks_usec() - t_clear)
 
 
 ## A stretch's bed noted on the painting it is drawn under (meta beds), so a painting read back lays it again.
@@ -1129,10 +1133,14 @@ func _paint_run(p: Vector3, q: Vector3, width: float, owner: String, parent: Nod
 	# A soft grass verge either side, under the track (realm/data/ground.json roads), so it reads as a worn way
 	# through the grass (Foundation, Tiny Glade); the track itself warmer.
 	var vt: Array = Data.value("ground", "roads.vergeTint", [0.82, 0.86, 0.55, 0.85])
-	var verge: Decal = terrain.paint(parent if parent else self, terrain.tiled(GRASS, 2, roundi(len / width), "sides"), at, Vector2(width * Data.num("ground", "roads.verge", 2.4), len), yaw, Color(float(vt[0]), float(vt[1]), float(vt[2]), float(vt[3]) if vt.size() > 3 else 1.0), absf(p.y - q.y) + 3.0, fade)
+	var t_tex := Time.get_ticks_usec()
+	var verge_tex: Texture2D = terrain.tiled(GRASS, 2, roundi(len / width), "sides")
+	var track_tex: Texture2D = terrain.tiled(TEX, 2 if width > WIDTH else 1, roundi(len / width), "track")
+	PerfTools.add("roads.tex", Time.get_ticks_usec() - t_tex)  # the stretch's two textures (kept, near, or drawn)
+	var verge: Decal = terrain.paint(parent if parent else self, verge_tex, at, Vector2(width * Data.num("ground", "roads.verge", 2.4), len), yaw, Color(float(vt[0]), float(vt[1]), float(vt[2]), float(vt[3]) if vt.size() > 3 else 1.0), absf(p.y - q.y) + 3.0, fade)
 	verge.sorting_offset = -1.0  # under the track
 	made.append(verge)
-	made.append(terrain.paint(parent if parent else self, terrain.tiled(TEX, 2 if width > WIDTH else 1, roundi(len / width), "track"), at, Vector2(width, len), yaw, earth(owner == "kings"), absf(p.y - q.y) + 3.0, fade))
+	made.append(terrain.paint(parent if parent else self, track_tex, at, Vector2(width, len), yaw, earth(owner == "kings"), absf(p.y - q.y) + 3.0, fade))
 	return made
 
 
