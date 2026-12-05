@@ -241,7 +241,10 @@ func census(cam: Camera3D) -> String:
 		var tier := String(mmi.get_meta("tier", "?"))
 		var row: Array = by.get(tier, [0, 0, 0, 0])
 		row[0] += 1
-		var box: AABB = mmi.global_transform * mmi.get_aabb()
+		# The batch's own box (its multimesh's custom box, else its mesh's), never get_aabb(): MultiMeshInstance3D asks
+		# the render thread (a sync per batch: gate r4 pan, 6,231 multimesh_get_aabb syncs, the probe's own hitch).
+		var mmb: MultiMesh = mmi.multimesh
+		var box: AABB = mmi.global_transform * (mmb.custom_aabb if mmb and mmb.custom_aabb.has_volume() else (mmb.mesh.get_aabb() if mmb and mmb.mesh else AABB()))
 		var d := cam.global_position.distance_to(box.get_center())
 		if d >= mmi.visibility_range_begin and (mmi.visibility_range_end <= 0.0 or d <= mmi.visibility_range_end) and cam.is_position_in_frustum(box.get_center()):
 			var mm: MultiMesh = mmi.multimesh
@@ -249,7 +252,11 @@ func census(cam: Camera3D) -> String:
 			row[2] += mm.instance_count
 			var v := 0
 			for si in mm.mesh.get_surface_count():
-				v += (mm.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()  # an ArrayMesh or an impostor's QuadMesh
+				# Counted on the CPU, never read back from the renderer (surface_get_arrays on an ArrayMesh is a sync).
+				if mm.mesh is ArrayMesh:
+					v += (mm.mesh as ArrayMesh).surface_get_array_len(si)
+				elif mm.mesh is PrimitiveMesh:  # an impostor's QuadMesh
+					v += ((mm.mesh as PrimitiveMesh).get_mesh_arrays()[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 			row[3] = maxi(row[3], v)
 		by[tier] = row
 	var out := PackedStringArray()

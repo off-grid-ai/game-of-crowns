@@ -592,6 +592,7 @@ static func _frame_line(took: float) -> void:
 
 
 static var census_on := OS.get_environment("GOC_PERF_CENSUS") == "1"
+static var _census_at := 0
 ## What the engine itself works on each frame: animation mixers (all; the engine's own clock; playing ones it
 ## processes; anim_lod's manual ones), skeletons (all; visible in tree), particles emitting, navigation agents,
 ## physics bodies awake (the physics server's count) and nodes processing.
@@ -642,7 +643,10 @@ func _log_perf(delta: float) -> void:
 			var jobs := _prev_order.duplicate()
 			_mutex.unlock()
 			print("SLOW-FRAME %d ms at %.1f s (stage %s); spent: %s; the frame before's jobs %s" % [int(took * 1000.0), Time.get_ticks_msec() / 1000.0, Engine.get_meta("stage", ""), _dear(int(took * 1000000.0)), ",".join(jobs)])
-		if census_on and _frames % 300 == 0:
+		# Every 5 s once the loading card is off: under the card a census each second broke its 3 s steady run and held
+		# the card up to its 90 s cap (the walk takes tens of ms).
+		if census_on and _marked.has("loading screen off") and Time.get_ticks_msec() >= _census_at:
+			_census_at = Time.get_ticks_msec() + 5000
 			var tc := Time.get_ticks_usec()
 			census = _census()
 			add("perf.census", Time.get_ticks_usec() - tc)
