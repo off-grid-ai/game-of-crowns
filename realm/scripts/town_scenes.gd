@@ -1927,9 +1927,15 @@ class DoReact extends BTAction:
 		var mover: Node = Mover.of(me)
 		match String(r.get("act", "gather")):
 			"flee":
+				# At a run, several paces clear (react.r), then the clips (cowering, looking back) once there.
 				var away := (me.global_position - at)
 				away.y = 0
-				mover.go(me.global_position + away.normalized() * 1.5 if away.length() > 0.01 else me.global_position)
+				if away.length() < 0.01:
+					away = Vector3(cos(randf() * TAU), 0, sin(randf() * TAU))
+				away = away.normalized().rotated(Vector3.UP, randf_range(-0.5, 0.5))
+				mover.speed = 0.42
+				mover.clip = "Running_A"
+				mover.go(me.global_position + away * float(r.get("r", 3.0)))
 			"gather":
 				var a := randf() * TAU
 				mover.go(at + Vector3(cos(a), 0, sin(a)) * float(r.get("r", 1.0)))

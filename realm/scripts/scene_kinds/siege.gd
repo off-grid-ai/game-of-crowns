@@ -12,6 +12,7 @@ const Data := preload("res://scripts/data.gd")
 const Heraldry := preload("res://scripts/heraldry.gd")
 const SiegeCamp := preload("res://scripts/siege_camp.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # what the lens sees
+const PerfTools := preload("res://scripts/perf_tools.gd")  # next_frame
 const PARK_R := 8.0  # world units round a town that count as its siege being in view
 
 var sieges := {}  # city id -> {root, until, front, assault}: one camp per besieged town, kept while the host stays
@@ -64,6 +65,18 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	root.set_meta("fallen", [])  # the dead lie clear of each other, never in a heap
 	stage.add_child(root)
 	sieges[id] = {"root": root, "until": Time.get_ticks_msec() / 1000.0 + turn_secs * 1.5}
+	# The town knows it is besieged while the camp stands: the alarm goes round it again every few seconds, so those
+	# who calmed down and went back to their posts run again (Mac 2026-12-05: "why aren't people panicking").
+	var alarm := Timer.new()
+	alarm.wait_time = 8.0
+	root.add_child(alarm)
+	alarm.timeout.connect(func() -> void:
+		var store: Node = Awareness.store()
+		if store:
+			store.emit("storm" if sieges.get(id, {}).get("stormed", false) else "siege", at))
+	alarm.start()
+	if Awareness.store():
+		Awareness.store().emit("siege", at)
 	# The siege's dead are carried off after a minute, so the living never fight on them.
 	var sweep := Timer.new()
 	sweep.wait_time = 10.0
@@ -102,10 +115,16 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	# host in the field: no loose men stand about the camp (Mac 2026-11-15: single men scattered between the blocks).
 	# The camp and its engines (siege_camp.gd): tents, palisade, fires, wagons, and the bridge's engines (Freeciv's
 	# catapults and trebuchets at the walls) built on the spot and worked by their crews.
+	# Pitched a piece at a time on the one frame budget (audit 2026-12-05: camp, garrison and parties in one call was
+	# scenes.play.siege 136-169 ms the frame it came into view): its front is known above, so who frames it can.
+	if not await _pace(root):
+		return
 	var camp: Node3D = SiegeCamp.new()
 	camp.pitch(stage, root, at, base, camp_r, foe_col, engines, r, foe)
 	camp.works(seasons)
 	sieges[id]["camp"] = camp
+	if not await _pace(root):
+		return
 	# The garrison by lanes (research note step 9; Bannerlord's siege lanes, Stronghold's manned walls): every way the
 	# besiegers come at the wall (each assault party's stretch, the ram's gate, the tower's face) gets a defender block
 	# on the wall walk opposite it (walls.gd walk_toward): garrison.lane.men men side by side garrison.lane.file apart
@@ -139,6 +158,8 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 				p = stage.stand(p)
 				if not stage._footing(p):
 					continue
+			if not await _pace(root):
+				return
 			var f: Node3D = stage.people.make(r, "soldier", held_col, "adult")
 			f.position = p
 			var face := (p - at).normalized()
@@ -164,7 +185,11 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	if OS.get_cmdline_user_args().has("--probe"):
 		print("SIEGE staged: parties=%d" % 2)
 	for party in 2:
+		if not await _pace(root):
+			return
 		parties.append(_assault(arc, float(lane_at[party]), wall))  # each on its own lane, a defender block opposite
+	if not await _pace(root):
+		return
 	var assault := ArmyAssault.new()
 	assault.start(stage, root, r, foe_col, parties, [3.0, 9.0], held_col, at, foe)  # held_col: the block behind a breach; at: the town the storm torches; foe: whose standard goes up once it falls
 	sieges[id]["assault"] = assault
@@ -308,6 +333,14 @@ static func _block(c: Vector3, toward: Vector3, hw: float, hd: float) -> PackedV
 ## Freeciv's assault on the siege of town `id` (the storm scene; the shot harness's --siege=taken|held): its parties
 ## and massed host storm, and it ends as Freeciv decided (army_assault.gd storm). A siege still being pitched (its
 ## town not up yet) storms once it stands.
+## Waits for the next frame when this one's staging pot is spent; false once the siege is gone meanwhile (broken
+## up, the town razed), so its pitching stops.
+func _pace(root: Node3D) -> bool:
+	while not ViewTier.spend_ok(&"siege"):
+		await PerfTools.next_frame(&"siege:pitch")
+	return is_instance_valid(root) and root.is_inside_tree()
+
+
 ## A siege held off screen: looked at each second; pitched once its town comes into view, forgotten once the bridge
 ## stops reporting it.
 func _park(id: int, at: Vector3, approach: Vector3, size: int, engines: int, foe: Dictionary, held: Dictionary, turn_secs: float, seasons: int) -> void:
@@ -331,6 +364,7 @@ func storm(id: int, taken: bool) -> void:
 		return
 	var a = s.get("assault")
 	if a != null and is_instance_valid(a):
+		s["stormed"] = true  # its alarm says storm from now on
 		a.storm(taken)
 	else:
 		stage.get_tree().create_timer(1.0).timeout.connect(storm.bind(id, taken))

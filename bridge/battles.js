@@ -178,12 +178,52 @@ export function cards(meta, turn) {
   return (meta?.battles ?? []).filter((b) => b.turn >= (turn ?? 0) - (HOSTS.battles?.recent ?? 2)).slice().reverse();
 }
 
-// The battle already told this season on this tile, if there is one: it takes the new company's fall.
+// The battle already told this season on this tile, if there is one: it takes the new company's fall. Always two
+// allegiances on one field, but any number of armies (Mac 2026-12-05: "sometimes there are multiple battles, like 3
+// armies"): a kill whose beaten house stands on either side of it joins that side, its victor the other, the sides
+// swapped when the new fall is the other way round (the victors of the last fall beaten now). A house new to a side
+// rides with it (with: [beaten side's other houses, victors' other houses]); every side's companies are kept (each
+// kind at the most seen of it), and its men grow by a new house's. A fall with neither house on the field is a battle
+// of its own.
 export function merge(scenes, f, turn) {
-  const same = scenes.find((s) => s.kind === "battle" && s.x === f.x && s.y === f.y && s.turn === turn && s.owner === f.owner);
+  const sides = (s) => [[s.owner, ...(s.with?.[0] ?? [])], [s.victor, ...(s.with?.[1] ?? [])]];
+  const same = scenes.find((s) => {
+    if (s.kind !== "battle" || s.x !== f.x || s.y !== f.y || s.turn !== turn) return false;
+    const [lost, won] = sides(s);
+    return lost.includes(f.owner) || won.includes(f.owner) || (f.victor >= 0 && (won.includes(f.victor) || lost.includes(f.victor)));
+  });
   if (!same) return false;
+  const [lost, won] = sides(same);
+  // Which side of the field the new fall's beaten house stands on (0: the beaten side, as before).
+  const flip = won.includes(f.owner) || (!lost.includes(f.owner) && f.victor >= 0 && lost.includes(f.victor));
+  const at = flip ? [1, 0] : [0, 1];  // the new fall's [beaten, victors] onto the field's sides
+  const houses = [f.owner, f.victor];
+  same.with ??= [[], []];
+  same.kinds ??= [[], []];
+  same.men ??= [0, 0];
+  // Each army's own companies, so each is drawn in its own house's colours on its side: [[house, kinds]...] a side.
+  same.armies ??= [[[same.owner, [...same.kinds[0]]]], [[same.victor, [...same.kinds[1]]]]];
+  for (let i = 0; i < 2; i++) {
+    const side = at[i];
+    const pid = houses[i];
+    const fresh = pid >= 0 && !sides(same)[side].includes(pid);
+    if (fresh) same.with[side].push(pid);
+    same.men[side] = fresh ? (same.men[side] ?? 0) + (f.men?.[i] ?? 0) : Math.max(same.men[side] ?? 0, f.men?.[i] ?? 0);
+    same.kinds[side] = mostOf(same.kinds[side] ?? [], f.kinds?.[i] ?? []);
+    const army = same.armies[side].find((a) => a[0] === pid);
+    if (army) army[1] = mostOf(army[1], f.kinds?.[i] ?? []);
+    else if (pid >= 0) same.armies[side].push([pid, [...(f.kinds?.[i] ?? [])]]);
+  }
   same.fallen = (same.fallen ?? 1) + 1;
-  same.men = [Math.max(same.men?.[0] ?? 0, f.men[0]), Math.max(same.men?.[1] ?? 0, f.men[1])];
-  if (same.victor < 0) same.victor = f.victor;
+  if (same.victor < 0 && !flip) same.victor = f.victor;
   return true;
+}
+
+// Two lists of companies as one: each kind as many times as the more of the two holds it.
+function mostOf(a, b) {
+  const count = (xs) => xs.reduce((m, k) => m.set(k, (m.get(k) ?? 0) + 1), new Map());
+  const ca = count(a);
+  const out = [...a];
+  for (const [k, n] of count(b)) for (let i = ca.get(k) ?? 0; i < n; i++) out.push(k);
+  return out;
 }

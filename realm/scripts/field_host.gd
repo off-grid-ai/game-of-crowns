@@ -44,6 +44,13 @@ func _follow(r: Dictionary, dt: float) -> void:
 	var marks: PackedVector3Array = r.get("marks", PackedVector3Array())
 	if marks.is_empty() or not node.is_inside_tree():
 		return
+	# Off the screen its figures are not written (audit 2026-12-05, battle #2: army.gd's on-screen gate never reached a
+	# battle, this override wrote every man of every regiment one call at a time every frame, wherever the lens was).
+	# Where each stands is still kept (men_at, shared, not copied: the near men and the dead read it).
+	r["men_at"] = marks
+	if not ViewTier.on_screen(node.global_position, _span(r, marks)):
+		r["men_still"] = false
+		return
 	var yaws: PackedFloat32Array = r["yaws"]
 	var sizes: PackedFloat32Array = r["sizes"]
 	var alive: PackedByteArray = r.get("alive", PackedByteArray())
@@ -63,6 +70,5 @@ func _follow(r: Dictionary, dt: float) -> void:
 		if absf(angle_difference(face[s], goal)) > 0.02:
 			still = false
 		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), marks[s]))
-	r["men_at"] = marks.duplicate()
 	r["men_yaw"] = face
 	r["men_still"] = still

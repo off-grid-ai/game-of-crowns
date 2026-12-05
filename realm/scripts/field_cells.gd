@@ -294,11 +294,8 @@ func tick() -> void:
 			continue
 		var touched := false
 		for m in sides[side]:
-			for e in sides[1 - side]:
-				if _cheb(m["c"], e["c"]) <= 1:
-					touched = true
-					break
-			if touched:
+			if _touches_foe(m["c"], side):  # the cells round him, not every foe
+				touched = true
 				break
 		if touched:
 			_back[side] = 0
@@ -388,12 +385,9 @@ func _act(m: Dictionary, foes: Array, mine: Array, reach: int) -> void:
 			var d := _cheb(at, e["c"])
 			if d > reach or d >= bd:
 				continue
-			var pressed := false
-			for x in mine:
-				if _cheb(x["c"], e["c"]) <= 1:
-					pressed = true
-					break
-			if not pressed:
+			# In the press: one of ours in a cell next to him, asked of the cells round him (_occ), not of every man
+			# of ours (audit 2026-12-05, battle #5: shooters x foes x own men each tick, the 0.26 s hitch).
+			if not _touches_foe(e["c"], 1 - int(m["side"])):
 				bd = d
 				best = e
 		if not best.is_empty():

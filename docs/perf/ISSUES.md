@@ -74,9 +74,12 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | B9 | ~100 draws: a MultiMesh, VAT material, banner, bar and decal per 8-man troop | army.gd 1039-1092; army_banners.gd | D F | open: one MultiMesh per side and kit |
 | B10 | Siege arrows a node + tween each; blood a new GPUParticles3D + material per blow | scenes.gd 450-475; blood.gd | A F D H | open: the `_fly` pool; pooled emitters |
 | B11 | `Data.num` split its path on every call, inside per-man loops | data.gd | F | fixed 49bdfd93: every file and path found once |
-| B12 | The storm host ticks every frame all siege long, wherever the lens is | army_field.gd 1420-1446 | G F | open |
+| B12 | The storm host ticks every frame all siege long, wherever the lens is | army_field.gd 1420-1446 | G F | in work (this round): off screen 4 Hz; a siege's camp, garrison and assault raised a piece a frame (siege.gd `_pace`) |
 | B13 | Two field searches; the synchronous one still used by the test aid and shot harness | battle.gd 150-209 | C H | open |
-| B14 | Banner scale set every frame; all 2048 arrow slots uploaded every frame; lists that only grow | army_banners.gd 108; army_field.gd 1373 | F H | open |
+| B14 | Banner scale set every frame; all 2048 arrow slots uploaded every frame; lists that only grow | army_banners.gd 108; army_field.gd 1373 | F H | in work: banner view skipped when nothing changed; arrows not written or sent while their box is off the lens; growing lists open |
+| B15 | Three or more armies on one field (two sides, several houses): the bridge merged only the first two, allies drawn in the leader's colours, presses checked against the wrong side | bridge/battles.js `merge`; army_field.gd `_raise_in_play`; field_cells.gd | I | in work (this round): every house kept on its side with its own colours and kit; awaiting the on-camera run |
+| B16 | Every field battle is over in 4-14 s (every run since play1: a few 8-figure troops a side, one figure a blow, "fight to the death"): too short to watch, and an autoplay camera arrives after it | battle.json field.play, field.cells | quality | for Mac: pace is a design call (longer fight: fewer losses a blow, or more troops) |
+| P1 | People in a town under siege, storm, sack or fire stood calm in the square | awareness.gd; npc_mind.gd; town_scenes | quality | in work (this round): war reaches twice as far; everyone near runs from it, then cowers and looks back (npc_mind `Flee`) |
 
 Too many owners for one fact: five ways to move a man, three fight systems at a siege, three judges of clear ground,
 five of "seen", three arrow systems. The open items above are where they collapse into one.

@@ -471,7 +471,10 @@ func _frame_for_shot() -> void:
 ## town that has a field, with the camera held on it.
 func _stage_test_battle(best: Dictionary) -> void:
 	var store: Node = Awareness.store()
-	if not main.scenes._towns_up():
+	# Not behind the intro or the title: a battle of a few troops is over in seconds, so staged under the opening
+	# cards it was fought and done unseen (allies2, 2026-12-05).
+	var covered: bool = (main.intro != null and main.intro.visible) or (main.title != null and main.title.visible)
+	if not main.scenes._towns_up() or covered:
 		main.get_tree().create_timer(0.5).timeout.connect(_stage_test_battle.bind(best))
 		return
 	var field: Vector3 = main.terrain.world_pos(float(best["x"]) + 1.5, float(best["y"]))

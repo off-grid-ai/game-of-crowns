@@ -177,7 +177,7 @@ func _advance(gap: float) -> void:
 
 
 ## Steps that frame the camera (each waits for it to settle before the next step).
-const FRAMING := ["home", "city", "road", "site", "work", "field", "flock", "breach", "castle", "camp", "engine", "burn", "host", "town", "unit", "tile", "life"]
+const FRAMING := ["battle", "home", "city", "road", "site", "work", "field", "flock", "breach", "castle", "camp", "engine", "burn", "host", "town", "unit", "tile", "life"]
 
 
 ## The camera settled: it has moved less than SETTLE_EPS a frame for SETTLE_FRAMES frames running (its eases and
@@ -305,6 +305,21 @@ func _step(w: PackedStringArray) -> void:
 			"rdrag":
 				await _right_drag(Vector2(float(w[1]), float(w[2])), Vector2(float(w[3]), float(w[4])))
 				await get_tree().create_timer(0.4).timeout
+			"battle":
+				# battle [dist]: frames the field battle on now (army_field.gd, group field_battles) at the middle of its
+				# two lines, from across them, and holds the camera there (the shot harness's --city framing otherwise
+				# kept the lens on the town while the battle fought at its edge).
+				var bs := get_tree().get_nodes_in_group(&"field_battles")
+				if bs.is_empty():
+					_note("  battle: none on the field")
+				else:
+					var b: Node = bs[0]
+					var at: Vector3 = b.get("_focus") if b.get("_focus") is Vector3 and b.get("_focus") != Vector3.ZERO else (b as Node3D).global_position
+					var face := float((b.get("play") as Dictionary).get("face", 0.0)) if b.get("play") is Dictionary else 0.0
+					main.rig.snap(at, float(w[1]) if w.size() > 1 else 4.0, face + PI * 0.5 + 0.35)
+					main._framed_at = at
+					main._framed_until = int(main._game_ms) + 600000
+					_note("  battle framed at %s" % str(at))
 			"host":
 				# host [n|open] [dist] [tilt]: frames the King's n-th host from /world's hosts (the biggest first), or
 				# the one in the field standing in the most open ground (_open_host), low and oblique, then clicks its

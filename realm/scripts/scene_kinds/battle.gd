@@ -45,7 +45,15 @@ func stage_at(near: Vector3, loser: Dictionary, victor := {}) -> void:
 		elif not victor.is_empty() and houses[pid] == victor:
 			vid = int(pid)
 	var kinds: Array = Data.value("battle", "field.play.kinds", [["Pikemen", "Archers"], ["Pikemen", "Knights"]])
-	_stage({"x": 0, "y": 0, "turn": 0, "id": "film", "owner": lid, "victor": vid, "kinds": kinds, "men": [600, 600]}, near, houses)
+	var s := {"x": 0, "y": 0, "turn": 0, "id": "film", "owner": lid, "victor": vid, "kinds": kinds, "men": [600, 600]}
+	# --allies (the test aid): a third and fourth house's armies join the two sides, as the bridge merges a field
+	# several armies fought on (battles.js merge), each drawn in its own colours.
+	if OS.get_cmdline_user_args().has("--allies"):
+		var others: Array = houses.keys().filter(func(p): return int(p) != lid and int(p) != vid and not houses[p].get("wild", false))
+		if others.size() >= 2:
+			s["armies"] = [[[lid, kinds[0]], [int(others[0]), ["Swordsmen", "Archers"]]], [[vid, kinds[1]], [int(others[1]), ["Knights", "Pikemen"]]]]
+			s["kinds"] = [kinds[0] + ["Swordsmen", "Archers"], kinds[1] + ["Knights", "Pikemen"]]
+	_stage(s, near, houses)
 
 
 func _stage(s: Dictionary, at: Vector3, houses: Dictionary, queued := false) -> void:

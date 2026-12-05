@@ -33,7 +33,7 @@
     {"id": "tavern_evening", "at": "tavern", "hours": [18, 23.5], "last": [60, 120], "weight": 1.5, "most": 1, "roles": [{"who": "townsfolk", "n": [3, 5], "clips": ["Sitting_Drinking", "Idle_Talking", "Cheering", "Drunk_Idle"], "form": "ring", "r": [0.4, 0.6]}], "moods": {"feast": 2.0, "prosperity": 1.5, "grief": 0.3, "hunger": 0.3}}
   ],
   "reactions": {
-    "hostile": {"near": 0.6, "last": 25, "near_act": {"act": "flee", "clips": ["Running_A"]}, "far_act": {"act": "gather", "r": 1.2, "clips": ["Looking_Around", "Crouch_And_Point", "Shake_No"]}},
+    "hostile": {"near": 1.0, "last": 25, "near_act": {"act": "flee", "r": 3.0, "clips": ["Terrified", "Looking_Around", "Crouch_And_Point"]}},
     "trouble": {"near": 1.0, "last": 20, "near_act": {"act": "gather", "r": 0.8, "clips": ["Looking_Around", "Shake_No"]}},
     "grief": {"near": 1.0, "last": 30, "near_act": {"act": "kneel", "clips": ["Praying", "Kneeling", "Crying"]}},
     "joy": {"near": 1.0, "last": 20, "near_act": {"act": "cheer", "clips": ["Cheering", "Happy_Gesture"]}},

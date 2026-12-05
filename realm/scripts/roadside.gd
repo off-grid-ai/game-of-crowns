@@ -51,6 +51,9 @@ var sites_seen := 0  # sites those looks asked about
 var _rng := RandomNumberGenerator.new()
 var _planned: Array = []  # the last lay's sites as planned, before any was raised: the bake keeps them (keep_sites)
 var _restoring := false  # this lay is the first, restoring the bake's sites (a site raised in it was never kept)
+var _by_key := {}  # plan key -> the site raised for it (_lay keeps those a new plan still has)
+var _tracks_of := {}  # plan key -> the tracks its site laid
+var _bulk_owner := ""  # the site being raised: owns its small props (Bulk), so one site goes alone
 var _laid_once := false  # the first lay restores the bake's plan; every later one is an edit (roads or towns changed)
 
 
@@ -97,8 +100,18 @@ func _segs() -> Array:
 	for owner in _d.get("roads", ["kings", "track:lords", "roads"]):
 		for s in paths.get(owner, []):
 			out.append([s[0], s[1]])
-	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))  # the same order however they were laid
-	return out
+	return _by_text(out)  # the same order however they were laid
+
+
+## Sorted by each one's text, worked out once each (audit 2026-12-05: str() of both sides in every comparison, ~3000
+## road stretches, was the 156-250 ms roadside.watch frame); the same order as before.
+static func _by_text(items: Array) -> Array:
+	var keyed: Array = []
+	keyed.resize(items.size())
+	for i in items.size():
+		keyed[i] = [str(items[i]), items[i]]
+	keyed.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0])
+	return keyed.map(func(k: Array) -> Variant: return k[1])
 
 
 ## Lays the roadside out once the realm stands whole: every road routed and painted or read back (roads.gd settled),
@@ -160,8 +173,7 @@ func _keep_off() -> Array:
 			out.append([Vector2((s["at"] as Vector3).x, (s["at"] as Vector3).z), float(_d.get("farm_room", 1.6))])
 	for at: Vector3 in main.roads.waystones():
 		out.append([Vector2(at.x, at.z), float(_d.get("inn_room", 1.8))])
-	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))
-	return out
+	return _by_text(out)
 
 
 func _read_rivers() -> void:
@@ -207,25 +219,51 @@ func _lay() -> void:
 		sites = await Plan.plan(input, _d)
 	_planned = sites.duplicate(true)
 	print("ROADSIDE laid out: %d sites over %d stretches of road, %d towns" % [sites.size(), (input["segs"] as Array).size(), (input["towns"] as Array).size()])
-	if _root:
-		for n in _root.get_children():
-			Ground.gone(n)
-		_root.queue_free()
-	Bulk.remove_owner(self)  # the small props of the last lay (bulk.gd)
-	_alive = []
+	# Only what changed (audit 2026-12-05, T16/W13: a road laid or a town raised in the reign tore down and raised again
+	# every site in the realm, 156 ms frames and every prop redrawn): a site the new plan still has, by its planned
+	# record, stands as it is; those the plan dropped are taken away, a piece a frame on the budget; only new ones raised.
+	var want := {}
+	for s in sites:
+		want[_plan_key(s)] = true
+	var old := _by_key
+	_by_key = {}
+	if _root == null:
+		_root = Node3D.new()
+		_root.name = "Sites"
+		add_child(_root)
+	var redo_tracks := false
+	for key: String in old:
+		if want.has(key):
+			continue
+		await _pace()
+		redo_tracks = redo_tracks or not (_tracks_of.get(key, []) as Array).is_empty()
+		_drop_site(key, old[key])
+	if redo_tracks:
+		roads.clear_tracks("roadside")
 	_bridges = []
-	roads.clear_tracks("roadside")
-	_root = Node3D.new()
-	_root.name = "Sites"
-	add_child(_root)
 	_sites = []
 	_cells = {}
-	# Each site raised (or read back) a piece at a time on the one frame budget (ViewTier.spend_ok, _pace), not a clock of
-	# its own.
 	_tracks_due = []
+	# Each new site raised (or read back) a piece at a time on the one frame budget (ViewTier.spend_ok, _pace), not a
+	# clock of its own.
 	for s in sites:
+		var key := _plan_key(s)
+		if old.has(key):
+			var had: Dictionary = old[key]
+			_by_key[key] = had
+			_sites.append(had)
+			_file(had)
+			if had.has("deck_half"):
+				_bridges.append(had)
+			if redo_tracks:
+				_tracks_due.append_array(_tracks_of.get(key, []))
+			continue
 		await _pace()
+		var before := _tracks_due.size()
+		_bulk_owner = "roadside|" + key
 		await _raise(s)
+		_tracks_of[key] = _tracks_due.slice(before)
+		_by_key[key] = s
 		_sites.append(s)
 		_file(s)
 	# The hamlets' tracks laid once every site stands, in the sites' order: a track painted while the next site was
@@ -234,6 +272,22 @@ func _lay() -> void:
 		roads.track(t[0], t[1], float(t[2]), "roadside")
 	_tracks_due = []
 	_busy = false
+
+
+## A site by its record as planned (before it was raised): the same site in two plans has the same key.
+static func _plan_key(s: Dictionary) -> String:
+	return var_to_str(s).md5_text()
+
+
+## A site the new plan no longer has, taken away: its folk, its node, its small props, its tracks' record.
+func _drop_site(key: String, s: Dictionary) -> void:
+	_unpeople(s)
+	var node: Variant = s.get("node")
+	if node is Node3D and is_instance_valid(node):
+		Ground.gone(node)
+		(node as Node3D).queue_free()
+	Bulk.remove_owner("roadside|" + key)
+	_tracks_of.erase(key)
 
 
 ## Waits for the next frame when this one's staging pot is spent (ViewTier.spend_ok): asked before each piece.
@@ -463,7 +517,7 @@ func _read_site(s: Dictionary, path: String) -> bool:
 	for b in did.get("bulk", []):
 		await _pace()
 		for pt: Array in Real.parts(String(b[0])):
-			Bulk.add(pt[0], (b[1] as Transform3D) * (pt[1] as Transform3D), self, float(b[2]))
+			Bulk.add(pt[0], (b[1] as Transform3D) * (pt[1] as Transform3D), _bulk_owner, float(b[2]))
 	if did.get("empty", false):
 		node.free()
 		s.erase("node")
@@ -533,7 +587,7 @@ func _piece(node: Node3D, s: Dictionary, p: Dictionary, rng: RandomNumberGenerat
 		if parts.is_empty():
 			return Vector3.INF
 		for pt: Array in parts:
-			Bulk.add(pt[0], place * (pt[1] as Transform3D), self, float(f.get("small", 22.0)))
+			Bulk.add(pt[0], place * (pt[1] as Transform3D), _bulk_owner, float(f.get("small", 22.0)))
 		(_did.get("bulk", []) as Array).append([model, place, float(f.get("small", 22.0))])  # done again when read back
 		return pos
 	var n: Node3D = Real.make(model)

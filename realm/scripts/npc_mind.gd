@@ -29,6 +29,7 @@ const SWIG := ["Drinking"]
 ## Plays a working move from `pool` for a run of lo..hi times (never the clip
 ## played last), then succeeds.
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
+const Data := preload("res://scripts/data.gd")  # the one loader of realm/data
 
 class PlayRun extends BTAction:
 	@export var pool: Array = []
@@ -736,7 +737,10 @@ static func post_activities(post: String) -> Array:
 ## first: struck or threatened, they react and get clear, then go back to work.
 ## `ground(p)` gives the ground height at a point. Returns false for an unknown post.
 static func give(person: Node3D, post: String, ground: Callable, seed: int, opening: Array = [], town := -1) -> bool:
+	var P := preload("res://scripts/perf_tools.gd")  # each part's share under the probe: mind.tree, .player, .assign, .enter, .record
+	var tp := Time.get_ticks_usec()
 	var shared := _post_tree(post)
+	tp = _part(P, "mind.tree", tp)
 	if shared.is_empty():
 		return false
 	var bt: BehaviorTree = shared[0]
@@ -756,16 +760,29 @@ static func give(person: Node3D, post: String, ground: Callable, seed: int, open
 	player.name = "Mind"
 	player.set_scene_root_hint(person)  # made at runtime, with no owner: LimboAI needs to be told its scene
 	player.behavior_tree = bt
+	tp = _part(P, "mind.player", tp)
 	Awareness.assign(player, {"post": person.position, "face": person.rotation.y, "ground": ground, "danger": false,
 		"last_activity": "", "last_clip": "", "last_breaker": "", "alert": false, "at_post": true, "choices": int(shared[1]),
 		"weigh_phase": absi(seed)})  # its starting state, through the store (its place in the round: Weigh)
+	tp = _part(P, "mind.assign", tp)
 	person.add_child(player)
 	AnimLOD.add_mind(player)
 	_attach(player, town)
+	tp = _part(P, "mind.enter", tp)
 	# The mind as its record (people_store.gd): a town's kept Life gives it again on load (regive), its round's seed with
 	# it; a riot's opening blows are not given again (they were struck).
 	preload("res://scripts/people_store.gd").redo(person, "res://scripts/npc_mind.gd", "regive", [post, seed, town])
+	_part(P, "mind.record", tp)
 	return true
+
+
+## A part of give timed under the probe (GOC_PERF_PROBE), the clock read again for the next: free when not probing.
+static func _part(P: Script, label: String, since: int) -> int:
+	if not P.probing:
+		return since
+	var now := Time.get_ticks_usec()
+	P.add(label, now - since)
+	return now
 
 
 ## A posted person's mind given again on load (give's record, people_store.gd live): the same post and round, standing
@@ -800,8 +817,7 @@ static func _post_tree(post: String) -> Array:
 	danger.add_child(check)
 	danger.add_child(get_up())
 	danger.add_child(once("React_Front"))
-	danger.add_child(step(0.6))
-	danger.add_child(run(["Terrified", "Looking_Around"], 1, 1))
+	danger.add_child(Flee.new())  # a run clear of it, then a cower (Mac 2026-12-05: "why aren't people panicking")
 	var calm := BTSetVar.new()
 	calm.variable = &"danger"
 	var no := BBVariant.new()
@@ -836,6 +852,61 @@ static func _attach(player: BTPlayer, town: int) -> void:
 
 
 # --- awareness: news, and the town's state (awareness.gd) ---------------------
+
+## Danger seen (a battle at the walls, a siege, a town sacked, a house afire): they run, several paces clear of it
+## and away from it, at a run, then cower there a while, looking back at it, before the day takes them back to their
+## post (Mac 2026-12-05: "why aren't people panicking and running away"; before, a step of 0.6 and a shrug).
+class Flee extends BTAction:
+	const RUN := 0.42  # world units a second: a run, not the post's walk (0.17)
+	var _left := 0.0
+	var _cower := 0.0
+	var _from := Vector3.ZERO
+
+	func _enter() -> void:
+		var me := agent as Node3D
+		var seen: Dictionary = blackboard.get_var(&"seen", {}, false)
+		_from = seen.get("at", me.global_position)
+		var away := Vector2(me.global_position.x - _from.x, me.global_position.z - _from.z)
+		if away.length() < 0.05:
+			away = Vector2.from_angle(randf() * TAU)
+		away = away.normalized().rotated(randf_range(-0.6, 0.6))
+		var dist := randf_range(Data.num("towns", "panic.flee_min", 2.0), Data.num("towns", "panic.flee_max", 3.5))
+		var goal := me.global_position + Vector3(away.x, 0.0, away.y) * dist
+		if blackboard.has_var(&"va"):
+			var a: Dictionary = blackboard.get_var(&"va")
+			a["route"] = PackedVector2Array()
+		blackboard.set_var(&"at_post", false)  # the day walks them back afterwards
+		var ap: AnimationPlayer = me.get_node_or_null("Anim")
+		var clip := "Running_A" if ap and ap.has_animation("Running_A") else ("Running" if ap and ap.has_animation("Running") else "Walk")
+		People.play(me, clip)
+		var m: Node = Mover.of(me)
+		m.speed = RUN
+		m.clip = ""  # the run is playing
+		m.ground = Ground.height
+		m.go(goal)
+		_left = dist / RUN + 1.5
+		_cower = 0.0
+
+	func _tick(delta: float) -> Status:
+		var me := agent as Node3D
+		if _left > 0.0:
+			_left -= delta
+			if _left > 0.0 and Mover.of(me).moving():
+				return RUNNING
+			_left = 0.0
+			Mover.of(me).stop()
+			var f := Vector2(_from.x - me.global_position.x, _from.z - me.global_position.z)
+			if f.length() > 0.01:
+				me.rotation.y = atan2(f.x, f.y)  # looking back at it
+			var ap: AnimationPlayer = me.get_node_or_null("Anim")
+			var pool := ["Terrified", "Looking_Around", "Crouch_And_Point"].filter(func(c): return ap != null and ap.has_animation(c))
+			if not pool.is_empty():
+				People.play(me, pool[randi() % pool.size()])
+			_cower = randf_range(Data.num("towns", "panic.cower_min", 4.0), Data.num("towns", "panic.cower_max", 8.0))
+			return RUNNING
+		_cower -= delta
+		return RUNNING if _cower > 0.0 else SUCCESS
+
 
 ## News just seen (awareness.perceive set `seen` and `alert`): turn to it, then
 ## react as the news is to them. Steel close by → Danger takes over (they run);

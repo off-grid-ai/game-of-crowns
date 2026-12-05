@@ -104,9 +104,17 @@ func lit(r: Dictionary, on: bool) -> void:
 	(r["bar"] as Node3D).visible = on
 
 
+var _view_k := -1.0  # the size view() last set
+var _view_n := -1  # how many regiments it set it on
+
+
 ## The lens at distance `d`: banners and the standard keep their size on screen beyond banner.fixedFrom.
 func view(rows: Array, d: float) -> void:
 	var k := maxf(1.0, d / maxf(Data.num("army", "banner.fixedFrom", 14.0), 0.1))
+	if absf(k - _view_k) < 0.01 and rows.size() == _view_n:
+		return  # the lens no nearer or farther and no regiment new: every banner already at this size (audit 2026-12-05, B14)
+	_view_k = k
+	_view_n = rows.size()
 	for r in rows:
 		(r["banner"] as Node3D).scale = Vector3.ONE * k
 	standard.scale = Vector3.ONE * k

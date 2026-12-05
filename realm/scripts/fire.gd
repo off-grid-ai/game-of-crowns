@@ -1158,6 +1158,9 @@ static func _soft_material(core: bool, _aspect: float) -> StandardMaterial3D:
 	m.proximity_fade_enabled = true
 	m.proximity_fade_distance = float((knobs().get("soft", {}) as Dictionary).get("soft_edge", 0.08))
 	m.disable_receive_shadows = true
+	# Thin at the lens as the smoke is (particles.gd near_fade): the camera looks down, the flames rise toward it, and
+	# a roof's flames under a close camera filled the view with cream blobs (Mac's siege shots, 2026-12-05).
+	preload("res://scripts/particles.gd").near_fade(m)
 	_cache[key] = m
 	return m
 

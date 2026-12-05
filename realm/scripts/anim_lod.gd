@@ -463,7 +463,7 @@ func _think(delta: float, vp: Viewport, cam: Camera3D) -> void:
 		var wm: BTPlayer = _woken[id].get_ref()
 		if wm == null or not wm.is_inside_tree() or not wm.active or not wm.can_process() or wm.get_parent() == null:
 			continue
-		wm.update(float(_mind_owed.get(id, 0.0)) + delta)
+		_update(wm, float(_mind_owed.get(id, 0.0)) + delta)
 		thought += 1
 		_mind_owed[id] = 0.0
 		now[id] = true
@@ -499,13 +499,49 @@ func _think(delta: float, vp: Viewport, cam: Camera3D) -> void:
 			if not fresh:
 				_mind_owed[id] = owed  # still due: decides next frame with all it is owed
 			continue
-		m.update(owed)
+		_update(m, owed)
 		thought += 1
 		# New: then on a phase of its own (its id spread over DECIDE_S); else from now.
 		_mind_owed[id] = fposmod(float(id) * 0.6180339, 1.0) * DECIDE_S if fresh else 0.0
 	if not spent:
 		_turn = 0
 	_minds = keep
+
+
+## One mind's turn; under GOC_PERF_PROBE a turn past 5 ms is named by its tree (mind.slow.<tree>), so the one long
+## decision that blows the frame's budget (minds max 64 ms in play12, 2026-12-05) is found by name.
+static func _update(m: BTPlayer, dt: float) -> void:
+	if not PerfTools.probing:
+		m.update(dt)
+		return
+	var t0 := Time.get_ticks_usec()
+	m.update(dt)
+	var spent := Time.get_ticks_usec() - t0
+	if spent > 5000:
+		# By the work it is at (its post: npc_mind.gd sets it), else its tree's file, else what its tree is built of.
+		var body := m.get_parent()
+		var bt: BehaviorTree = m.behavior_tree
+		var name := String(body.get_meta(&"post", "")) if body else ""
+		if name == "" and bt:
+			name = bt.resource_path.get_file().get_basename() if bt.resource_path != "" else "%s/%d" % [bt.root_task.get_class() if bt.root_task else "?", bt.root_task.get_child_count() if bt.root_task else 0]
+		PerfTools.add("mind.slow." + name, spent)
+		if spent > 50000 and m.get_bt_instance():
+			print("MIND-SLOW %.1f ms %s: %s" % [spent / 1000.0, name, _chain(m.get_bt_instance().get_root_task())])
+
+
+## The tasks that ran in a mind's last update, root to leaf (the probe's MIND-SLOW line): each ticked task's class,
+## its own name where it has one, and its status.
+static func _chain(t: BTTask, depth := 0) -> String:
+	if t == null or depth > 12:
+		return ""
+	var sc: Script = t.get_script()
+	var me := "%s/%s[%d]" % [t.get_task_name(), sc.get_global_name() if sc and sc.get_global_name() != "" else (sc.resource_path.get_file() if sc else t.get_class()), t.get_status()]
+	var out := []
+	for i in t.get_child_count():
+		var c := t.get_child(i)
+		if c.get_status() != BTTask.FRESH:
+			out.append(_chain(c, depth + 1))
+	return me + ("{" + ", ".join(out) + "}" if not out.is_empty() else "")
 
 
 ## Whether a mind's body is off screen or the lens out at FAR (view_tier.gd), looked at afresh once in MIND_LOOK

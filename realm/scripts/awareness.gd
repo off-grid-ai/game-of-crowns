@@ -531,6 +531,14 @@ func _reduce_minds_perceive(kind: String, pos: Vector3, house: String, strength:
 	var row := SceneKinds.of(kind)
 	var radius: float = row["reach"]
 	var power: float = strength if strength >= 0.0 else float(row["power"])
+	# War at the walls frightens the whole quarter, not only those within a stone's throw, and every one of them runs:
+	# a battle, a siege, a storm or a sack reaches towns.json panic.war_reach times its own reach, and fire everyone
+	# within its reach (Mac 2026-12-05: "why aren't people panicking and running away"; before, a battle beside
+	# Kingsmere sent the square to look, and only those within half its reach ran).
+	var war := kind in ["battle", "siege", "storm", "sack", "razed"]
+	if war:
+		radius *= Data.num("towns", "panic.war_reach", 2.0)
+	var all_run := war or kind == "fire"
 	stimulus.emit(kind, pos, radius, house, power)
 	var told := 0
 	for m in get_tree().get_nodes_in_group("minds"):
@@ -541,7 +549,7 @@ func _reduce_minds_perceive(kind: String, pos: Vector3, house: String, strength:
 		var d := who.global_position.distance_to(pos)
 		if d > radius:
 			continue
-		perceive(player.blackboard, kind, pos, house, power, d / radius)
+		perceive(player.blackboard, kind, pos, house, power, minf(d / radius, 0.4) if all_run else d / radius)
 		preload("res://scripts/anim_lod.gd").wake(player)  # reacts now, not on its next turn
 		told += 1
 	if OS.get_cmdline_user_args().has("--probe"):

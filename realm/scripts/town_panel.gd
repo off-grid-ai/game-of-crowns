@@ -319,9 +319,13 @@ func show_town(c: Dictionary, house: Dictionary, _player: Dictionary) -> void:
 		parts.append("filling the coffers")
 	elif c.get("building"):
 		parts.append(preload("res://scripts/town_life.gd").doing_line(String(c.get("buildingKind", "")), String(c["building"]), float(c.get("progress", 0))).to_lower())
-	if c.get("granary"):
+	# How full, only where the bridge knows the town's stores: its food is null when Freeciv's detail has none for it
+	# (bridge view.js townStates), and float(null) stopped the town card (battle and siege runs 2026-12-05, 21 times).
+	var food: Variant = c.get("food")
+	var cap: Variant = c.get("granary")
+	if (food is float or food is int) and (cap is float or cap is int) and float(cap) > 0.0:
 		# How full the granary is, as a steward would say it, not tonnes of a capacity.
-		var full := clampf(float(c.get("food", 0)) / maxf(float(c["granary"]), 1.0), 0.0, 1.0)
+		var full := clampf(float(food) / maxf(float(cap), 1.0), 0.0, 1.0)
 		var stores := "starving" if c.get("famine", false) else ("granary empty" if full < 0.05 else ("granary %s" % ("low" if full < 0.34 else ("half full" if full < 0.67 else "full"))))
 		# Said once: the first line (what has befallen it) may already say it.
 		if not (befallen is String and (befallen as String).to_lower().contains(stores.get_slice(" ", 0))):

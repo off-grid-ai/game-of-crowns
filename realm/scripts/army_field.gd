@@ -65,6 +65,7 @@ var _over := false
 var _formed := 0.0  # seconds both lines have stood formed
 var play := {}  # in play: {at, face, houses: [victors, beaten], kinds: [[types], [types]], men: [victors, beaten], id}; empty for the test aid
 var _over_at := -1.0
+var _near: Node  # the men near the lens drawn whole (army_near.gd)
 var _after := false  # the battle is over and gone: its fallen and dropped standards lie on the field (_aftermath)
 # The storm (storm() only): the siege's assault (its breach and town) drives it.
 var ai: Node
@@ -75,6 +76,8 @@ var _breach_lit := false  # the houses behind the first breach set alight (fire.
 var _said := ""  # the phase last printed (--probe: a headless state proof, silent in play)
 var _probe_t := 0.0
 var _ready_sides := 0
+var _storm_town := Vector3.INF  # the stormed town (_storm_up): its storm ticks every frame only where it is seen
+var _storm_owed := 0.0  # seconds a storm off screen has not yet ticked
 
 
 ## A battle the bridge told of (its scene: x, y, owner the beaten, victor, men [beaten, victors], kinds [beaten,
@@ -91,10 +94,25 @@ static func stage(m: Node, s: Dictionary, houses: Dictionary, at: Vector3) -> No
 	var seed := hash(String(s.get("id", "%d,%d,%d" % [int(s["x"]), int(s["y"]), int(s.get("turn", 0))])))
 	b.play = {"at": at, "face": float(posmod(seed, 6283)) / 1000.0, "id": seed,
 		"houses": [houses.get(int(s["victor"]), {}), houses.get(int(s.get("owner", -1)), {})],
-		"kinds": [kinds[1], kinds[0]], "men": [int(men_[1]) if men_.size() > 1 else 200, int(men_[0])], "crown": bool(s.get("crown", false))}
+		"kinds": [kinds[1], kinds[0]], "men": [int(men_[1]) if men_.size() > 1 else 200, int(men_[0])], "crown": bool(s.get("crown", false)),
+		"armies": _armies(s, houses)}
 	b.add_to_group(&"field_battles")
 	m.add_child(b)
 	return b
+
+
+## Every army on each side, [victors, beaten], each [its house, its companies] (bridge battles.js merge: two allegiances
+## on one field, any number of armies); [] when the bridge told of one army a side.
+static func _armies(s: Dictionary, houses: Dictionary) -> Array:
+	var got: Variant = s.get("armies")
+	if not (got is Array) or (got as Array).size() < 2:
+		return []
+	var out := [[], []]
+	for side in 2:
+		for a in (got as Array)[1 - side]:
+			if a is Array and (a as Array).size() >= 2 and a[1] is Array:
+				out[side].append([houses.get(int(a[0]), {}), a[1]])
+	return out if not (out[0] as Array).is_empty() and not (out[1] as Array).is_empty() else []
 
 
 ## Whether a battle may take the field now (field.play.most battles at once). The King's battles first (Mac 2026-11-17:
@@ -160,7 +178,8 @@ func _ready() -> void:
 	if ai != null:
 		return  # a storm: raised by _storm_up
 	_rng.seed = 1415
-	add_child(preload("res://scripts/army_near.gd").new(self))  # the men near the lens drawn whole (army_near.gd)
+	_near = preload("res://scripts/army_near.gd").new(self)
+	add_child(_near)  # the men near the lens drawn whole (army_near.gd)
 	if not play.is_empty():
 		_raise_in_play()
 		return
@@ -230,9 +249,41 @@ func _raise_in_play() -> void:
 			"shape": "line", "mirror": i == 1, "pick": _pick.bind(i, _count_kinds((play["kinds"] as Array)[1 - i], per, most), rise, String(house.get("name", "")))})
 		var specs: Array = []
 		var kinds: Array = (play["kinds"] as Array)[i]
-		for j in mini(kinds.size(), most):
-			specs.append(side.spec_for(String(kinds[j]), per, -(j + 1)))
+		var armies: Array = (play.get("armies", []) as Array)[i] if (play.get("armies", []) as Array).size() == 2 else []
+		if armies.size() > 1:
+			# Several armies on this side: each in its own house's colours, their companies taken in turn so every army
+			# stands on the field when there are more than field.play.companies.
+			var next := []
+			next.resize(armies.size())
+			next.fill(0)
+			var j := 0
+			while specs.size() < most:
+				var took := false
+				for ai_ in armies.size():
+					var ak: Array = armies[ai_][1]
+					if next[ai_] >= ak.size() or specs.size() >= most:
+						continue
+					var ah: Dictionary = armies[ai_][0]
+					var sp: Dictionary = side.spec_for(String(ak[next[ai_]]), per, -(j + 1))
+					next[ai_] += 1
+					j += 1
+					took = true
+					if ai_ > 0 and not ah.is_empty():
+						var ac := Heraldry.colour(ah, colour)
+						sp["colour"] = ac
+						sp["house"] = ah
+						sp["worn"] = apart(Heraldry.field_colour(ah, ac), (made[0] as Army).battle["worn"]) if i == 1 and made.size() == 1 else Heraldry.field_colour(ah, ac)
+					specs.append(sp)
+				if not took:
+					break
+		else:
+			for j in mini(kinds.size(), most):
+				specs.append(side.spec_for(String(kinds[j]), per, -(j + 1)))
 		side.battle["specs"] = specs
+		var names := {}
+		for sp in specs:
+			names[String((sp as Dictionary).get("house", house).get("name", "?"))] = true
+		print("BATTLE side %d: %d companies of %s" % [i, specs.size(), ", ".join(PackedStringArray(names.keys()))])
 		add_child(side)
 		made.append(side)
 		if not side.mustered:
@@ -548,6 +599,20 @@ func _process_timed(delta: float) -> void:
 func _aftermath() -> void:
 	_after = true
 	remove_from_group(&"field_battles")  # no longer fighting: field.play.most counts the battles still on
+	# The day done, nothing of it runs on (audit 2026-12-05, battle #7: for a whole season every regiment's mind still
+	# ticked, its runners walked, every figure was written each frame and the near men stayed skinned): each mind
+	# stopped and its runners freed now, and once the living have faded the hosts and the near men stop too. The
+	# fallen lie as they are, drawn, never moved.
+	for a in sides:
+		for r in (a as Army).rows():
+			Mind.stop(r)
+			_free_runners(r)
+	get_tree().create_timer(4.0, false).timeout.connect(func() -> void:
+		if is_instance_valid(_near) and _near.has_method("clear"):
+			_near.clear()
+		for a in sides:
+			if is_instance_valid(a):
+				(a as Node).set_process(false))
 	for a in sides:
 		for r in (a as Army).rows():
 			if not r.has("alive"):
@@ -586,6 +651,12 @@ func _keep_up() -> void:
 			# round the block's middle, off the ground they lay on).
 			var xf := (r["node"] as Node3D).global_transform
 			if r["moved"] or Mover.of(r["node"]).moving() or not xf.is_equal_approx(r.get("kept_xf", Transform3D())):
+				# Re-dressed only where it is seen (audit 2026-12-05, battle #4: every regiment re-dressed every frame,
+				# a height read a man, its runners having moved): off the screen it waits, `moved` kept, and is dressed
+				# the frame it comes into view; its figures are only drawn there (field_host.gd _follow).
+				if not ViewTier.on_screen(xf.origin, float(r.get("span", 3.0))):
+					r["moved"] = true
+					continue
 				_keep_dead(r)
 				r["kept_xf"] = xf
 				r["moved"] = false
@@ -1388,6 +1459,7 @@ func _on_arc(f: Array, t: float) -> Vector3:
 func _storm_up(assault: Node, camp: Vector3, wall: Vector3, town: Vector3, foe_col: Color, held_col: Color) -> void:
 	ai = assault
 	name = "SiegeStorm"
+	_storm_town = town
 	_rng.seed = hash(town)
 	clock = 0.0
 	ai.root.add_child(self)
@@ -1420,6 +1492,13 @@ func _storm_up(assault: Node, camp: Vector3, wall: Vector3, town: Vector3, foe_c
 func _storm_tick(delta: float) -> void:
 	if _ready_sides < 2 or not is_instance_valid(ai):
 		return
+	# Off the screen a storm ticks four times a second with all it is owed (audit 2026-12-05, battle #12: every frame
+	# all siege long, wherever the lens was, a group walk each frame in _make_way); seen, every frame.
+	_storm_owed += delta
+	if _storm_town != Vector3.INF and _storm_owed < 0.25 and ViewTier.of(_storm_town, 8.0) <= ViewTier.FAR:
+		return
+	delta = _storm_owed
+	_storm_owed = 0.0
 	clock += delta
 	var st: Dictionary = ai.breach()
 	var phase := String(st.get("phase", "")) if not st.is_empty() else "wall"

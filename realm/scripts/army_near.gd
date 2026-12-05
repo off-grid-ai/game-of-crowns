@@ -10,11 +10,13 @@ extends Node
 const Data := preload("res://scripts/data.gd")
 const People := preload("res://scripts/people.gd")
 const Scenes := preload("res://scripts/scenes.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the lens and the one frame budget
 
 var field: Node
 var _rng := RandomNumberGenerator.new()
 var _men := {}  # regiment id -> {"men": [Node3D], "clips": [String], "root": Node3D}
 var _names := {}  # kit asset -> {startFrame: clip name}
+var _pool := {}  # "colour|arms" -> [skinned men put by, out of the tree]
 var _deaths := {}  # clip names that are a fall (army.json meshes.<dir>.tracks.death)
 
 
@@ -36,23 +38,32 @@ func _process(_delta: float) -> void:
 	var skip: Array = Data.value("army", "near.skip", ["horse", "engines"])
 	var count := 0
 	for k in _men:
-		count += (_men[k]["men"] as Array).size()
+		count += int(_men[k]["want"])
 	var seen := {}
 	var rows: Array = field.call("_rows")
 	for si in rows.size():
 		for r in rows[si]:
 			var id := int(r["id"]) * 2 + si
 			var node: Node3D = r["node"]
-			if not is_instance_valid(node):
+			if not is_instance_valid(node) or String(r.get("unit", "")) in skip:
 				continue
-			var near := node.global_position.distance_to(cam.global_position) < reach and not String(r.get("unit", "")) in skip
-			if near and not _men.has(id) and count + int(r["figures"]) <= most:
-				_raise(main, id, r)
+			# Near and in the lens (audit 2026-12-05, battle #1: by distance alone a regiment behind the lens was skinned
+			# too), with room either side so a regiment at the edge is not made and dropped frame after frame: it comes
+			# in at reach and in view, and goes past reach x near.keep or well out of view.
+			var span := float(r.get("span", 1.0))
+			var d := node.global_position.distance_to(cam.global_position)
+			var held := _men.has(id)
+			var near := d < reach and ViewTier.on_screen(node.global_position, span) if not held \
+				else d < reach * Data.num("army", "near.keep", 1.3) and ViewTier.on_screen(node.global_position, span * 2.0 + 1.0)
+			if near and not held and count + int(r["figures"]) <= most:
+				_raise(id, r)
 				count += int(r["figures"])
-			if _men.has(id):
+				held = true
+			if held:
 				if near:
 					seen[id] = true
-					_follow(id, r)
+					if _grow(main, id, r):
+						_follow(id, r)
 				else:
 					_drop(id, r)
 	for id in _men.keys():
@@ -60,8 +71,8 @@ func _process(_delta: float) -> void:
 			_drop(id, null)
 
 
-## A regiment come near: a skinned soldier for each of its figures, in its worn colour with its arms.
-func _raise(main: Node, id: int, r: Dictionary) -> void:
+## A regiment come near: its skinned men to be made (_grow), its baked figures kept until every one stands.
+func _raise(id: int, r: Dictionary) -> void:
 	var kit: Dictionary = r["kit"]
 	var asset := String(kit["asset"])
 	if not _names.has(asset):
@@ -74,22 +85,40 @@ func _raise(main: Node, id: int, r: Dictionary) -> void:
 		_deaths[String(d)] = true
 	var root := Node3D.new()
 	add_child(root)
-	var men: Array = []
-	var clips: Array = []
 	var glyph := String(r.get("glyph", "sword"))
 	var weapon := "bow" if glyph == "bow" else "spear" if glyph == "spear" else "sword"
 	var vat: VATMultiMeshInstance3D = r["vat"]
-	for s in vat.multimesh.instance_count:
-		var f: Node3D = main.scenes.people.make(_rng, "soldier", r["worn"], "adult")
-		root.add_child(f)
-		Scenes.arm(f, weapon, r["worn"])
+	_men[id] = {"men": [], "clips": [], "root": root, "want": vat.multimesh.instance_count, "kind": "%s|%s" % [(r["worn"] as Color).to_html(), weapon], "weapon": weapon}
+
+
+## Its skinned men made a few a frame on the one frame budget (audit 2026-12-05, battle #1: up to 240 made in one
+## frame), each from the pool of men put by when a regiment went far (same colour, same arms) before a new one is
+## made. True once all stand: then the baked figures are hidden and the skinned ones drawn in their place.
+func _grow(main: Node, id: int, r: Dictionary) -> bool:
+	var e: Dictionary = _men[id]
+	var men: Array = e["men"]
+	var want := int(e["want"])
+	if men.size() >= want:
+		return true
+	var pool: Array = _pool.get(e["kind"], [])
+	while men.size() < want:
+		if not men.is_empty() and not ViewTier.spend_ok(&"army_near"):
+			return false
+		var f: Node3D = pool.pop_back() if not pool.is_empty() else null
+		if f == null:
+			f = main.scenes.people.make(_rng, "soldier", r["worn"], "adult")
+			Scenes.arm(f, String(e["weapon"]), r["worn"])
+		f.visible = false
+		(e["root"] as Node3D).add_child(f)
 		men.append(f)
-		clips.append("")
-	_men[id] = {"men": men, "clips": clips, "root": root}
-	vat.visible = false
+		(e["clips"] as Array).append("")
+	return true
 
 
 ## Each skinned man where his baked figure stands, its way, its clip; a figure faded out (fallen and gone) hidden.
+## Read from the host's own arrays (men_at, men_yaw: army.gd, field_host.gd _follow), never back from the
+## RenderingServer: the read-back stalled on the GPU every frame and under MetalFX could give the wrong half of the
+## buffer (vat_multi_mesh_instance_3d.gd).
 func _follow(id: int, r: Dictionary) -> void:
 	var vat: VATMultiMeshInstance3D = r["vat"]
 	vat.visible = false
@@ -98,17 +127,24 @@ func _follow(id: int, r: Dictionary) -> void:
 	var xf: Transform3D = (r["node"] as Node3D).global_transform
 	var names: Dictionary = _names.get(String(r["kit"]["asset"]), {})
 	var yaw_k := Data.num("army", "near.yaw", 0.0)
+	var at: PackedVector3Array = r.get("men_at", PackedVector3Array())
+	var yaw: PackedFloat32Array = r.get("men_yaw", PackedFloat32Array())
+	var own := at.size() >= men.size() and yaw.size() >= men.size()
 	for s in mini(men.size(), vat.multimesh.instance_count):
 		var f: Node3D = men[s]
-		var t: Transform3D = vat.multimesh.get_instance_transform(s)
 		var c: Color = vat._custom_of(s)
 		if c.a < 0.5 and not _deaths.has(String(e["clips"][s])):
 			f.visible = false
 			continue
 		f.visible = true
-		var g := xf * t
-		f.global_position = g.origin
-		var fwd := g.basis.z
+		var fwd: Vector3
+		if own:
+			f.global_position = xf * at[s]
+			fwd = xf.basis * Vector3(sin(yaw[s]), 0.0, cos(yaw[s]))
+		else:
+			var g := xf * vat.multimesh.get_instance_transform(s)
+			f.global_position = g.origin
+			fwd = g.basis.z
 		f.global_rotation = Vector3(0.0, atan2(fwd.x, fwd.z) + yaw_k, 0.0)
 		var clip := String(names.get(int(c.g), ""))
 		if clip != "" and clip != String(e["clips"][s]):
@@ -119,10 +155,47 @@ func _follow(id: int, r: Dictionary) -> void:
 				People.repeat(f, clip)
 
 
-## A regiment gone far again (or off the field): its baked figures back, its skinned men gone.
+## A regiment gone far again (or off the field): its baked figures back, its skinned men put by out of the tree (no
+## process, no draw) for the next regiment of their colour and arms; a fallen man, or past near.most put by, freed.
 func _drop(id: int, r: Variant) -> void:
 	var e: Dictionary = _men[id]
+	var pool: Array = _pool.get(e["kind"], [])
+	_pool[e["kind"]] = pool
+	var room := int(Data.num("army", "near.most", 240))
+	var held := 0
+	for k in _pool:
+		held += (_pool[k] as Array).size()
+	var clips: Array = e["clips"]
+	for i in (e["men"] as Array).size():
+		var f: Node3D = e["men"][i]
+		if not is_instance_valid(f):
+			continue
+		if held < room and not _deaths.has(String(clips[i])):
+			f.get_parent().remove_child(f)
+			pool.append(f)
+			held += 1
 	(e["root"] as Node3D).queue_free()
 	_men.erase(id)
 	if r is Dictionary and is_instance_valid(r["vat"]):
 		(r["vat"] as Node3D).visible = true
+
+
+## Every regiment's baked figures back and every skinned man gone (the battle over: army_field.gd _aftermath).
+func clear() -> void:
+	for id in _men.keys():
+		_drop(id, null)
+	_free_pool()
+	set_process(false)
+
+
+func _free_pool() -> void:
+	for k in _pool:
+		for f in _pool[k]:
+			if is_instance_valid(f):
+				(f as Node).free()
+	_pool = {}
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_free_pool()

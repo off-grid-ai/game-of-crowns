@@ -174,7 +174,7 @@ func _ready() -> void:
 			return
 		var t_one := Time.get_ticks_usec()
 		var k := i % colours.size() if colour_mode() == "houses" else 0
-		var r := _regiment(specs[i], battle["colour"], battle.get("house", {})) if battle.has("colour") else _regiment(specs[i], colours[k], _worn[k] if k < _worn.size() else {})
+		var r := _regiment(specs[i], specs[i].get("colour", battle["colour"]), specs[i].get("house", battle.get("house", {}))) if battle.has("colour") else _regiment(specs[i], colours[k], _worn[k] if k < _worn.size() else {})
 		spent += Time.get_ticks_usec() - t_one
 		PerfTools.add("army.raise.regiment", Time.get_ticks_usec() - t_one)  # this frame's own (the sum below spans frames)
 		if r.is_empty():
@@ -1050,7 +1050,7 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 	var own := (kit["mat"] as ShaderMaterial).duplicate() as ShaderMaterial
 	# Its banner's own field, value and hue; in a battle the side's worn tone where two sides would read alike
 	# (army_field.gd apart, Mac is colour-blind).
-	var worn: Color = battle.get("worn", Heraldry.field_colour(house, colour) if not house.is_empty() else colour)
+	var worn: Color = spec.get("worn", battle.get("worn", Heraldry.field_colour(house, colour) if not house.is_empty() else colour))  # an allied army on the side: its own house's (army_field.gd)
 	own.set_shader_parameter("team_color", worn)
 	Visual.wear_arms(own, house)
 	var dress: Dictionary = row.get("cloth", {})  # a kind in plain cloth, its house's colour on a band (the levy)
