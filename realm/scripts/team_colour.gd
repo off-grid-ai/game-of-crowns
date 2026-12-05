@@ -19,7 +19,8 @@ var _members := {}  # a town geometry's instance id -> [GeometryInstance3D, town
 static var _one: Node  # the realm's one, for take()
 var _shown := {}  # a geometry's instance id -> the colour it shows now
 var _tick := 0.0
-var _dirty := true  # something may differ from what is shown: a new piece, a /world, a colour still easing
+var _dirty := true  # something may differ from what is shown: a new piece, a /world
+var _eases := {}  # member key -> true: a colour still easing to its holder's (only these walked meanwhile, M16)
 var _hooked: Node = null  # the store whose synced marks a change of hands
 
 
@@ -246,9 +247,12 @@ func _process_timed(delta: float) -> void:
 		_hooked = main.awareness
 		_hooked.synced.connect(func(): _dirty = true)
 		_dirty = true
-	if not _dirty:
+	if not _dirty and _eases.is_empty():
 		return
-	var easing := false
+	# A sync or a new piece: every roof looked at; else only the ones still easing (M16: every roof was walked twice a
+	# second for as long as one town's colour eased, a season).
+	var keys: Array = _members.keys() if _dirty else _eases.keys()
+	var eases := {}
 	var colour_of := {}  # owner -> its house colour, once a walk
 	var owner_of := {}
 	for c in main.awareness.rec("cities", []):
@@ -256,8 +260,8 @@ func _process_timed(delta: float) -> void:
 	var secs: float = preload("res://scripts/awareness.gd").season_seconds
 	var season := maxf(5.0, secs if secs > 0.0 else 40.0)
 	var step := clampf(dt / season, 0.0, 1.0)
-	for key in _members.keys():
-		var m: Array = _members[key]
+	for key in keys:
+		var m: Array = _members.get(key, [null])
 		if not is_instance_valid(m[0]):
 			_members.erase(key)
 			_shown.erase(key)
@@ -274,8 +278,9 @@ func _process_timed(delta: float) -> void:
 			g.set_instance_shader_parameter("team_color", next)
 			_shown[key] = next
 		if next != target:
-			easing = true
-	_dirty = easing
+			eases[key] = true
+	_eases = eases
+	_dirty = false
 
 
 ## A house's team colour, as everything of its holder wears it (its towns' roofs here; its ships' sails, units.gd).

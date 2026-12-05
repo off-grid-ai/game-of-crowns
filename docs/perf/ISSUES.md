@@ -57,7 +57,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | M13 | VAT addon: an empty `_process` per regiment; one fade tween per man | addons/godot_vat 107; army_field.gd | H F | open |
 | M14 | Siege camp stakes: a scene and a synchronous load each, in one call | siege_camp.gd 301-327 | A C E | open |
 | M15 | Horses and beasts processed every frame off screen; CPU skeletons | horse.gd 338-360; animals.gd 153 | G D | open |
-| M16 | `Weigh` loads on each enter; team colours walk every roof while one eases | npc_mind.gd 1003; team_colour.gd 241 | F | open |
+| M16 | `Weigh` loads on each enter; team colours walk every roof while one eases | npc_mind.gd 1003; team_colour.gd 241 | F | fixed: Weigh loads town_scenes once (static), keeps which activities are playable, skips plan_bend with no plan; team colours walk only the roofs still easing between syncs. Drawn A/B /tmp/goc-small-3base vs -2: minds 0.178 to 0.123 ms/call, team_colour 0.0265 to 0.0135 |
 | M17 | `_give_way`: every villager of every town x travellers every 0.25 s | villagers.gd 462-468 | F G | open |
 
 ## Battles (audit 2026-12-05: a field battle is ~200 figures, yet each man goes through five layers every frame)

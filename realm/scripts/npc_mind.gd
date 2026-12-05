@@ -1059,6 +1059,8 @@ class Weigh extends BTComposite:
 	var _at := 0
 	var _total := 0.0
 	var _taken := -1
+	var _can: Array[bool] = []  # each activity known playable (M16: walked on every enter)
+	static var _TS: GDScript  # town_scenes.gd, loaded once for every Weigh (M16: a load on every enter)
 
 	func _enter() -> void:
 		var n := get_child_count()
@@ -1070,10 +1072,17 @@ class Weigh extends BTComposite:
 		var ws: Array[float] = []
 		var va: Variant = blackboard.get_var(&"va", null, false)
 		var meant := String((va.get("plan", {}) as Dictionary).get("where", "")) if va is Dictionary else ""
-		var TS: GDScript = load("res://scripts/town_scenes.gd")  # the director's rows (load: it preloads this file)
+		if _TS == null:
+			_TS = load("res://scripts/town_scenes.gd")  # the director's rows (load: it preloads this file); once (M16)
+		if _can.size() != n:
+			_can.resize(n)
+			_can.fill(false)
 		for i in n:
 			var act := get_child(i)
-			var w: float = weight(_name(act), blackboard) * float(TS.plan_bend(meant, _place(act))) if _playable(act) else 0.0
+			if not _can[i]:
+				_can[i] = _playable(act)  # a playable activity stays so; one waiting on a tool's model is asked again
+			var bend: float = 1.0 if meant == "" else float(_TS.plan_bend(meant, _place(act)))
+			var w: float = weight(_name(act), blackboard) * bend if _can[i] else 0.0
 			ws.append(w)
 			if w <= 0.0:
 				_credit[i] = 0.0  # off now (a wartime watch in peace): it starts level when its state comes
