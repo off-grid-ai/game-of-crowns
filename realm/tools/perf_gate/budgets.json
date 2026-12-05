@@ -1,5 +1,5 @@
 {
-  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes.",
+  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes. Play-frame budgets (pan, battle; frames from the realm's first full draw on): frame ms p50 and p90, process_ms p90 (Godot's TIME_PROCESS: the slowest process+draw step in each second), and smooth = % of play time in frames <= 16.7 ms, a floor ({\"min\": x}).",
   "runs": {
     "title": {
       "video_mb": 1397,
@@ -13,14 +13,26 @@
       "worst_frame_ms": 250,
       "frames_over_200ms": 5,
       "scene_cold": 0,
-      "script_errors": 0
+      "script_errors": 0,
+      "frame_p50_ms": 16.7,
+      "frame_p90_ms": 33.3,
+      "process_p90_ms": 16.0,
+      "smooth": {
+        "min": 80
+      }
     },
     "battle": {
       "peak_video_mb": 5645,
       "worst_frame_ms": 250,
       "frames_over_200ms": 5,
       "scene_cold": 0,
-      "script_errors": 0
+      "script_errors": 0,
+      "frame_p50_ms": 16.7,
+      "frame_p90_ms": 33.3,
+      "process_p90_ms": 16.0,
+      "smooth": {
+        "min": 80
+      }
     }
   },
   "known_open": {
