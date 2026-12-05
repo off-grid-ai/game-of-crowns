@@ -1399,6 +1399,8 @@ func _arrow_pool() -> MultiMeshInstance3D:
 
 var _arrow_buf := PackedFloat32Array()  # our own copy of the arrows' transforms, set on the server in one call
 var _arrows_shown := 0
+var _arrow_box := AABB()  # where last frame's arrows flew: off the screen, they are flown but not drawn
+var _arrow_seen := true
 
 
 ## Every arrow in the air along its arc, pointing the way it flies (its flame with it); landed, it does what it does.
@@ -1408,6 +1410,11 @@ func _fly() -> void:
 	var mm := _arrows.multimesh
 	var room := mm.instance_count
 	var n := 0
+	# Drawn only where seen (audit B14: every slot written and the whole room sent each frame, the field off the
+	# lens or not): the box of last frame's arrows decides, so a volley coming into view shows a frame later.
+	_arrow_seen = _arrow_box.size == Vector3.ZERO or ViewTier.on_screen(_arrow_box.get_center(), _arrow_box.size.length() * 0.5 + 0.5)
+	var box := AABB()
+	var boxed := false
 	for i in range(_flights.size() - 1, -1, -1):
 		var f: Array = _flights[i]
 		var t := (clock - float(f[2])) / float(f[3])
@@ -1422,8 +1429,13 @@ func _fly() -> void:
 		var p := _on_arc(f, t)
 		if f[6] != null and is_instance_valid(f[6]):
 			(f[6] as Node3D).global_position = p  # the flame rides its arrow (an effect, not a traveller)
-		if n >= room:
-			continue  # more in the air than the room: the rest fly unseen and land as ever
+		if boxed:
+			box = box.expand(p)
+		else:
+			box = AABB(p, Vector3.ZERO)
+			boxed = true
+		if n >= room or not _arrow_seen:
+			continue  # more in the air than the room, or none of it in view: these fly unseen and land as ever
 		var q := _on_arc(f, minf(t + 0.02, 1.0))
 		var b := Basis.looking_at(q - p if (q - p).length() > 0.0001 else Vector3.FORWARD, Vector3.UP)
 		var k := n * 12
@@ -1440,6 +1452,7 @@ func _fly() -> void:
 		_arrow_buf[k + 10] = b.z.z
 		_arrow_buf[k + 11] = p.z
 		n += 1
+	_arrow_box = box.grow(0.01) if boxed else AABB()
 	if n > 0:
 		RenderingServer.multimesh_set_buffer(mm.get_rid(), _arrow_buf)
 	if n != _arrows_shown:

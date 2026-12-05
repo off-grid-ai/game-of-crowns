@@ -792,6 +792,7 @@ var _owed := 0.0  # walking time not yet given (_due): the walk catches up with 
 ## in whole-second strides, and the moment they are seen it is stepped with all the time it is owed (snapped to where
 ## they would be). On screen, the steps come on the frames their legs move (anim_lod.gd moves_now).
 static var UNSEEN_S: float = Data.num("people", "lod.move_unseen_s", 1.0)
+static var STEER_UNSEEN_S: float = Data.num("people", "lod.steer_unseen_s", 0.25)  # a steering fighter out of sight steps this often
 
 
 ## Tells the crowd where the horse or cart is and where it goes, so the villagers' avoidance (Godot's RVO on the realm's
@@ -1112,10 +1113,16 @@ func _process(delta: float) -> void:
 ## marched every frame unseen, ~20 ms). Everyone else steps every frame.
 func _due(delta: float) -> float:
 	var body := get_parent() as Node3D
-	if body == null or turn_radius > 0.0 or _steer or _shifting or _ask_got.is_valid():
+	if body == null or turn_radius > 0.0 or _shifting or _ask_got.is_valid():
 		return delta + _take_owed()
 	_owed += delta
 	var cam := body.get_viewport().get_camera_3d() if body.get_viewport() else null
+	if _steer:
+		# A steering fighter out of sight steps STEER_UNSEEN_S apart, carrying all he is owed (audit M7: a battle's
+		# runners steered every frame wherever the lens was); a step never overshoots his mark (_steer_step).
+		if cam != null and AnimLOD.every(cam, body) == 0 and _owed < STEER_UNSEEN_S:
+			return 0.0
+		return _take_owed()
 	if cam != null:
 		var n := AnimLOD.every(cam, body)
 		if n == 0 and _owed < UNSEEN_S:

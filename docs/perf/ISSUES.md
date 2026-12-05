@@ -26,7 +26,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | T5 | Square spots worked out in play; `open_spots` hashes every footprint per ask; `cover_people` uncached flood fill | town_scenes.gd 378-591 | A F | in work: key made stable b2424aad (roads' content, not their revision), pays off at the next bake; still 60-76 ms the first time in play |
 | T6 | A whole read-back town added to the tree in one frame (63 ms) | towns.gd 466-472 | C | fixed 670cf0b1: children added a piece at a time on the frame budget |
 | T7 | Towns missing from the bake or growing are laid out live (`real_lots`, `layout.grow`, one step) | towns.gd 450-633, 2831 | A B C | open: bake growth stages; layout on a worker |
-| T8 | Passing scenes: every 2 s every staged town starts up to 4 scenes in one frame, unpaced | town_scenes.gd 76-100, 1567-1791 | C F | open: queue the starts |
+| T8 | Passing scenes: every 2 s every staged town starts up to 4 scenes in one frame, unpaced | town_scenes.gd 76-100, 1567-1791 | C F | in work (this round): each start on the frame's staging pot; the rest go on next frame |
 | T9 | Bridge scenes (siege, sack, feast, refugees, handover) staged whole in one `play()`, even off screen (178 ms) | scenes.gd 95-117; scene_kinds/* | C G | fixed: refugees none for a far place and paced df9f246b; a sack's torches one a frame and a siege off screen held until seen 49bdfd93 (scenes:stage 364 to 18 ms; sack and siege 176/169 to 0) |
 | T10 | Restoring a kept Life: two unpaced whole-tree walks; `_restate`'s `hit.has` quadratic | people_store.gd 310-346; town_life.gd `_restate` | B C | open |
 | T11 | One mind's behaviour tree built per step can be long (81 ms) | town_scenes.gd 998-1012 | C | open: share trees per post; warm at load |
@@ -42,12 +42,12 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | # | Issue | Where | Class | Status |
 |---|---|---|---|---|
 | M1 | Field battles: every man of every moving regiment written to the GPU one call at a time every frame, plus a height read and a blot move; no visibility gating | army.gd 2168-2200, 1266 | D F G | in work: on-screen gate 10e85e43, now in battles too (B2); one buffer write still open |
-| M2 | Near battle: up to 240 skinned soldiers built in one frame; reads transforms back from the RenderingServer every frame; no hysteresis | army_near.gd 43-96 | A C H | open: pool, pace, read army.gd's own arrays |
+| M2 | Near battle: up to 240 skinned soldiers built in one frame; reads transforms back from the RenderingServer every frame; no hysteresis | army_near.gd 43-96 | A C H | fixed 7c98761e (as B1) |
 | M3 | Whole townsfolk made on the main thread at the 6-unit ring; flip whole/hollow as the camera moves | anim_lod.gd 367-378; people.gd whole | A C H | open: pool bodies; wider hysteresis |
 | M4 | Held-item crowd batches keyed by each man's float transform: a batch and materials per man, never freed; custom-channel surfaces refused ("Invalid array format") | vat_crowd.gd 556-557, 709-719 | H A | fixed ec3054ad: key snapped to 0.001; custom formats kept; empty surfaces skipped |
 | M5 | `_think` visits every mind every frame though ~1/30 are due; one update can blow the budget | anim_lod.gd 471-508 | F B C | in work: a decision is budgeted but one long one still blows it (64 ms); `give` measured cheap (3.9 ms max); slow trees now named under the probe |
 | M6 | FindPartner scans every mind in the realm; the room grid rebuilt from all people whenever asked | npc_mind.gd 232-249, 1273; awareness.gd 536 | F H | open: per-town lists; incremental grid |
-| M7 | Battle runners steer every frame off screen (the UNSEEN_S rule never applies to steering) | army_field.gd 908-917; mover.gd 1113 | B G | open |
+| M7 | Battle runners steer every frame off screen (the UNSEEN_S rule never applies to steering) | army_field.gd 908-917; mover.gd 1113 | B G |in work (this round): a steering fighter out of sight steps four times a second, carrying what he is owed (people.json lod.steer_unseen_s) |
 | M8 | Crowd flush reads every member's transform every frame; one batch per body kind per town, culled whole | vat_crowd.gd 382-388; bulk.gd 311-318 | D E F | open: dirty list; batches by cell |
 | M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | open: bake formations; pace |
 | M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H | open |
@@ -114,7 +114,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | U5 | One heavy sync step takes a whole frame (67 ms) | main.gd 1223 | C | open |
 | U6 | The perf probe's census runs when the card is off under GOC_PERF_PROBE, inflating measurements | fps_meter.gd 43-99 | E F | solved for players; open for measuring |
 | U7 | ~99 KB /world every second, never "unchanged"; a new HTTPRequest per call | bridge/server.js 457; bridge.gd 45-73 | B F | open: generation number / 304 |
-| U8 | Minimap redrawn every frame (rings always present); processes while hidden | minimap.gd 182-272 | D F G | open |
+| U8 | Minimap redrawn every frame (rings always present); processes while hidden | minimap.gd 182-272 | D F G | in work (this round): not drawn while hidden; steady rings redrawn 15 times a second, bursts and the view marker as ever |
 | U9 | Map marks redraw every frame | map_marks.gd 41 | F E | fixed 72ce9572: redrawn only while shown |
 | U10 | Portraits decoded on the main thread and fetched twice | likeness.gd 31-89; main.gd 508 | B H | open |
 | U11 | Town labels sorted, projected and measured every moving frame | map_labels.gd 63-100 | F | open (eased by U1) |

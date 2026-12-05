@@ -59,6 +59,7 @@ var _no_walk := {}  # town id -> {n: passing people not cast for want of a way i
 var _held := {}  # town id -> {row, map}: a passing scene waiting on the town's walk map, still baking
 var _marches: Array = []  # levies marching out: {root, life, every, wait, file, spacing, most, gone, pace, rng}
 var _dressings := {}  # dress name -> its town_dress.gd class, one of each (_dressing)
+var _starved := false  # this director pass ran out of the frame's pot with scenes still to start
 
 
 func _init(owner: Node) -> void:
@@ -81,6 +82,7 @@ func _process(delta: float) -> void:
 	if _wait > 0.0:
 		return
 	_wait = float(_d.get("director", {}).get("tick", 2.0))
+	_starved = false
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or main == null or main.towns == null or main.awareness == null:
 		return
@@ -97,6 +99,8 @@ func _process(delta: float) -> void:
 	for id in _live.keys():
 		if not main.towns.towns.has(id):
 			_end_town(int(id))
+	if _starved:
+		_wait = 0.0  # the frame's pot ran dry with scenes still to start: the director goes on next frame, not in a tick
 
 
 ## Whether a town's life stands (towns.gd _life_near, the one decider by view_tier.gd: staged while it is NEAR, freed
@@ -1581,6 +1585,11 @@ func _direct(id: int, root: Node3D, c: Dictionary) -> void:
 	var active := running.filter(func(s): return not bool(s["ending"])).size()
 	var tries := 4
 	while active < cap and tries > 0 and not _held.has(id):  # a scene held for the walk map comes first
+		# Each start on the frame's staging pot (audit T8: every 2 s every staged town started up to four scenes in
+		# one frame); the first of a frame always goes, the rest wait for the next frame.
+		if not ViewTier.spend_ok(&"scenes.start"):
+			_starved = true
+			break
 		tries -= 1
 		var row := _choose(states, running, root)
 		if row.is_empty():
