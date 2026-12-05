@@ -13,7 +13,7 @@ ROOT = os.path.abspath(ROOT)
 # What each fact means, and the patterns that find it.
 FACTS = {
     "frame":    (r"^func _(process|physics_process)\(", "runs every frame"),
-    "gated":    (r"ViewTier\.spend_ok|spend_ok\(|on_screen\(|AnimLOD\.every|PerfTools\.next_frame|_due\(|set_process\(false\)", "limits its work (frame budget, on screen, LOD, paced)"),
+    "gated":    (r"ViewTier\.|spend_ok\(|on_screen\(|AnimLOD\.every|PerfTools\.next_frame|_due\(|set_process\(false\)|set_physics_process\(false\)|set_process\(\w|process_mode\s*=|get_process_frames\(\)\s*%|VisibleOnScreen|is_visible_in_tree\(\)|_accum\s*[<>]|_since\s*[<>]|_wait\s*[<>]|Hz\b", "limits its work (frame budget, on screen, LOD, paced, throttled, switched off)"),
     "thread":   (r"WorkerThreadPool|Thread\.new|PerfTools\.task\(|Jobs\.(add|run|post)|Mutex\.new|Semaphore", "uses worker threads"),
     "gpu":      (r"MultiMesh|GPUParticles|ShaderMaterial|\.gdshader|RenderingDevice|VAT|vat_|shader_parameter|instance_shader", "hands work to the GPU (shaders, batches, particles, compute)"),
     "gen":      (r"Image\.create|\.set_pixel|SurfaceTool|ArrayMesh|add_surface_from_arrays|blit_rect|ImageTexture\.create_from_image|\.resize\(|create_from_arrays", "builds images or meshes while running"),
@@ -121,10 +121,9 @@ A known case is listed in KNOWN below with its ISSUES id, so the check fails onl
 
 # Known cases being fixed, by issue id: the check fails only when a new one appears.
 KNOWN = {
-    "frame": {"army_assault", "army_melee", "battle_card", "battle_orders_bar", "checks", "director", "field_work", "folk_tip",
-              "fps_meter", "gold_mines", "horse", "host_command", "look", "map_labels", "map_seat", "map_tip", "mic", "minimap",
-              "presence", "realm_map", "ruins", "scheme_marks", "siege_camp", "sound_v2", "soundscape", "spacing", "stone_wall",
-              "team_colour", "traffic", "vat_multi_mesh_instance_3d", "wear", "weather_fx", "world_anchor", "world_clock"},
+    "frame": {"army_assault", "army_melee", "battle_card", "battle_orders_bar", "look", "map_labels", "map_seat", "mic",
+              "realm_map", "ruins", "sound_v2", "soundscape", "team_colour", "vat_multi_mesh_instance_3d", "weather_fx",
+              "world_anchor"},  # 16 left (2026-12-05); drop a name in the commit that limits it
     "twin": {"fire.gd:_alight"},  # one house per call is fine; the loops go through _alight_paced
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
 }
