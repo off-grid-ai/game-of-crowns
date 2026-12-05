@@ -67,7 +67,9 @@ export function worldView(ctx) {
       ...(!houseFor(world.players.find((p) => p.id === c.owner)).crown && !houseFor(world.players.find((p) => p.id === c.owner)).wild && world.players.some((p) => p.id === c.owner) ? { odds: Math.round(marchOdds(c.owner, greatHouses().filter((p) => p.id !== c.owner && sworn(p.id)).map((p) => p.id), { extra: 8, turn: (world?.turn ?? 0) + 2 }) * 100) / 100 } : {}),
       // The King's own works under way show as the town's building site, rising season by season.
       ...(meta.works?.[c.id] && houseFor(world.players.find((p) => p.id === c.owner)).crown ? { building: meta.works[c.id].building, buildingKind: "Building", royal: true,
-        progress: Math.min(0.99, (meta.works[c.id].seasons - meta.works[c.id].left + Math.min(1, (Date.now() - meta.works[c.id].since) / (turnSeconds * 1000))) / meta.works[c.id].seasons), worksLeft: meta.works[c.id].left } : {}),
+        // In twentieths: read off the clock to the millisecond, the towns record changed on every poll, so the game's
+        // change-keyed syncs (towns, land use, units, scenes, the map's labels) ran every second (audit 2026-12-05).
+        progress: Math.floor(20 * Math.min(0.99, (meta.works[c.id].seasons - meta.works[c.id].left + Math.min(1, (Date.now() - meta.works[c.id].since) / (turnSeconds * 1000))) / meta.works[c.id].seasons)) / 20, worksLeft: meta.works[c.id].left } : {}),
       // A film's staged work (test reigns only, /test/stage).
       ...(meta.stage?.[c.id] ?? {}),
       // The royal host before this town: seasons until it falls or holds.
