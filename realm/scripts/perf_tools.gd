@@ -119,6 +119,7 @@ func _try_look(look: String) -> void:
 			"nossao": main.env.ssao_enabled = false
 			"nofog": main.env.fog_enabled = false
 			"noshadow": main.sun.shadow_enabled = false
+			"noocc": main.get_viewport().use_occlusion_culling = false  # the occlusion A/B (W10): culling only, never the look
 			"noforest": _no_forest = true
 			"notrees": _no_trees = true
 			"nosea": _no_sea = true
