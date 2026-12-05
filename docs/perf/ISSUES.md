@@ -52,7 +52,7 @@ Status: **fixed** (with its commit), **in work**, **open**. "Already solved" lis
 | M8 | Crowd flush reads every member's transform every frame; one batch per body kind per town, culled whole | vat_crowd.gd 382-388; bulk.gd 311-318 | D E F | open: dirty list; batches by cell |
 | M9 | A regiment raised in one frame: materials, blots, three layouts, banner, decal, dress | army.gd 1039-1092 | A C | fixed earlier (stale): raised a regiment a frame on the budget, 1-3 ms each (2026-12-05 runs) |
 | M10 | Blot boxes only grow along a march, so never culled | bulk.gd 142-150 | E H |fixed: a moving batch's box fitted again to its copies once they have each moved about twice |
-| M11 | A `_process` per walker; carts scan all people every 0.1 s | mover.gd 852-870, 1081 | F | open |
+| M11 | A `_process` per walker; carts scan all people every 0.1 s | mover.gd 852-870, 1081 | F | fixed: standing_on reads the people and bodies groups once a frame for every asker and tests a body's place against the way's box before is_visible_in_tree. Drawn A/B /tmp/goc-small-3base vs -2: movers.drive 0.120 to 0.080 ms/call |
 | M12 | Per-man state machines built from JSON and updated every frame anywhere | army_mind.gd; army_assault.gd 183 | A F G | open |
 | M13 | VAT addon: an empty `_process` per regiment; one fade tween per man | addons/godot_vat 107; army_field.gd | H F | open |
 | M14 | Siege camp stakes: a scene and a synchronous load each, in one call | siege_camp.gd 301-327 | A C E | open |

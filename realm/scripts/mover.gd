@@ -850,6 +850,8 @@ func _sweep(body: Node3D, ahead: float) -> PackedVector2Array:
 ## Who stands on a way: the first body (one of the people, or a standing body: a cart, a horse, a soldier at his post)
 ## within `side` of the flat polyline `way`, not `skip` nor anything it carries or is carried by. The one rule for
 ## everything that waits on a body in its way: a steering mover and a road's head.
+static var _standing: Array = []  # the people and the standing bodies, read once a frame (standing_on, M11)
+static var _standing_frame := -1
 static func standing_on(tree: SceneTree, way: PackedVector2Array, side: float, skip: Node) -> Node3D:
 	if way.is_empty():
 		return null
@@ -857,21 +859,30 @@ static func standing_on(tree: SceneTree, way: PackedVector2Array, side: float, s
 	for w in way:
 		box = box.expand(w)
 	box = box.grow(side)
-	for g in ["people", "bodies"]:
-		for p in tree.get_nodes_in_group(g):
-			var n := p as Node3D
-			if n == null or n == skip or not n.is_visible_in_tree() or (skip and (skip.is_ancestor_of(n) or n.is_ancestor_of(skip))):
-				continue
-			var q := Vector2(n.global_position.x, n.global_position.z)
-			if not box.has_point(q):
-				continue
-			if way.size() == 1:
-				if q.distance_to(way[0]) < side:
-					return n
-				continue
-			for k in way.size() - 1:
-				if Geometry2D.get_closest_point_to_segment(q, way[k], way[k + 1]).distance_to(q) < side:
-					return n
+	# The groups read once a frame for every asker (M11: each cart read both whole groups every 0.1 s), and a body's
+	# place tested against the way's box before anything dearer is asked of it.
+	var f := Engine.get_process_frames()
+	if f != _standing_frame:
+		_standing_frame = f
+		_standing = tree.get_nodes_in_group("people") + tree.get_nodes_in_group("bodies")
+	for p in _standing:
+		if not is_instance_valid(p):
+			continue
+		var n := p as Node3D
+		if n == null or n == skip:
+			continue
+		var q := Vector2(n.global_position.x, n.global_position.z)
+		if not box.has_point(q):
+			continue
+		if not n.is_visible_in_tree() or (skip and (skip.is_ancestor_of(n) or n.is_ancestor_of(skip))):
+			continue
+		if way.size() == 1:
+			if q.distance_to(way[0]) < side:
+				return n
+			continue
+		for k in way.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(q, way[k], way[k + 1]).distance_to(q) < side:
+				return n
 	return null
 
 
