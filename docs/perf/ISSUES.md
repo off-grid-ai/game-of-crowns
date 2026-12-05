@@ -134,3 +134,16 @@ towns; one frame budget (view_tier spend_ok); chunk instancing, road routing, mo
 nav idle when nothing changed; camera-at-rest skips; bridge JSON parsed on a worker; panels redraw only on key change;
 soundscape at 10 Hz in slices; decisions_world dirty sets; traffic re-reads only on sync; units by notifier events;
 the frame-rate card off for players.
+
+## Audit 2026-12-05 (five read-only audits; map at docs/review/perf-graph, scanner docs/review/system-map/scan.py)
+
+| # | Issue | Where | Class | Status |
+|---|---|---|---|---|
+| B18 | Battlefield chosen in one frame by the sync `battlefield()`: 1.5 s (ground.clear_points 1539 ms) | battle.gd 155; army_field.gd 311; cinematics.gd 166; shot_harness.gd 481-488 | C | in work: all three callers on `battlefield_paced`; drawn run queued |
+| U17 | The intro's six paused systems resumed in one frame (anim_lod 97-169 ms, render 243 ms as the card lifts) | intro_story.gd 56-62; anim_lod.gd `_shade` 436 | C | in work: resumed one a frame; next: cast_shadow off in add(), skeleton cached for vat_crowd.enter |
+| W15 | Warm-up loads every model and keeps it: 5.25 GB video memory at the title (SceneCache._held never released) | main.gd 171-174; scene_cache.gd 19-80; realistic.gd 425; jobs.gd 9 | H | open: load per realm, release unused |
+| W16 | Textures: 60 weapon textures at 4096 px (~1.4 GB); the barrow loads a 127-texture pack (~0.5 GB); no import size limit (136 at 4096); 468 uncompressed | weapons.gd 20-48; .import files | H | open: size_limit 2048/1024, VRAM compression, a 1k barrow |
+| T19 | Towns off to the side stay whole (only FAR shelled): +1.3 GB memory over a pan | towns.gd 221-229 | H | open (with T12) |
+| T20 | Castle dressing builds four bailey houses and loads a torch in one untimed timer tick (likely the 2.8 s load frame) | castle_life.gd 59, 160 | A C | open: time it, keep the meshes in the bake, pace the pieces |
+| W17 | Load steps in one frame behind the card: land3d layers 0.6-0.75 s, forest kits 0.5-0.9 s (mesh duplicate reads back from the GPU), first soldier kit 0.3 s | land3d.gd 44-184; forest.gd 348; army_visual.gd 22 | A C | open: these lengthen loading (the card waits 3 s of steady frames) |
+| P1 | Probe walks the whole tree once a minute (perf.walk 0.3-1.2 s); worker bake time booked to the main thread (nav_world.bake, false 2.8 s) | perf_tools.gd 628-636; nav_world.gd 1830 | probe only | in work: nav_world.bake now worker time; next: name and pace the walk jobs |

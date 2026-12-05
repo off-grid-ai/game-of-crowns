@@ -115,7 +115,77 @@ def label_file(lab, names):
     return None
 
 
+RULES_DOC = """Rules (scan.py --check): 1. no per-frame work without a limit (frame budget, on screen, LOD, paced);
+2. no one-frame twin of a paced function (foo() beside foo_paced()); 3. every texture import has a size limit.
+A known case is listed in KNOWN below with its ISSUES id, so the check fails only on new ones."""
+
+# Known cases being fixed, by issue id: the check fails only when a new one appears.
+KNOWN = {
+    "frame": {"army_assault", "army_melee", "battle_card", "battle_orders_bar", "checks", "director", "field_work", "folk_tip",
+              "fps_meter", "gold_mines", "horse", "host_command", "look", "map_labels", "map_seat", "map_tip", "mic", "minimap",
+              "presence", "realm_map", "ruins", "scheme_marks", "siege_camp", "sound_v2", "soundscape", "spacing", "stone_wall",
+              "team_colour", "traffic", "vat_multi_mesh_instance_3d", "wear", "weather_fx", "world_anchor", "world_clock"},
+    "twin": {"fire.gd:_alight"},  # one house per call is fine; the loops go through _alight_paced
+    "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
+}
+
+
+def check(comps):
+    """Returns the list of rule breaks not already known."""
+    bad = []
+    for name, c in comps.items():
+        if "frame" in c["facts"] and "gated" not in c["facts"] and name not in KNOWN["frame"]:
+            bad.append(f"rule 1: {c['file']} runs every frame with no limit (lines {c['facts']['frame']['lines']})")
+    for dp, _, fs in os.walk(os.path.join(ROOT, "scripts")):
+        for f in fs:
+            if not f.endswith(".gd"):
+                continue
+            text = open(os.path.join(dp, f), errors="replace").read()
+            paced = set(re.findall(r"^func (\w+)_paced\(", text, re.M))
+            for base in paced:
+                if re.search(rf"^func {base}\(", text, re.M):
+                    # the twin may stay only while nothing calls it
+                    callers = []
+                    for dp2, _, fs2 in os.walk(os.path.join(ROOT, "scripts")):
+                        for f2 in fs2:
+                            if f2.endswith(".gd"):
+                                t2 = open(os.path.join(dp2, f2), errors="replace").read()
+                                if re.search(rf"\.{base}\(", t2) or (f2 == f and re.search(rf"[^_\w]{base}\(", t2.replace(f"func {base}(", ""))):
+                                    callers.append(f2)
+                    if callers and f"{f}:{base}" not in KNOWN["twin"]:
+                        bad.append(f"rule 2: {f} {base}() has a paced twin but is still called from {sorted(set(callers))}")
+    missing = 0
+    for dp, _, fs in os.walk(os.path.join(ROOT, "assets")):
+        for f in fs:
+            if f.endswith((".png.import", ".jpg.import", ".jpeg.import", ".webp.import", ".exr.import")):
+                t = open(os.path.join(dp, f), errors="replace").read()
+                if 'importer="texture"' in t and not re.search(r"process/size_limit=[1-9]", t):
+                    missing += 1
+    limit = KNOWN["texture_limit_missing"]
+    if limit is not None and missing > limit:
+        bad.append(f"rule 3: {missing} textures have no size limit (was {limit})")
+    return bad, missing
+
+
 def main():
+    if "--check" in sys.argv:
+        al = autoloads()
+        comps = {}
+        for base in ("scripts", "addons/godot_vat"):
+            for dp, _, fs in os.walk(os.path.join(ROOT, base)):
+                for f in fs:
+                    if f.endswith(".gd") and "/tools" not in dp:
+                        full = os.path.join(dp, f)
+                        d = scan_file(full, os.path.relpath(full, ROOT))
+                        d["file"] = os.path.relpath(full, ROOT)
+                        comps[f[:-3]] = d
+        bad, missing = check(comps)
+        print(RULES_DOC)
+        print(f"textures with no size limit: {missing}")
+        for b in bad:
+            print("BREAK", b)
+        print("check: %s" % ("FAIL" if bad else "ok"))
+        sys.exit(1 if bad else 0)
     logs = sys.argv[1:]
     al = autoloads()
     comps = {}
