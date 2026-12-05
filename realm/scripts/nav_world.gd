@@ -1827,7 +1827,7 @@ static func _land_done() -> void:
 			built[layer] = NavigationServer3D.region_get_iteration_id(regions[layer])
 			ch["built"] = built
 			NavigationServer3D.region_set_navigation_mesh(regions[layer], layers[layer])
-		PerfTools.add("nav_world.bake", int(d[4]))
+		PerfTools.worker("nav_world.bake", int(d[4]))  # worker time: kept out of the frame it lands in (audit 2026-12-05)
 		if d.size() <= 6:
 			_dirty[c] = true  # a bake: judged again against what stands now, so a change while it was out is baked in turn
 		if (_pending[kind] as Dictionary).erase(c) and (_pending[kind] as Dictionary).is_empty():

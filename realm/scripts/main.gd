@@ -168,10 +168,17 @@ func _ready() -> void:
 	add_child(towns)
 	Ground.towns = towns  # the one answer to where a body may stand
 	Ground.terrain = terrain
-	Real.warm()  # the towns' models read on worker threads while the land forms
-	preload("res://scripts/scene_cache.gd").warm()  # and every body, horse, beast, prop and troop play makes (held ahead)
-	preload("res://scripts/dressing.gd").warm()  # and the dressing's meshes baked ahead, their detail levels on worker threads
-	preload("res://scripts/people.gd").warm()  # and the people's one baked library of moves (tools/anim_library_bake.gd)
+	# GOC_WARM_SKIP (probe runs only, comma list of real,scene,dressing,people): a warm-up left out, to measure what each
+	# holds in video memory (W15, 2026-12-05: 5.25 GB at the title with ~450 nodes on screen).
+	var skip := OS.get_environment("GOC_WARM_SKIP").split(",") if PerfTools.probing else PackedStringArray()
+	if not skip.has("real"):
+		Real.warm()  # the towns' models read on worker threads while the land forms
+	if not skip.has("scene"):
+		preload("res://scripts/scene_cache.gd").warm()  # and every body, horse, beast, prop and troop play makes (held ahead)
+	if not skip.has("dressing"):
+		preload("res://scripts/dressing.gd").warm()  # and the dressing's meshes baked ahead, their detail levels on worker threads
+	if not skip.has("people"):
+		preload("res://scripts/people.gd").warm()  # and the people's one baked library of moves (tools/anim_library_bake.gd)
 	await _boot_step("land and towns set up")
 	ruins = preload("res://scripts/ruins.gd").new()  # what war leaves on the land
 	ruins.terrain = terrain

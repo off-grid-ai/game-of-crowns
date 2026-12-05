@@ -58,9 +58,12 @@ func _tell_the_story() -> void:
 			held.append([n, n.process_mode])
 			n.process_mode = Node.PROCESS_MODE_DISABLED
 	main.intro.finished.connect(func():
+		# One a frame: all six woken in the same frame met every body and mind added under the intro at once
+		# (anim_lod 97-169 ms, render 243 ms on the frame the card lifted; audit 2026-12-05).
 		for h in held:
 			if is_instance_valid(h[0]):
 				h[0].process_mode = h[1]
+				await preload("res://scripts/perf_tools.gd").next_frame(&"intro.resume")
 	, CONNECT_ONE_SHOT)
 	main.intro.finished.connect(func():
 		# The menu comes back only if no chronicle was opened meanwhile; the

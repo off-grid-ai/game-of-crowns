@@ -308,7 +308,9 @@ func _open_field_near_seat() -> Vector3:
 		return Vector3.INF
 	while not main.scenes._towns_up():
 		await get_tree().create_timer(0.5, false).timeout
-	return kind.battlefield(main.terrain.world_pos(float(seat.get("x", 0)), float(seat.get("y", 0))))
+	# Paced over frames (battle.gd battlefield_paced): the one-frame search held a battle's start for 1.5 s (audit 2026-12-05)
+	var near: Vector3 = main.terrain.world_pos(float(seat.get("x", 0)), float(seat.get("y", 0)))
+	return await kind.battlefield_paced(near)
 
 
 ## The order a side stands in (battle_orders.gd, its commander's choice): asked by its Army as its regiments form.

@@ -96,6 +96,8 @@ func _process_timed(delta: float) -> void:
 			_staged = true
 			_stage()
 			return
+		if _placing:
+			return  # the battle's ground still being found over frames (_stage)
 		if not _scene_up():
 			return
 		# Built, framed and on stage: let the towns' life come out and the light settle.
@@ -148,6 +150,9 @@ func _lead_in() -> float:
 
 
 ## Whatever the clip needs on stage before the camera moves.
+var _placing := false  # _stage is finding the battle's ground over frames
+
+
 func _stage() -> void:
 	var city := _city(String(main._shot.get("city", "")))
 	if not city.is_empty():
@@ -163,7 +168,9 @@ func _stage() -> void:
 		"battle":
 			var field: Vector3 = main.terrain.world_pos(float(city["x"]) + 1.5, float(city["y"]))
 			# The battle moves itself to open ground near there: film where it stands.
-			_at = main.scenes.kind("battle").battlefield(field)
+			_placing = true
+			_at = await main.scenes.kind("battle").battlefield_paced(field)  # over frames, never one long frame (audit 2026-12-05)
+			_placing = false
 			main.scenes.kind("battle").stage_at(field, main._houses.get(int(city["owner"]), {}))
 		"siege":
 			var foe := {}

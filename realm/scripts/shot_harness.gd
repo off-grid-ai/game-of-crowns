@@ -478,14 +478,19 @@ func _stage_test_battle(best: Dictionary) -> void:
 		main.get_tree().create_timer(0.5).timeout.connect(_stage_test_battle.bind(best))
 		return
 	var field: Vector3 = main.terrain.world_pos(float(best["x"]) + 1.5, float(best["y"]))
-	if main.scenes.kind("battle").battlefield(field) == Vector3.INF:
+	# Found over frames and once (battle.gd battlefield_paced): asked twice in one frame it held the shot for 1.5 s
+	# (allies3 78.4 s, ground.clear_points 1539 ms; audit 2026-12-05).
+	var kind: Variant = main.scenes.kind("battle")
+	var ground: Vector3 = await kind.battlefield_paced(field)
+	if ground == Vector3.INF:
 		for c in store.rec("cities", []):
 			var f: Vector3 = main.terrain.world_pos(float(c["x"]) + 1.5, float(c["y"]))
-			if main.scenes.kind("battle").battlefield(f) != Vector3.INF:
+			var g: Vector3 = await kind.battlefield_paced(f)
+			if g != Vector3.INF:
 				field = f
 				best = c
+				ground = g
 				break
-	var ground: Vector3 = main.scenes.kind("battle").battlefield(field)
 	print("SHOT battle town=%s ground=%s" % [best.get("title", "?"), ground])
 	if ground == Vector3.INF:
 		return
