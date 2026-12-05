@@ -159,7 +159,9 @@ func _drawn() -> String:
 			if not (mmi as MultiMeshInstance3D).multimesh:
 				continue
 			var g := mmi as MultiMeshInstance3D
-			var c := (g.global_transform * g.get_aabb()).get_center()
+			# The batch's own box, not get_aabb(): that waits on the render thread once per batch (P1, audit 2026-12-05).
+			var box := g.multimesh.custom_aabb
+			var c := (g.global_transform * box).get_center() if box.has_volume() else g.global_position
 			var d := cam.global_position.distance_to(c)
 			if d >= g.visibility_range_begin and (g.visibility_range_end <= 0.0 or d <= g.visibility_range_end) and cam.is_position_in_frustum(c):
 				var tier := String(g.get_meta("tier", "?"))
@@ -172,8 +174,6 @@ func _drawn() -> String:
 
 ## The readout's lines, also into user://perf.log every two seconds (METER), to line up a slow moment with what was drawn.
 func _log(lines: PackedStringArray) -> void:
-	var f := FileAccess.open("user://perf.log", FileAccess.READ_WRITE if FileAccess.file_exists("user://perf.log") else FileAccess.WRITE)
-	if f == null:
-		return
-	f.seek_end()
-	f.store_line("%s METER %s | %s | %s | %s" % [Time.get_time_string_from_system(), " | ".join(lines), _scene, _tris, preload("res://scripts/perf_tools.gd").testing])
+	# Through the probe's writer on a worker (perf_tools.gd log_lines): opened here on the main thread every two seconds,
+	# and racing the worker writing the same file (P1, audit 2026-12-05).
+	preload("res://scripts/perf_tools.gd").log_lines(PackedStringArray(["%s METER %s | %s | %s | %s" % [Time.get_time_string_from_system(), " | ".join(lines), _scene, _tris, preload("res://scripts/perf_tools.gd").testing]]))

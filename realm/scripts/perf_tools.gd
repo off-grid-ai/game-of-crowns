@@ -149,7 +149,15 @@ static func mark(step: String) -> void:
 	if _marked.has(step):
 		return
 	_marked[step] = true
-	log_lines(["%s LOAD %7.2f s %s" % [Time.get_time_string_from_system(), Time.get_ticks_msec() / 1000.0, step]])
+	# With the video memory standing after it (W15, 2026-12-05: 5.25 GB held at the title before any town; which step
+	# holds it): video, textures (render targets included), buffers, in MB. Also printed, so game.log carries it.
+	var mb := func(k: int) -> int: return int(RenderingServer.get_rendering_info(k) / 1048576)
+	var line := "%s LOAD %7.2f s %s | video %dMB textures %dMB buffers %dMB static %dMB" % [Time.get_time_string_from_system(), Time.get_ticks_msec() / 1000.0, step,
+		mb.call(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED), mb.call(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED),
+		mb.call(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED), int(Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576)]
+	log_lines([line])
+	if probing:
+		print(line)
 ## Something that is world content BUILT at load instead of read from the bake (Mac 2026-12-04: "bake all of it,
 ## nothing built at load"): counted by kind for tools/load_builds_probe.gd, which fails on any. The first few of each
 ## kind print "BUILT <what>"; any thread (a mutex), and nothing while the bake itself makes everything (Kept.baking).
@@ -596,7 +604,8 @@ func _write_perf() -> void:
 		if _walks % 6 == 1:
 			_walk_jobs.append(func() -> String: return "    people by holder (all/visible) " + _holders(main.get_tree().get_nodes_in_group("people")))
 			_walk_jobs.append(func() -> String: return "    every frame " + _tickers())
-			_walk_jobs.append(func() -> String: return "    textures " + _textures())
+			if _walks % 30 == 1:  # every material's every property read: once in five minutes, not every minute (P1)
+				_walk_jobs.append(func() -> String: return "    textures " + _textures())
 			_walk_jobs.append(func() -> String:
 				var torn := _torn()
 				return "    TORN " + torn if torn != "" else "")
@@ -631,7 +640,11 @@ func _walk_one() -> void:
 	var job: Callable = _walk_jobs.pop_front()
 	var t0 := Time.get_ticks_usec()
 	var line: String = job.call()
+	# Each walk under its own name (P1, audit 2026-12-05: all of them booked to perf.walk, 0.3-1.2 s frames, no way to
+	# tell which); the name is the line's first word (textures, TORN, engine, every, people, woods).
+	var words := line.strip_edges().split(" ", false)
 	add("perf.walk", Time.get_ticks_usec() - t0)
+	add("perf.walk." + (words[0] if words.size() > 0 else "empty"), Time.get_ticks_usec() - t0)
 	if line != "":
 		log_lines([line])
 
