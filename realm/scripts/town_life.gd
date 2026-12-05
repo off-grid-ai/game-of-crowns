@@ -204,8 +204,16 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		await _pace("dressing")
 		if not is_instance_valid(root):
 			return
+	# What a Life is built round: the work it stages (its site or drill), the town's working buildings and its ruler.
+	# Everything else in the sig (the season, the states, a market day, a mood) is a passing state the standing Life is
+	# put right for (_restate), never cast whole again (audit 2026-12-05: a season's turn recast every town on screen,
+	# its dressings, works, bodies and minds, 45-100 ms a step).
+	var frame := "%s|%s|%d|%s" % [kind, building, hash(root.get_meta("works", {})), (c.get("ruling") as Dictionary).get("kind", "") if c.get("ruling") is Dictionary else ""]
 	var life: Node3D = root.get_node_or_null("Life")
-	var opening := life == null  # the town's first staging this run (the bake's kept Life may stand in: _world_key)
+	# The town's first staging this run, or its first since it left the view (unstage leaves a bare Life, no sig): the
+	# bake's kept Life stands in either way (_world_key). Read as "no Life" only, a town panned back to cast its whole
+	# Life live again on every return (audit 2026-12-05: life.work_site 98 ms, life.works 59, town_scenes.* 45-81).
+	var opening := life == null or not life.has_meta("sig")
 	if life and life.get_meta("sig", "") == sig:
 		# Only the work moved on: the site grows where it stands, and the
 		# townsfolk carry on, rather than the whole scene being rebuilt.
@@ -226,6 +234,11 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 				if i >= a.size() or i >= b.size() or a[i] != b[i]:
 					moved.append("%d:%s->%s" % [i, a[i] if i < a.size() else "", b[i] if i < b.size() else ""])
 			print("LIFE-RESTAGE %s: %s" % [root.get_meta("title", ""), ", ".join(moved)])
+		if not Kept.baking and String(life.get_meta("frame", "")) == frame:
+			WorldStore.edited("life")
+			_fields(root, hungry)
+			await _restate(root, life, c, sig)
+			return
 		# Staged anew out of sight: the town's people stand where they are until the new life stands whole, then the
 		# two swap at once (_swap): the square never empties while a new one is cast over seconds.
 		var old := life
@@ -238,6 +251,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		life.set_meta("standing", PackedVector2Array())
 		root.add_child(life)
 	life.set_meta("sig", sig)
+	life.set_meta("frame", frame)
 	var center := root.position
 	var color := Color.from_string(String(house.get("color", "#888888")), Color.GRAY)
 	_house_col = Color.from_string(String(house.get("color", "#8a2a1e")), Color(0.55, 0.16, 0.12))
@@ -277,6 +291,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			if _gone(root, read):
 				return
 			life = read
+			life.set_meta("frame", frame)
 			await PeopleStore.live(life, root, self, _pace.bind("kept"))
 			if _gone(root, life):
 				return
@@ -751,6 +766,10 @@ func _construction(root: Node3D, life: Node3D, center: Vector3, building: String
 	var plot := PackedVector2Array()
 	var found := false
 	for tries in 36:
+		if tries > 0 and tries % 6 == 0:  # the search on the pot, six probes a step (audit 2026-12-05, T3: one step was 98 ms)
+			await _pace("site_plot")
+			if _gone(root, life):
+				return
 		var o := tries % 12
 		var a := ang + TAU * ((o + 1) / 2 * (1 if o % 2 == 1 else -1)) / 12.0  # outward from `ang`, either side in turn
 		var probe := Vector3(cos(a), 0, sin(a)) * (reach + (tries / 12) * 0.5)
@@ -768,6 +787,9 @@ func _construction(root: Node3D, life: Node3D, center: Vector3, building: String
 			break
 	if not found:
 		return  # nowhere to build in sight: the work goes on unseen
+	await _pace("site_plot")  # the site raised its own step, after the search
+	if _gone(root, life):
+		return
 	var off := Vector3((plot[0].x + plot[2].x) / 2.0, 0, (plot[0].y + plot[2].y) / 2.0)
 	var site := _site(root, life, center, off + Vector3(0, _y(center, off), 0), ang, kit, f, plot, clampf(progress, 0.08, 1.0), rng)
 	if site and not royal.is_empty():
