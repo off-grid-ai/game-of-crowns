@@ -45,6 +45,8 @@ const TownNav := preload("res://scripts/town_nav.gd")  # a town's frame on the r
 const NavWorld := preload("res://scripts/nav_world.gd")  # the realm's one navigation: its walk map and its crowd
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const Mover := preload("res://scripts/mover.gd")  # the one way to move: each walker's crowd agent and its steps
+const Danger := preload("res://scripts/danger.gd")  # the one answer to what to run from: a raid on the town is posted there
+const Happen := preload("res://scripts/happen.gd")  # the realm's one event stream: a blow struck, a riot seen
 var talk = preload("res://scripts/village_talk.gd").new(self)  # who talks with whom (village_talk.gd): chatter.gd and the minds ask it
 var registry = preload("res://scripts/village_registry.gd").new(self)  # who is who and where (village_registry.gd): a click, a name, the homes lit, the feast fire
 var slots = preload("res://scripts/village_slots.gd").new(self)  # where a villager may stand (village_slots.gd): the places' rings, the stall, well, street and cart slots, the square's room
@@ -267,8 +269,10 @@ func _keep_up(id: int) -> void:
 			n.position.y = terrain.height_at(n.position.x, n.position.z)
 
 
-## Raiders at the town (its scope's raid, awareness.gd): everyone out takes fright and runs (their mind's danger),
-## and is indoors within towns.json raid.indoors seconds, out of sight until the raiders go; then they come out.
+## Raiders at the town (its scope's raid, awareness.gd): posted to Danger as a raid over the whole town (renewed each
+## second while it lasts), so everyone out near the camera takes fright and runs home (their mind's one Flee: a raid
+## sends folk indoors, towns.json panic.kinds.raid), and is indoors within towns.json raid.indoors seconds, out of
+## sight until the raiders go; then they come out.
 ## A plague (its scope's plague): towns.json plague.indoors of them keep to their houses, quietly, while it lasts.
 func _raid_indoors(id: int) -> void:
 	var bb: Variant = Engine.get_meta("awareness").town(id) if Engine.has_meta("awareness") else null
@@ -276,12 +280,13 @@ func _raid_indoors(id: int) -> void:
 	var sick := bb != null and bool(bb.get_var(&"plague", false, false))
 	var share := Data.num("towns", "plague.indoors", 0.7)
 	var within: Array = Data.value("towns", "raid.indoors", [2.0, 5.0])
+	if raid and not crowds[id].is_empty() and towns.towns.has(id):
+		var node: Node3D = towns.towns[id]["node"]
+		Danger.raise("raid", crowds[id][0]["center"], TownLife.centre_reach(node) + Danger.kind_num("raid", "reach", 1.0), 1.0, "raid:%d" % id)
 	for a in crowds[id]:
 		var go_in := raid or (sick and posmod(int(a["i"]) * 7, 10) < int(share * 10.0))
 		if go_in and not a.has("in_at"):
 			a["in_at"] = WorldClock.msec() + int(1000.0 * (a["rng"] as RandomNumberGenerator).randf_range(float(within[0]), float(within[1])))
-			if raid:
-				_flee(a, a["center"])
 		elif not go_in:
 			a.erase("in_at")
 
@@ -704,10 +709,9 @@ func field_work(rng: RandomNumberGenerator) -> String:
 	return ["Watering", "Pick_Fruit", "Fixing_Kneeling", "Planting"][rng.randi() % 4]
 
 
-## What the town is going through, as its people feel it: "feast", "riot", "hunger" or "".
-func town_mood(a: Dictionary) -> String:
-	var c: Dictionary = towns.towns.get(a["town"], {}).get("data", {})
-	return String(c.get("mood", ""))  # the bridge's one definition (server.js townStates)
+## A villager's town as /world sends it (its state, states, granaryWord, ...: view.js townStates); {} if none.
+func town_data(a: Dictionary) -> Dictionary:
+	return towns.towns.get(a["town"], {}).get("data", {})
 
 
 ## For test runs: how many townsfolk stand in each square's heart and how many
@@ -1052,31 +1056,29 @@ func struck(town: int, i: int, by: Vector3, who_struck: String) -> void:
 	a["face"] = by
 	a["held_move"] = "React_Front"
 	a["flee_from"] = by
+	# Posted once (happen.gd seen): the bus, the bridge's minds who saw it, and Danger (struck is a danger kind:
+	# everyone near scatters by the watcher, as from any danger).
+	var at: Vector3 = a["node"].global_position
+	var reach := Happen.reach("struck")
 	var saw := ["folk:%d:%d" % [town, int(a["i"])]]
 	for b in crowd:
-		if b != a and b["node"].visible and b["node"].position.distance_to(a["node"].position) < 1.2:
-			_flee(b, by)
+		if b != a and b["node"].visible and b["node"].position.distance_to(a["node"].position) < reach:
 			saw.append("folk:%d:%d" % [town, int(b["i"])])
-	var bridge := _the_bridge()
-	if bridge:
-		bridge.minds_witness({"city": town, "kind": "struck", "text": "%s struck one of us down in the street, unprovoked." % who_struck, "who": saw, "at": hour})
-	# On the bus too: minds near it (in towns on the switch) see it and react.
-	if Engine.has_meta("awareness"):
-		Engine.get_meta("awareness").emit("struck", a["node"].global_position)
+	Happen.seen("struck", at, {"city": town, "text": "%s struck one of us down in the street, unprovoked." % who_struck, "who": saw, "at": hour})
 
 
-## Away from `from`, at a run, home: what anyone does when steel is drawn on them.
-func _flee(a: Dictionary, _from: Vector3) -> void:
-	# Their mind takes it from here: Danger cuts in ahead of whatever they're doing.
-	if a.has("mind"):
-		Awareness.assign(a["mind"] as BTPlayer, {"danger": true})
+## The one struck runs from whoever did it, whatever the cells say: Danger's scare, their mind's one Flee.
+func _flee(a: Dictionary, from: Vector3) -> void:
+	if is_instance_valid(a.get("node")):
+		Danger.scare(a["node"], from, "struck")
 
 
 func _witness(id: int) -> void:
 	if not towns.towns.has(id):
 		return
 	var c: Dictionary = towns.towns[id]["data"]
-	var now := {"feast": bool(c.get("celebrating", false)), "riot": bool(c.get("disorder", false)), "hunger": bool(c.get("famine", false)),
+	# The town's states as the bridge decided them (view.js townStates; Awareness.city_in), never its raw flags.
+	var now := {"feast": Awareness.city_in(c, "feast"), "riot": Awareness.city_in(c, "riot"), "hunger": Awareness.city_in(c, "hunger"),
 		"building": String(c.get("building", "")), "kind": String(c.get("buildingKind", ""))}
 	var was: Dictionary = _was.get(id, {})
 	_was[id] = now
@@ -1097,10 +1099,9 @@ func _witness(id: int) -> void:
 	for a in crowds[id]:
 		if a["node"].visible:
 			who.append("folk:%d:%d" % [id, int(a["i"])])
+	var at: Vector3 = (towns.towns[id]["node"] as Node3D).global_position
 	for s in seen:
-		var bridge := _the_bridge()
-		if bridge:
-			bridge.minds_witness({"city": id, "kind": s[0], "text": s[1], "who": who, "at": hour})
+		Happen.seen(String(s[0]), at, {"city": id, "text": s[1], "who": who, "at": hour})  # the bus and the bridge's minds, one post
 
 
 ## The bridge node (bridge.gd: the one that asks the bridge anything), as main holds it; none in a probe.

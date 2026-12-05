@@ -1,0 +1,10 @@
+{
+ "_": "A town's state, decided once (view.js townStates; duplication audit M6). order: the precedence, strongest first; /world cities[].state is the first that holds, cities[].states every one that holds in this order (the secondary flags). Why this order: the sword and the mob in the streets now (sacked: put to the sword or burnt this season or last; riot: Freeciv's disorder) outweigh slow death (hunger: Freeciv's famine or the King's siege starving it; plague), which outweighs the threat at the gates (siege: a host round its walls; war: its house at war, stance.js), which outweighs the aftermath (mourning: a sack, a death, want or sickness these last two seasons), then joy (feast: Freeciv's rapture or a feast given), then a harsh ruling heard nearby (dread), then good times (prosperous), else calm. joyless: while any of these holds, joy does not (no feast, no good times in a town sacked, rioting, starving or sick). mood: the old one-word mood each state gives (cities[].mood, kept for the readers of it: minds.js, the realm's looks); a state with none passes to the next; dread gives the word of the ruling heard (rulings.json echo.mood). sackSeasons: how many seasons after a sack the town still counts as sacked (0: only the season it fell). granary: the stores in one word by the share of the granary full, under each cut (empty, low, half, else full); granaryLow is low or empty. crownFull: the crown's own towns prosper while its treasury holds this much (view.js prosperous).",
+ "order": ["sacked", "riot", "hunger", "plague", "siege", "war", "mourning", "feast", "dread", "prosperous", "calm"],
+ "joyless": ["sacked", "riot", "hunger", "plague"],
+ "joy": ["feast", "prosperous"],
+ "mood": { "riot": "riot", "hunger": "hunger", "feast": "feast" },
+ "sackSeasons": 1,
+ "crownFull": 1500,
+ "granary": { "empty": 0.05, "low": 0.25, "half": 0.67 }
+}

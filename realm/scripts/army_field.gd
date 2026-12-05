@@ -2,7 +2,11 @@ extends Node3D
 ## The massed fight: hosts of regiments (army.gd: one VAT draw and one banner each) meeting in the field or storming
 ## a breach (the army layer, docs/research/army-layer-2026-11-12.md; Total War's field battle and its storm through
 ## the breach, Warcraft III's worn colour and density). Who wins is the realm's (Freeciv decides, the bridge
-## tells): every man fights to the death (Mac 2026-11-17: "no fleeing, fight to the death"); the larger host hits harder. Every regiment moves by its Mover on the
+## tells): every man fights to the death (Mac 2026-11-17: "no fleeing, fight to the death"; restated 2026-12-05).
+## Morale scales blows only: each host fights with the heart the bridge gives it (REPORT M7: bridge hosts.js morale
+## owns it; heart_of reads it off the battle's scene), worn down here only by its own fallen (_morale). Rout is off by
+## Mac's rule (battle.json field.rout.enabled false): the bridge's `routing` is a card word ("breaking") and nothing
+## here acts on it; the rout path (_rout_check, _rout, _rout_in, _flee) is kept but never runs while it is off. Every regiment moves by its Mover on the
 ## realm's host map (nav_world.gd: round water and houses, every other block carved out), and decides by its mind (a LimboHSM from a data/army.json minds row,
 ## army_mind.gd). Numbers in data/battle.json field and data/siege.json storm_host (docs/TUNING.md).
 ##
@@ -38,6 +42,7 @@ const F := "battle"  # data/battle.json, its field block
 const FieldCells := preload("res://scripts/field_cells.gd")  # the field as cells: the one decider of where every man stands
 const Troops := preload("res://scripts/troops.gd")  # each regiment as its Troop: the battle asks the troop, never its role
 const Formation := preload("res://scripts/army_formation.gd")  # a regiment's formation templates (horse: the wedge)
+const Happen := preload("res://scripts/happen.gd")  # the realm's one event stream: the battle's alarm and its rout
 
 var orders := ["", ""]
 var cells: FieldCells  # the field as cells, one man a cell: who stands where and whom he fights (field_cells.gd)
@@ -48,7 +53,17 @@ var _changed := false  # the foe has changed his order once (_foe_order)
 var _alarm_t := 0.0  # seconds to the battle's next alarm to the folk about it (_alarm)  # the battle order each side stands in (battle_orders.gd)
 var main: Node
 var men := 0
-var _house_heart := [1.0, 1.0]  # each side's house's heart, fixed as the battle begins (_house_hearts)
+# Each side's heart (REPORT M7: the bridge owns morale, the field only reads it; _take_heart, _morale, _rout_check).
+var _heart0 := PackedFloat32Array([1.0, 1.0])  # the bridge's morale (0..1) for each side as the battle begins
+var _blow0 := PackedFloat32Array([NAN, NAN])  # the bridge's heart (its blow multiplier) for each side; NAN: not sent
+var _heart_now := PackedFloat32Array([1.0, 1.0])  # that worn down by its own fallen (morale_now), this moment
+var _heart := PackedFloat32Array([1.0, 1.0])  # what each side's blows are multiplied by this moment (blow_heart)
+var _start_men := PackedInt32Array([0, 0])  # figures standing as the battle begins
+var _standing := PackedInt32Array([0, 0])  # figures standing this moment (_count_standing)
+var _routing := [false, false]  # the bridge says this side routs (heart_of routing)
+var _routed := [false, false]  # this side has broken and runs (_rout)
+var _rout_below := 0.3  # a side breaks when its heart now falls under this (bridge routAt.morale, else field.rout.below)
+var _rout_share := 0.5  # or once it has lost this share of its men (bridge routAt.share, else field.rout.share)
 var _orders_bar: Node  # battle_orders_bar.gd, while the King commands this fight (in_front: his fight on screen)
 var loser := 1  # the side losing now (_day: the fewer men standing), and once a side has none standing, the side beaten
 var sides: Array = []  # the two hosts
@@ -95,7 +110,7 @@ static func stage(m: Node, s: Dictionary, houses: Dictionary, at: Vector3) -> No
 	b.play = {"at": at, "face": float(posmod(seed, 6283)) / 1000.0, "id": seed,
 		"houses": [houses.get(int(s["victor"]), {}), houses.get(int(s.get("owner", -1)), {})],
 		"kinds": [kinds[1], kinds[0]], "men": [int(men_[1]) if men_.size() > 1 else 200, int(men_[0])], "crown": bool(s.get("crown", false)),
-		"armies": _armies(s, houses)}
+		"armies": _armies(s, houses), "heart": heart_of(s)}
 	b.add_to_group(&"field_battles")
 	m.add_child(b)
 	return b
@@ -400,7 +415,6 @@ func _foe_house() -> Dictionary:
 
 func _begin() -> void:
 	clock = 0.0
-	_house_hearts()
 	# One rule for every soldier (Mac 2026-11-17: "everything is a cell"): every man of both hosts takes the cell he
 	# stands on, and from here the field's rule moves him (field_cells.gd); every troop the same, whatever its kind.
 	cells = FieldCells.new((sides[0] as Army).field(), (sides[1] as Army).field(), Data.num(F, "field.cells.size", 0.26))
@@ -418,6 +432,7 @@ func _begin() -> void:
 			_enlist(r, i, "regiment")
 			_into_cells(r)
 			_send(r, &"advance")
+	_take_heart()
 	_lay_open_grid()
 	if player_side() >= 0:
 		_orders_bar = preload("res://scripts/battle_orders_bar.gd").new(self)
@@ -699,17 +714,17 @@ func _keep_up() -> void:
 
 ## The day (Mac 2026-11-17: "no fleeing, fight to the death"): every troop fights until its last man falls; the
 ## side with fewer men standing is losing (`loser`, the lens's), and when one side has none standing the other holds
-## the field.
+## the field. (_routed stays false while rout is off: rout_enabled.)
 func _day() -> void:
 	if _over:
 		return
 	var men := _standing_men()
 	loser = 0 if men[0] < men[1] else 1
 	for i in 2:
-		if men[i] == 0:
+		if men[i] == 0 or _routed[i]:
 			loser = i
 			_over = true
-			print("BATTLE the %s fall; the %s hold the field at t=%.0f (%.1f s)" % ["crown's men" if i == 0 else "foe", "foe" if i == 0 else "crown's men", clock, Time.get_ticks_msec() / 1000.0])
+			print("BATTLE the %s %s; the %s hold the field at t=%.0f (%.1f s)" % ["crown's men" if i == 0 else "foe", "run" if _routed[i] and men[i] > 0 else "fall", "foe" if i == 0 else "crown's men", clock, Time.get_ticks_msec() / 1000.0])
 			_say({}, "The day is %s" % ("lost" if i == 0 else "won"))
 			cells.reform(1 - i)  # the winners walk back into their troops' squares (field_cells.gd reform; Mac 2026-11-17: both hosts, each marches on)
 			for r in (sides[1 - i] as Army).rows():
@@ -726,73 +741,256 @@ func _standing_men() -> Array:
 	return men
 
 
-## Each side's morale (Mac 2026-11-17: "if you're the larger force you'll have a better chance", "morale is affected
-## not only by the size of the current host, but obviously richness of the house, total army, previous wins, losses"):
-## its men standing over the foe's to field.combat.morale.power, times its house's heart (_house_hearts), held between
-## least and most.
-func _morale() -> Array:
-	var men := _standing_men()
-	var k: Dictionary = Data.value(F, "field.combat.morale", {})
-	var out := [1.0, 1.0]
+## The same into _standing, nothing made (each moment of the field: _morale).
+func _count_standing() -> void:
 	for i in 2:
-		var ratio := float(men[i]) / maxf(float(men[1 - i]), 1.0)
-		out[i] = clampf(pow(ratio, float(k.get("power", 0.5))) * float(_house_heart[i]), float(k.get("least", 0.5)), float(k.get("most", 2.0)))
+		var n := 0
+		for r in (sides[i] as Army).rows():
+			n += maxi(int(r.get("living", 0)), 0)
+		_standing[i] = n
+
+
+# --- Heart and rout (REPORT M7: the bridge owns morale; the field reads it) -------------------------------
+
+## The bridge's word on each side's heart for this battle, read off its scene `s` as the bridge sends it (battles.js
+## fields: hosts.js morale and the one rout rule, routs), in the field's side order [victors, beaten] (stage: side 0
+## the victors): {morale: [v, b] 0..1, heart: [v, b] the bridge's blow multiplier (NAN: not sent), routing: [v, b],
+## rout_below, rout_share (NAN: not sent)}. Read defensively, whichever shape the bridge uses:
+##   morale, heart            [beaten, victors] (the order of men and kinds), {beaten, victor(s)} or {"<house id>": m},
+##                            or one number: the beaten host's
+##   routing | routed | routs  the same shapes, true or a count over 0 (battles.js card routed: companies that broke)
+##   sides [{house, morale, heart, routing}]  per house, matched to owner (beaten) and victor
+##   routAt {morale, share} | rout_below, rout_share | thresholds.{rout_below, rout, share} | panic.share   the rule's
+##                            thresholds (hosts.json morale.rout)
+static func heart_of(s: Dictionary) -> Dictionary:
+	var out := {"morale": [NAN, NAN], "heart": [NAN, NAN], "routing": [false, false], "rout_below": NAN, "rout_share": NAN}
+	var ids := [str(int(s.get("victor", -1))), str(int(s.get("owner", -1)))]
+	for key in ["morale", "heart"]:
+		if s.has(key):
+			var got := _pair(s[key], ids)
+			for i in 2:
+				if got[i] is float or got[i] is int:
+					out[key][i] = float(got[i])
+	for key in ["routing", "routed", "routs"]:
+		if s.has(key):
+			var got := _pair(s[key], ids)
+			for i in 2:
+				out["routing"][i] = (got[i] is bool and got[i]) or ((got[i] is float or got[i] is int) and float(got[i]) > 0.0)
+			break
+	for side in (s.get("sides", []) if s.get("sides") is Array else []):
+		if not (side is Dictionary):
+			continue
+		var i := ids.find(str(int(side.get("house", -2))))
+		if i < 0:
+			continue
+		for key in ["morale", "heart"]:
+			var m: Variant = side.get(key)
+			if (m is float or m is int) and is_nan(float(out[key][i])):
+				out[key][i] = float(m)
+		var rt: Variant = side.get("routing", side.get("routed"))
+		if (rt is bool and rt) or ((rt is float or rt is int) and float(rt) > 0.0):
+			out["routing"][i] = true
+	for i in 2:
+		if not is_nan(float(out["morale"][i])):
+			out["morale"][i] = clampf(float(out["morale"][i]), 0.0, 1.0)
+	var at: Dictionary = s.get("routAt", {}) if s.get("routAt") is Dictionary else {}
+	var th: Dictionary = s.get("thresholds", {}) if s.get("thresholds") is Dictionary else {}
+	var pn: Dictionary = s.get("panic", {}) if s.get("panic") is Dictionary else {}
+	for v in [at.get("morale"), s.get("rout_below"), th.get("rout_below"), th.get("rout")]:
+		if v is float or v is int:
+			out["rout_below"] = float(v)
+			break
+	for v in [at.get("share"), s.get("rout_share"), th.get("share"), pn.get("share")]:
+		if v is float or v is int:
+			out["rout_share"] = float(v)
+			break
 	return out
 
 
-## Each side's house's heart as the battle begins (the realm's mirror, awareness.gd; Freeciv owns the purse and the
-## armies, the bridge the battle cards): its purse over the foe house's to field.combat.morale.purse, its whole army
-## (every company it has in the realm) over the foe's to .army, and .record a battle for each it won less each it lost
-## among the King's battle cards (/world battles), that held between .record_least and .record_most. A side whose house
-## the realm doesn't know (a band without banners) has a plain heart.
-func _house_hearts() -> void:
-	var k: Dictionary = Data.value(F, "field.combat.morale", {})
-	var pids := [_side_pid(0), _side_pid(1)]
-	var by := {}
-	for pl in Army._rec("players", []):
-		by[int(pl.get("id", -1))] = pl
-	var cards: Array = []
-	var st := Army._store()
-	if st != null and st.has_method("battles"):
-		cards = st.call("battles")
+## A per-side value from the bridge as [victors', beaten's] (null where not sent): see heart_of for the shapes.
+static func _pair(v: Variant, ids: Array) -> Array:
+	if v is Array:
+		var a: Array = v
+		return [a[1] if a.size() > 1 else null, a[0] if a.size() > 0 else null]
+	if v is Dictionary:
+		var d: Dictionary = v
+		return [d.get("victor", d.get("victors", d.get(ids[0]))), d.get("beaten", d.get(ids[1]))]
+	return [null, v]
+
+
+## A side's heart now: the bridge's heart at the start, worn down only by its own fallen (the field's one addition to
+## the bridge's number, field.combat.morale.decay: standing over the start to that power; 0 keeps the bridge's).
+static func morale_now(start_heart: float, standing: int, start_men: int, decay: float) -> float:
+	return start_heart * pow(clampf(float(standing) / maxf(float(start_men), 1.0), 0.0, 1.0), decay)
+
+
+## What a side's blows are multiplied by (army_combat.gd blow): its heart now over the foe's to
+## field.combat.morale.power, held between least and most. Equal hearts fight at 1.0 (the field's tuned pace).
+static func blow_heart(mine: float, foe: float, k: Dictionary) -> float:
+	return clampf(pow(maxf(mine, 0.001) / maxf(foe, 0.001), float(k.get("power", 0.5))), float(k.get("least", 0.5)), float(k.get("most", 2.0)))
+
+
+## Whether a side breaks now: the bridge's one rout rule (hosts.js routs: its morale under routAt.morale, or routAt.share
+## of its men lost), on its heart now; a side the bridge already says routs breaks once it has lost `flagged` of its
+## men (field.rout.flagged_lost: a brief clash, then it runs).
+static func breaks(heart_now: float, lost_share: float, routing: bool, below: float, share: float, flagged := 0.1) -> bool:
+	return heart_now < below or lost_share >= share or (routing and lost_share >= flagged)
+
+
+## Each side's heart as the battle begins: the bridge's (play.heart, heart_of), the thresholds the bridge sent (else
+## battle.json field.rout), and the men standing. The test aid: --morale=<crown>,<foe> (0..1) and --routing=<0|1>
+## (the foe routs), else both even at field.combat.morale.unknown.
+func _take_heart() -> void:
+	var h: Dictionary = play.get("heart", {})
+	var unknown := Data.num(F, "field.combat.morale.unknown", 1.0)
+	if play.is_empty():
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--morale="):
+				var p := a.substr(9).split(",")
+				h["morale"] = [float(p[0]), float(p[1]) if p.size() > 1 else NAN]
+			elif a.begins_with("--routing="):
+				h["routing"] = [false, a.substr(10) == "1"]
+	var m: Array = h.get("morale", [NAN, NAN])
+	var bh: Array = h.get("heart", [NAN, NAN])
+	var rt: Array = h.get("routing", [false, false])
 	for i in 2:
-		var me: Dictionary = by.get(pids[i], {})
-		var foe: Dictionary = by.get(pids[1 - i], {})
-		if me.is_empty() or foe.is_empty():
-			_house_heart[i] = 1.0
+		_heart0[i] = unknown if is_nan(float(m[i])) else float(m[i])
+		_blow0[i] = float(bh[i])
+		_routing[i] = bool(rt[i])
+		_routed[i] = false
+	var below := float(h.get("rout_below", NAN))
+	var share := float(h.get("rout_share", NAN))
+	_rout_below = Data.num(F, "field.rout.below", 0.3) if is_nan(below) else below
+	_rout_share = Data.num(F, "field.rout.share", 0.5) if is_nan(share) else share
+	_count_standing()
+	_start_men[0] = _standing[0]
+	_start_men[1] = _standing[1]
+	_morale()
+	if play.is_empty():
+		print("BATTLE heart crown %.2f foe %.2f (blows %.2f / %.2f), routing %s (rout %s), breaks under %.2f or at %.0f%% lost if routing" % [_heart0[0], _heart0[1], _heart[0], _heart[1], str(_routing), "on" if rout_enabled() else "off: fight to the death", _rout_below, _rout_share * 100.0])
+
+
+## Each side's heart this moment (morale_now) and what its blows are multiplied by, into _heart_now and _heart:
+## the bridge's heart (its blow multiplier: size, purse, army, record and leader are all the bridge's, hosts.js
+## morale) worn by the same decay, held between least and most; where the bridge sent no heart, blow_heart of the two
+## hearts now. Nothing made, once a moment of the field (_blows).
+func _morale() -> void:
+	var k: Dictionary = Data.value(F, "field.combat.morale", {})
+	var decay := float(k.get("decay", 0.5))
+	_count_standing()
+	for i in 2:
+		_heart_now[i] = morale_now(_heart0[i], _standing[i], _start_men[i], decay)
+	for i in 2:
+		if is_nan(_blow0[i]):
+			_heart[i] = blow_heart(_heart_now[i], _heart_now[1 - i], k)
+		else:
+			_heart[i] = clampf(morale_now(_blow0[i], _standing[i], _start_men[i], decay), float(k.get("least", 0.5)), float(k.get("most", 2.0)))
+
+
+## Whether rout may happen at all (battle.json field.rout.enabled). Off by Mac's rule (2026-11-17, restated
+## 2026-12-05: "no fleeing, fight to the death"): every host fights until its last man falls; morale scales blows only.
+static func rout_enabled() -> bool:
+	return bool(Data.value(F, "field.rout.enabled", false))
+
+
+## Whether a side breaks this moment (breaks; nothing while rout_enabled() is false): in play only the beaten (side 1: Freeciv decided who won, so the
+## victors never run); in the test aid either; never before the fight has reached it. Once a moment of the field,
+## after the blows.
+func _rout_check() -> void:
+	if _over or not rout_enabled():
+		return
+	for i in 2:
+		if _routed[i] or (not play.is_empty() and i != 1) or _standing[i] <= 0:
 			continue
-		var purse := pow(maxf(float(me.get("gold", 0)), 1.0) / maxf(float(foe.get("gold", 0)), 1.0), float(k.get("purse", 0.1)))
-		var army := pow(maxf(float(me.get("units", 0)), 1.0) / maxf(float(foe.get("units", 0)), 1.0), float(k.get("army", 0.2)))
-		var net := 0
-		for c in cards:
-			if (c.get("sides", []) as Array).any(func(x): return int(x.get("house", -1)) == pids[i]):
-				net += 1 if int(c.get("victor", -1)) == pids[i] else -1
-		var record := clampf(1.0 + float(k.get("record", 0.05)) * net, float(k.get("record_least", 0.75)), float(k.get("record_most", 1.25)))
-		_house_heart[i] = purse * army * record
-		if play.is_empty():
-			print("BATTLE heart %s: purse %.2f, army %.2f, record %+d %.2f, %.2f" % ["crown" if i == 0 else "foe", purse, army, net, record, _house_heart[i]])
+		if not cells.met and _standing[i] >= _start_men[i]:
+			continue  # no host breaks before the fight reaches it: the lines touch, or it loses its first man
+		var lost := 1.0 - float(_standing[i]) / maxf(float(_start_men[i]), 1.0)
+		if breaks(_heart_now[i], lost, bool(_routing[i]), _rout_below, _rout_share, Data.num(F, "field.rout.flagged_lost", 0.1)):
+			_rout(i)
 
 
-## The realm's player id of side i's house (main._houses; the test aid's crown side, the crown's), -1 if none.
-func _side_pid(i: int) -> int:
-	var house: Dictionary = (sides[i] as Army).battle.get("house", {})
-	var houses: Variant = main.get("_houses")
-	if not (houses is Dictionary):
-		return -1
-	for pid in houses:
-		var h: Variant = houses[pid]
-		if h is Dictionary and (is_same(h, house) or (house.is_empty() and i == player_side() and h.get("crown", false)) \
-				or (not house.is_empty() and String(h.get("name", "")) == String(house.get("name", "?")))):
-			return int(pid)
-	return -1
+## Side i breaks: every regiment of it still standing turns from the foe and runs (minds.regiment flee: _rout_in,
+## _flee), and the rout is a happening where it breaks (Happen.post "rout": the folk near it scatter, danger.gd).
+func _rout(i: int) -> void:
+	if not rout_enabled():
+		return  # fight to the death (rout_enabled)
+	_routed[i] = true
+	var mid := Vector3.ZERO
+	var foe := Vector3.ZERO
+	var n := 0
+	var nf := 0
+	for r in (sides[i] as Army).rows():
+		if int(r.get("living", 0)) > 0:
+			mid += (r["node"] as Node3D).global_position
+			n += 1
+	for r in (sides[1 - i] as Army).rows():
+		if int(r.get("living", 0)) > 0:
+			foe += (r["node"] as Node3D).global_position
+			nf += 1
+	if n == 0:
+		return
+	mid /= float(n)
+	var away := Vector3(mid.x - foe.x / maxf(float(nf), 1.0), 0.0, mid.z - foe.z / maxf(float(nf), 1.0))
+	if nf == 0 or away.length() < 0.01:
+		var face := (sides[i] as Army).facing()
+		away = -Vector3(sin(face), 0.0, cos(face))
+	away = away.normalized()
+	print("BATTLE the %s break and run at t=%.0f (heart %.2f, %d of %d standing)" % ["crown's men" if i == 0 else "foe", clock, _heart_now[i], _standing[i], _start_men[i]])
+	_say({}, "Our line breaks!" if i == player_side() else "They break!")
+	for r in (sides[i] as Army).rows():
+		if int(r.get("living", 0)) > 0:
+			r["flee_dir"] = away
+			_send(r, &"rout")
+	Happen.post("rout", mid, "", clampf(1.0 - _heart_now[i], 0.3, 1.0), "army_field:%d:rout%d" % [get_instance_id(), i])
 
 
-## Steel near: the battle is news where it is fought (scene_kinds.gd battle, hostile), every field.alarm_every seconds
-## while it lasts, so townsfolk and farmers within its reach drop what they do and run (npc_mind.gd danger), those
-## further off stop and watch (Total War and Manor Lords: a village empties when an army comes).
+## A regiment breaks (minds.regiment flee): its men leave the field's cells (field_cells.gd drop: the foe's men find
+## no one there and the winners reform), its loose men's bodies go (its figures stay laid where they stood, carried
+## with the block), its banner wavers to breaking and every man runs.
+func _rout_in(r: Dictionary) -> void:
+	if not rout_enabled():
+		return  # fight to the death (rout_enabled): a regiment never leaves its cells
+	if cells != null:
+		cells.drop(r)
+	r["cell_men"] = []
+	r["contact"] = []
+	r["foe"] = null
+	r["target"] = null
+	_free_runners(r)
+	(r["army"] as Army).waver(r, 1.0)
+	_play(r, "run")
+	var away: Vector3 = r.get("flee_dir", Vector3.BACK)
+	var at := (r["node"] as Node3D).global_position
+	r["flee_to"] = at + away * Data.num(F, "field.rout.run", 12.0)
+	r["flee_t"] = 0.0
+
+
+## A broken regiment runs from the field by its Mover (the army's one way to move), and once field.rout.gone_s has
+## passed its living fade from sight (they are gone from the day; the aftermath lets them go for good).
+func _flee(r: Dictionary, dt: float) -> void:
+	if not rout_enabled() or not r.has("flee_to"):
+		return
+	r["flee_t"] = float(r.get("flee_t", 0.0)) + dt
+	var to: Vector3 = r["flee_to"]
+	var away: Vector3 = r.get("flee_dir", Vector3.BACK)
+	Mover.of(r["node"]).toward(to, Data.num(F, "field.rout.pace", 0.5), away)
+	if r.get("fled", false) or float(r["flee_t"]) < Data.num(F, "field.rout.gone_s", 8.0):
+		return
+	r["fled"] = true
+	var vat: Variant = r.get("vat")
+	var alive: PackedByteArray = r["alive"]
+	if is_instance_valid(vat):
+		for s in alive.size():
+			if alive[s] == 1:
+				(vat as VATMultiMeshInstance3D).fade_out_instance(s, 1.5, _rng.randf_range(0.0, 1.5))
+
+
+## Steel near: the battle is news where it is fought (Happen.post "battle", hostile), every field.alarm_every seconds
+## while it lasts, so townsfolk and farmers within its reach drop what they do and run (npc_mind.gd danger, danger.gd),
+## those further off stop and watch (Total War and Manor Lords: a village empties when an army comes).
 func _alarm(dt: float) -> void:
 	_alarm_t -= dt
-	if _alarm_t > 0.0 or _over or main.get("awareness") == null:
+	if _alarm_t > 0.0 or _over:
 		return
 	_alarm_t = Data.num(F, "field.alarm_every", 6.0)
 	var mid := Vector3.ZERO
@@ -802,7 +1000,7 @@ func _alarm(dt: float) -> void:
 			mid += (r["node"] as Node3D).global_position
 			n += 1
 	if n > 0:
-		main.awareness.emit("battle", mid / n)
+		Happen.post("battle", mid / n, "", -1.0, "army_field:%d" % get_instance_id())  # one threat a battle, renewed
 
 
 ## Every troop's wind with what it does (army_combat.gd breathe).
@@ -814,9 +1012,9 @@ func _breathe(dt: float) -> void:
 
 ## Every man at grips strikes his man once a moment of the field (field_cells.gd rule 1; Mac 2026-11-17: "it
 ## shouldn't take so long to kill", "if they die fast, they'll replace fast"): his blow fells him at army_combat.gd's
-## odds, and the man behind steps into the cell at the next moment.
+## odds, his side's heart this moment (_morale) on it, and the man behind steps into the cell at the next moment.
 func _blows() -> void:
-	var heart := _morale()
+	_morale()
 	for m in cells.men:
 		if not m["fight"] or m["tgt"] == null:
 			continue
@@ -825,7 +1023,7 @@ func _blows() -> void:
 		var r: Dictionary = e["r"]
 		if int(r.get("living", 0)) <= 0 or (r["alive"] as PackedByteArray)[int(e["s"])] == 0:
 			continue
-		var odds := Combat.blow(a, float(heart[int(a["side"])]), String(orders[int(a["side"])]), r, String(orders[int(r["side"])]))
+		var odds := Combat.blow(a, _heart[int(a["side"])], String(orders[int(a["side"])]), r, String(orders[int(r["side"])]))
 		if _rng.randf() < odds:
 			_fell(r, _men_a_figure(r), true, int(e["s"]))
 
@@ -850,7 +1048,7 @@ func _frame(delta: float) -> void:
 	var hi := Vector2(-INF, -INF)
 	for side in _rows():
 		for r in side:
-			if int(r.get("living", 0)) <= 0:
+			if int(r.get("living", 0)) <= 0 or r.get("state_name", "") == "flee":
 				continue
 			var p: Vector3 = (r["node"] as Node3D).global_position
 			var half := Vector2(float(r.get("w", 0.0)), float(r.get("d", 0.0))) * 0.5
@@ -1038,6 +1236,7 @@ func _step_cells(delta: float) -> void:
 	_cell_t -= tick
 	cells.tick()
 	_blows()
+	_rout_check()
 	var by := {}
 	for m in cells.men:
 		var id := int((m["r"] as Dictionary)["id"]) * 2 + int(m["side"])
@@ -1047,7 +1246,7 @@ func _step_cells(delta: float) -> void:
 	for i in 2:
 		for r in (sides[i] as Army).rows():
 			var st := String(r.get("state_name", ""))
-			if st == "hold" or int(r.get("living", 0)) <= 0:
+			if st == "hold" or st == "flee" or int(r.get("living", 0)) <= 0:
 				continue
 			var mine: Array = by.get(int(r["id"]) * 2 + i, [])
 			r["cell_men"] = mine

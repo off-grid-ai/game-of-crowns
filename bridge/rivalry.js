@@ -1,12 +1,13 @@
 // Favour given makes rivals (docs/TENSION.md, rule 2 "someone loses"; CK3's jealous rivals; Mac 2026-11-16: "I can take
 // any action and it doesn't feel like it's that impactful"). An order that warms a great house cools its rival by a share
-// of it: the house it is at war with (Freeciv's diplomacy, read through detail()), which takes it as aid to its foe and
+// of it: the house it is at war with (the one stance, stance.js), which takes it as aid to its foe and
 // cools as much as the other warmed, else its nearest neighbour, seat to seat. The one rule for every order (routes_decree.js) and the words that name it on the order before it is given
 // (counsel.js priced). Numbers: data/rivalry.json.
 
 import fs from "node:fs";
 import { greatHouses } from "./realm.js";
 import { houseFor } from "./narrator.js";
+import * as Stance from "./stance.js";
 
 const R = JSON.parse(fs.readFileSync(new URL("./data/rivalry.json", import.meta.url), "utf8"));
 const seat = (world, pid) => world.cities.find((c) => c.owner === pid && c.capital) ?? world.cities.find((c) => c.owner === pid);
@@ -15,8 +16,7 @@ const seat = (world, pid) => world.cities.find((c) => c.owner === pid && c.capit
 export function rivalOf(ctx, pid) {
   const { world } = ctx;
   const others = greatHouses(world).filter((p) => p.id !== pid);
-  const foes = ctx.detail?.()?.players?.[pid]?.atWarWith ?? [];
-  const foe = others.find((p) => foes.includes(p.id));
+  const foe = others.find((p) => Stance.atWar(ctx, pid, p.id));  // the one stance (stance.js): a truce is never war
   if (foe) return { ...foe, atWar: true };
   const at = seat(world, pid);
   if (!at) return null;

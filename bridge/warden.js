@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import { crownOf, greatHouses } from "./realm.js";
 import { houseFor, cityName } from "./narrator.js";
-import { BANDS } from "./favour.js";
+import { BANDS, UNSET } from "./favour.js";  // UNSET: a house with no favour on the books (no favourOf given)
 import { FAMILIES } from "./lore.js";
 import * as chron from "./chronicles.js";
 import * as Lua from "./lua.js";
@@ -105,7 +105,7 @@ export function refuse(ctx, cmd) {
 // nothing changed yet (routes_decree.js weigh runs it dry). The realm changes in apply.
 export function decree(x) {
   const { cmd, world, cost, pay, owner } = x;
-  const fav = cmd.favourOf ?? (() => 50);
+  const fav = cmd.favourOf ?? (() => UNSET);
   const great = greatHouses(world).filter((p) => p.id !== Number(cmd.to));
   let favour = {};
   if (cmd.action === "warden" && owner && !houseFor(owner).crown && greatHouses(world).some((p) => p.id === owner.id)) favour = { [owner.id]: WARDEN.pick.liege };
@@ -202,8 +202,8 @@ export function sideOf(ctx, e) {
   const tied = ties.find(foe);
   if (tied != null) return [tied, "tie"];
   if (alive(world, e.house) && !houseFor(world.players.find((p) => p.id === e.house)).wild) return [e.house, "old"];
-  const cold = greatHouses(world).filter((p) => p.id !== e.house && (foe(p.id) || (favourOf?.(p.id) ?? 50) < R.coldBelow))
-    .sort((a, b) => (favourOf?.(a.id) ?? 50) - (favourOf?.(b.id) ?? 50))[0];
+  const cold = greatHouses(world).filter((p) => p.id !== e.house && (foe(p.id) || (favourOf?.(p.id) ?? UNSET) < R.coldBelow))
+    .sort((a, b) => (favourOf?.(a.id) ?? UNSET) - (favourOf?.(b.id) ?? UNSET))[0];
   return cold ? [cold.id, "cold"] : null;
 }
 

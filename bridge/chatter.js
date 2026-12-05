@@ -15,6 +15,8 @@ import path from "node:path";
 // What a town says about the King and its own state (the crowd thinks out loud).
 const THOUGHTS = JSON.parse(fs.readFileSync(new URL("./data/thoughts.json", import.meta.url), "utf8"));
 import { cityName } from "./narrator.js";
+import * as Happen from "./happen.js";
+import * as Regard from "./regard.js";
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 // A rumour's gist, for a bond's note: its "they say" and end stop dropped, at most 60 letters.
@@ -54,7 +56,7 @@ class Store {
 
   bond(id, other, d) {
     this.of()?.bond(id, other, d);
-    return this.get(id)?.bonds?.[other] ?? null;
+    return Regard.has(id, other) ? Regard.of(id, other) : null;  // the one relation store (regard.js)
   }
 
   // Their belief, in the words they heard it in; a retelling replaces their older version.
@@ -122,6 +124,9 @@ export class Chatter {
     this.talks = saved.talks ?? [];      // recent conversations, newest last
     this.heard = saved.heard ?? {};
     this.minds = new Store(ctx.minds, this.heard, ctx.turn);
+    // A town falling into hunger, siege or a levy becomes its talk: the one stream's happening (happen.js
+    // watchTowns detects it), not a detector of chatter's own.
+    Happen.on("chatter", (ev) => { if (ev.source === "state" && ev.city != null && THOUGHTS.on && THOUGHTS[ev.kind]) this.think(ev.city, pick(THOUGHTS[ev.kind])); });
     // Cold towns gossip by rules, and travellers walk the roads, whether or not anyone watches.
     this.timer = setInterval(() => this.idle(), 60000);
     this.timer.unref?.();
@@ -246,7 +251,8 @@ export class Chatter {
   idle() {
     try {
       const turn = this.ctx.turn();
-      this.fromState(this.ctx.world());  // a town's hunger, siege or levy becomes its talk
+      Happen.watchTowns(this.ctx.world());  // a town's riot, hunger, siege or levy is a happening (its talk: the "chatter" listener)
+      Happen.pump();  // and word that has reached other towns by now is heard there
       this.travel(turn);
       // Old news stops travelling: only rumours heard in the last few seasons are told on.
       const live = Object.keys(this.heard).filter((id) => this.minds.rumours(id).some((b) => turn - (b.heard ?? 0) <= STALE));
@@ -279,19 +285,6 @@ export class Chatter {
     return this.think(ruling.city, line);
   }
 
-  // What a town's state says before any number does: hunger, siege, a levy (once per spell).
-  fromState(world) {
-    if (!THOUGHTS.on) return;
-    const seen = (this.stateSeen ??= {});
-    for (const c of world?.cities ?? []) {
-      for (const [kind, on] of [["hunger", c.famine], ["siege", c.besieged], ["levy", (c.levy ?? 0) > 0]]) {
-        const key = `${c.id}:${kind}`;
-        if (on && !seen[key]) { seen[key] = true; this.think(c.id, pick(THOUGHTS[kind])); }
-        else if (!on) delete seen[key];
-      }
-    }
-  }
-
   // One of the town's folk takes it up; travellers carry it on from there.
   think(city, text) {
     const folk = (this.minds.town(city) ?? []).filter(Boolean);
@@ -322,6 +315,7 @@ export class Chatter {
 
   stop() {
     clearInterval(this.timer);
+    Happen.on("chatter", null);
   }
 
   // The routes, for server.js.

@@ -1,12 +1,13 @@
 // A house's own occasions, lesser matters raised in turn: loyalty unrewarded, an heir of age to wed.
 import { Matter, MATTERS } from "./matter.js";
 import { matchFor } from "./choices.js";
+import { isLoyal } from "../favour.js";
 
 export class Loyal extends Matter {
   static kind = "loyal";
   static lesser = true;
   find(ctx, s) {
-    const loyal = s.great.filter((p) => ctx.favourOf(p.id) >= 75 && s.seatOf(p.id)).sort((a, b) => ctx.favourOf(b.id) - ctx.favourOf(a.id))[0];
+    const loyal = s.great.filter((p) => isLoyal(ctx.favourOf(p.id)) && s.seatOf(p.id)).sort((a, b) => ctx.favourOf(b.id) - ctx.favourOf(a.id))[0];
     return loyal ? [{ urgency: 30, subject: loyal.id, city: s.seatOf(loyal.id).id, text: `${loyal.house.name} has served you well`, why: `Favour ${Math.round(ctx.favourOf(loyal.id))}: they answer every summons. Loyalty left unrewarded cools, and the other houses watch what it earns.` }] : [];
   }
   answers(ctx, s, m) {

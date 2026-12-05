@@ -41,7 +41,7 @@ import * as Aftermath from "./aftermath.js";
 import { houseFor, cityName } from "./narrator.js";
 import { say } from "./say.js";
 import { decree, clampFavour } from "./crown.js";
-import { BANDS, IDLE, TURN } from "./favour.js";
+import { BANDS, IDLE, TURN, band } from "./favour.js";
 import { calendar, isYearEnd, isYearStart } from "./calendar.js";
 import { isWatched } from "./claude.js";
 import * as Weather from "./weather.js";
@@ -258,7 +258,7 @@ export function collectTithe(ctx, turn) {
     const pain = (deeds._tithe ??= {});
     pain[p.id] = (pain[p.id] ?? 0) + wear;
     if (isYearEnd(turn)) { if (pain[p.id] >= 3) ctx.recordDeed(p.id, -pain[p.id], "the royal tithe", turn - 1); pain[p.id] = 0; }
-    if (before >= 20 && favour[p.id] < 20) {
+    if (band(before) !== "angry" && band(favour[p.id]) === "angry") {  // fallen into the angry band (favour.js)
       const why = ctx.causeOf(p.id);
       record({ turn, kind: "unrest", text: `${houseFor(p).name} speaks openly against the crown. Their loyalty hangs by a thread.${why ? ` They have not forgotten ${why}.` : ""}` });
     }

@@ -30,6 +30,7 @@ extends Node
 ##   voice_bus() -> String   "Voice": set the voice player's bus to this.
 ##   set_volume(bus: String, linear: float) / volume(bus) -> float
 
+const Assets := preload("res://scripts/assets.gd")  # the one way to read (a ticket): the beds and the music
 const Ticker := preload("res://scripts/ticker.gd")  # the one tick (P4): called at its relevance tier's rate, with the time since its last call
 const ROOT := "res://assets/audio/"
 const BUSES := {"Music": -6.0, "Ambience": -4.0, "SFX": -2.0, "Voice": 0.0, "UI": -8.0}
@@ -220,7 +221,7 @@ static func town_sounds(id: int, town: Node) -> Dictionary:
 	var trades: Array = (town.get_meta("trades", []) as Array).map(func(t): return String(t.get("component", ""))) if town else []
 	return {"size": int(c.get("size", 1)), "market": places.has("market"), "tavern": places.has("tavern") or "alehouse" in trades,
 		"church": places.has("sept"), "forge": "forge" in trades or "armoury" in trades,
-		"siege": bool(st.town(id).get_var(&"besieged", false)), "north": int(c.get("y", 999)) < 25}
+		"siege": preload("res://scripts/awareness.gd").city_in(c, "siege"), "north": int(c.get("y", 999)) < 25}  # the bridge's one decision (view.js states)
 
 
 func set_view(zoom_distance: float, near_town: Dictionary, season: String, night: bool, weather := "clear") -> void:
@@ -476,6 +477,8 @@ func _mix_beds(delta: float) -> void:
 		if bed.is_empty():
 			if want < 0.01:
 				continue
+			if not _read(BEDS[name][0]):
+				continue  # read on the loader threads first: the bed comes in from silence once it is in
 			var s: AudioStream = _load(BEDS[name][0], true)
 			if s == null:
 				continue
@@ -614,6 +617,12 @@ func _current_mood() -> String:
 
 func _tick_music(delta: float) -> void:
 	var want := _current_mood()
+	if not _track_wait.is_empty():
+		if _track_wait[0] != want:
+			_track_wait = []  # the mood moved on while its piece was read
+		elif _read("music/%s.ogg" % _track_wait[1]):
+			_start_track(want, float(_track_wait[2]))
+			return
 	var cur := _music[_music_on]
 	if want != _playing_mood:
 		# A new mood cuts in now (a quick fade for battle, a slow one otherwise).
@@ -630,6 +639,7 @@ func _tick_music(delta: float) -> void:
 
 
 var _fading := false
+var _track_wait: Array = []  # [mood, piece, fade]: the piece picked, read on the loader threads before it starts (_read)
 
 
 func _start_track(m: String, fade: float) -> void:
@@ -642,6 +652,12 @@ func _start_track(m: String, fade: float) -> void:
 		_fade_player(old, -80.0, fade, true)
 		return
 	var pick: String = pool[_rng.randi() % pool.size()]
+	if not _track_wait.is_empty() and _track_wait[0] == m and pool.has(_track_wait[1]):
+		pick = _track_wait[1]  # the piece already picked for this mood, now read
+	if not _read("music/%s.ogg" % pick):
+		_track_wait = [m, pick, fade]  # started by _tick_music once it is in
+		return
+	_track_wait = []
 	var s: AudioStream = _load("music/%s.ogg" % pick)
 	if s == null:
 		return
@@ -713,12 +729,34 @@ func _bus(name: String, db: float, send := "Master") -> void:
 	AudioServer.set_bus_volume_db(i, db)
 
 
+## A long sound (a bed, a piece of music: seconds to minutes of audio) asked of the pipeline (an Assets ticket,
+## assets.gd) and read on Jobs' loader threads; true once _load can take it without reading on the main thread.
+## Asked tick by tick by the bed's mix and the music, which wait for it (2026-12-05 battle gate: soundscape 120 ms in
+## the 3.5 s towns.read frame, a bed or a piece read in load() as it came in).
+func _read(rel: String) -> bool:
+	var path := ROOT + rel
+	if _cache.has(rel) or _cache.has(rel + "#loop") or not ResourceLoader.exists(path):
+		return true
+	var t: RefCounted = _reading.get(path)
+	if t == null:
+		t = Assets.want(PackedStringArray([path]))
+		_reading[path] = t
+	return t.done()
+
+
+var _reading := {}  # path -> its ticket while a long sound is read (_read); let go once _load has kept it
+
+
 func _load(rel: String, loop := false) -> AudioStream:
 	var key := rel + ("#loop" if loop else "")
 	if _cache.has(key):
 		return _cache[key]
 	var s: AudioStream = null
-	if ResourceLoader.exists(ROOT + rel):
+	var t: RefCounted = _reading.get(ROOT + rel)
+	if t != null and t.done():
+		s = t.of(ROOT + rel) as AudioStream  # read ahead by _read: the pipeline's copy, as load() would give
+		_reading.erase(ROOT + rel)
+	elif ResourceLoader.exists(ROOT + rel):
 		s = load(ROOT + rel)
 	elif rel.ends_with(".ogg") and FileAccess.file_exists(ROOT + rel):
 		s = AudioStreamOggVorbis.load_from_file(ROOT + rel)  # a sound not imported yet (sounds.json's new ones): read as it is

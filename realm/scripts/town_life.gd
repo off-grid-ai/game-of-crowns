@@ -201,6 +201,14 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 
 
+## The town's states as the bridge decided them (cities[].states, view.js townStates), or an older bridge's flags
+## read as those states (Awareness.city_in).
+static func _decided(c: Dictionary) -> Array:
+	if String(c.get("state", "")) != "" and c.get("states") is Array:
+		return c["states"]
+	return ["sacked", "riot", "hunger", "plague", "siege", "war", "mourning", "feast", "dread", "prosperous"].filter(func(k): return Awareness.city_in(c, k))
+
+
 ## Whether a staging paused over frames should stop: its town gone or dressed anew meanwhile. Untyped: after an await
 ## either may already be freed, and a freed node handed to a typed argument is a script error, not a 'gone'.
 static func _gone(root: Variant, life: Variant) -> bool:
@@ -212,14 +220,15 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_town_on = minds_on(int(c.get("id", -1)))
 	_town_id = int(c.get("id", -1))
 	# Its people dressed as its rank and holder dress them (people.gd cloth_pick).
-	_people.dress_for(String(root.get_meta("rank", "town")), Color.from_string(String(house.get("color", "")), Color(0, 0, 0, 0)), bool(c.get("grief", false)))
-	# Freeciv's own word that the town starved this season. An empty food store
-	# alone isn't hunger: a town that just grew, or holds steady, sits at zero.
-	var hungry: bool = c.get("famine", false)
+	_people.dress_for(String(root.get_meta("rank", "town")), Color.from_string(String(house.get("color", "")), Color(0, 0, 0, 0)), Awareness.city_in(c, "mourning"))
+	# The town's hunger as the bridge decided it (view.js townStates: Freeciv's famine, or the King's siege starving it).
+	# An empty food store alone isn't hunger: a town that just grew, or holds steady, sits at zero.
+	var hungry := Awareness.city_in(c, "hunger")
 	var kind := String(c.get("buildingKind", ""))
 	var building := String(c.get("building", ""))
 	var progress := float(c.get("progress", 0.0))
-	var sig := "%s|%s|%s|%s|%s|%s|%s|%s|%s" % [kind, building, hungry, c.get("celebrating", false), c.get("disorder", false), c.get("atWar", false), c.get("grief", false), c.get("prosperity", false), c.get("grasping", false)]
+	# The town's states as the bridge decided them once (cities[].state/states, view.js townStates), in its order.
+	var sig := "%s|%s|%s|%s|%s|%s" % [kind, building, String(c.get("state", "")), ",".join(PackedStringArray(_decided(c))), hungry, c.get("grasping", false)]
 	sig += "|%s" % c.get("plague", false)  # a sick town's life changes (town_scenes.json plague)
 	# The working buildings' life changes with a levy and a low granary too, and when the town agent lists its buildings.
 	var now_states := _states(c)
@@ -377,7 +386,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	life.set_meta("size", int(c.get("size", 1)))
 	life.set_meta("town_id", _town_id)
 	life.set_meta("house", house)
-	life.set_meta("dress", [String(root.get_meta("rank", "town")), Color.from_string(String(house.get("color", "")), Color(0, 0, 0, 0)), bool(c.get("grief", false))])
+	life.set_meta("dress", [String(root.get_meta("rank", "town")), Color.from_string(String(house.get("color", "")), Color(0, 0, 0, 0)), Awareness.city_in(c, "mourning")])
 	root.set_meta("keepers", {})
 	await _dress(root, life, center, c, rng, house)  # each stall and each mood's dressing its own step
 	await _pace("dress")  # the town's working life when this frame's share is spent, its scenes after (staged over frames)
@@ -418,8 +427,8 @@ func _cast_facts(root: Node3D, c: Dictionary, kind: String, building: String) ->
 	var works := Works.states(c, _town_id)
 	works.sort()
 	var ruling: String = (c.get("ruling") as Dictionary).get("kind", "") if c.get("ruling") is Dictionary else ""
-	return [kind, building, bool(c.get("famine", false)), bool(c.get("atWar", false)), bool(c.get("grief", false)),
-		bool(c.get("prosperity", false)), bool(c.get("grasping", false)), ",".join(works),
+	return [kind, building, Awareness.city_in(c, "hunger"), Awareness.city_in(c, "war"), Awareness.city_in(c, "mourning"),
+		Awareness.city_in(c, "prosperous"), bool(c.get("grasping", false)), ",".join(works),
 		",".join(royal_done_of(int(c.get("id", -1)))), ruling, hash(root.get_meta("works", {}))]
 
 
@@ -1303,9 +1312,11 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	var well: Vector3 = places.get("well", Vector3(0.4, 0, 0.4))
 	# At every stall's front: what it has to sell, or that it has nothing.
 	var goods: Array = []
-	if c.get("prosperity", false) or ("relief" in Works.states(c, _town_id) and bool(Data.value("moods", "relief.goods", false))):
+	# The stall goods ladder off the bridge's one decision (view.js townStates; Awareness.city_in): plenty in good times
+	# (or the King's relief), shut or sold out in hunger, war or mourning.
+	if Awareness.city_in(c, "prosperous") or ("relief" in Works.states(c, _town_id) and bool(Data.value("moods", "relief.goods", false))):
 		goods = ["FarmCrate_Apple", "FarmCrate_Carrot", "Barrel_Apples", "Coin_Pile"]
-	elif c.get("famine", false) or c.get("atWar", false) or c.get("grief", false):
+	elif Awareness.city_in(c, "hunger") or Awareness.city_in(c, "war") or Awareness.city_in(c, "mourning"):
 		goods = ["FarmCrate_Empty", "Crate_Wooden"]  # shut or sold out
 	for st in stalls:
 		await _pace("dress")  # each stall's goods their own step
@@ -1328,7 +1339,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	await _pace("dress")
 	if _gone(root, life):
 		return
-	if c.get("atWar", false):
+	if Awareness.city_in(c, "war"):
 		# A barricade cart across the road in, weapons stacked, and more of the watch.
 		var cart: Node3D = Real.make(Real.one("cart"))
 		var cart_at := _spot(center, edge * 1.2, _fires(life), life.get_meta("standing"), 0.3)  # the nearest open ground to the way in
@@ -1357,7 +1368,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	await _pace("dress")
 	if _gone(root, life):
 		return
-	if c.get("grief", false):
+	if Awareness.city_in(c, "mourning"):
 		# Mourners gathered at the well, candles set down; at a fountain, round its rim, outside the basin
 		# (moods.json centre.mourners, centre.candles: past its real radius).
 		var basin := centre_reach(root)
@@ -1367,7 +1378,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	await _pace("dress")
 	if _gone(root, life):
 		return
-	if c.get("prosperity", false):
+	if Awareness.city_in(c, "prosperous"):
 		# One more stall in good times, by the well, heaped with produce.
 		var extra := _off_centre(root, well + side * 0.38, float(Data.num("moods", "centre.stall", 0.2)))  # the canopy clear of a fountain's rim
 		var stall: Node3D = Real.make(Real.one("market_stall"))  # the market's own stall (assets.json market_stall), as towns.gd's

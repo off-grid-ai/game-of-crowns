@@ -244,7 +244,7 @@ static func dress(host: Node, main: Node, xf: Transform3D, sp: Dictionary, colou
 		var b: Vector3 = keep_foot + lane
 		var s: Node3D = put.call(people.make(rng, "peasant", Color.WHITE, "adult", "", "female" if water else "male"), a.lerp(b, rng.randf()))
 		await host.paced()  # castle_life.gd: the one staging budget (view_tier.gd stage_ms)
-		_shuttle(s, a, b, "Carrying" if water else "Box_Walk", rng, float(Sv.get("pace", 0.17)), i * 2.0)
+		_shuttle(s, a, b, "Carrying" if water else "Box_Walk", rng, float(Sv.get("pace", Data.num("gait", "person.walk", 0.17))), i * 2.0)
 
 	# Grooms leading horses between the gate and the stables corner.
 	var Gr: Dictionary = K.get("grooms", {})
@@ -285,6 +285,7 @@ static func _shuttle(f: Node3D, a: Vector3, b: Vector3, clip: String, rng: Rando
 	var m: Node = Mover.of(f)
 	m.speed = maxf(pace * float(Data.num("people", "readable", 1.0)), 0.01)
 	m.clip = clip
+	f.set_meta(&"skittish", true)  # a servant runs from danger and takes the round up again (castle_life.rounds, danger.gd)
 	var rest := ["PickUp_Table"] if clip != "Walk" else ["Idle"]
 	if led:  # stood at their side to begin with (castle_life.LED_SIDE), facing the way they first go
 		var way := b - f.global_position

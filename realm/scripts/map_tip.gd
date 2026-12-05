@@ -90,13 +90,13 @@ func _town(c: Dictionary) -> String:
 	elif not house.is_empty():
 		var held := _w("held", {"house": String(house.get("name", ""))})
 		if pl.get("favour") != null and not bool(house.get("wild", false)):
-			held += ", %s" % Awareness.mood_of(float(pl["favour"])).to_lower()  # how the house stands toward the crown
+			held += ", %s" % Awareness.word_of(pl).to_lower()  # how the house stands toward the crown
 		parts.append(held)
 	var st: Node = Awareness.store()
 	var id := int(c.get("id", -1))
 	if st and bool(st.town(id).get_var(&"besieged", false)):
 		parts.append(_w("besieged"))
-	if bool(c.get("famine", false)):
+	if "hunger" in (c.get("states", []) as Array) if c.get("states") is Array else bool(c.get("famine", false)):  # the bridge's one decision (view.js states)
 		parts.append(_w("hungry"))
 	if bool(c.get("plague", false)):
 		parts.append(_w("closed") if bool(c.get("closed", false)) else _w("sick"))

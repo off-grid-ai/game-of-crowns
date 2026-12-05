@@ -540,9 +540,9 @@ func _first_council() -> void:
 			cold = p
 	var lines := PackedStringArray()
 	if not warm.is_empty():
-		lines.append(String(w.get("friend", "")).replace("{house}", String(warm["house"].get("name", ""))).replace("{mood}", Awareness.mood_of(float(warm["favour"])).to_lower()))
+		lines.append(String(w.get("friend", "")).replace("{house}", String(warm["house"].get("name", ""))).replace("{mood}", Awareness.word_of(warm).to_lower()))
 	if not cold.is_empty() and cold != warm:
-		lines.append(String(w.get("foe", "")).replace("{house}", String(cold["house"].get("name", ""))).replace("{mood}", Awareness.mood_of(float(cold["favour"])).to_lower()))
+		lines.append(String(w.get("foe", "")).replace("{house}", String(cold["house"].get("name", ""))).replace("{mood}", Awareness.word_of(cold).to_lower()))
 	var rival: Dictionary = st.rec("rival", {}) if st and st.rec("rival") is Dictionary else {}
 	if not rival.is_empty():
 		lines.append(String(w.get("rival", "")).replace("{king}", String(rival.get("king", ""))).replace("{realm}", String(rival.get("realm", ""))).replace("{edge}", String(rival.get("edge", ""))))

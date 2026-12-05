@@ -281,6 +281,12 @@ func mind_line(person: Node3D, better := Callable()) -> Dictionary:
 	return {"trade": trade, "line": line.replace("{king}", _king_of(person)), "own": false, "topic": topic}
 
 
+## The bridge's town state (/world cities[].state) as the talk's topic (MIND_LINES): the street talks of what the town
+## is going through first. calm, dread and prosperous fall through to the King's tithe and the season.
+const STATE_TOPIC := {"sacked": "grief", "riot": "riot", "hunger": "hunger", "plague": "grief", "siege": "war", "war": "war",
+	"mourning": "grief", "feast": "feast"}
+
+
 ## What the person is thinking about: news they saw or heard (their mind's
 ## memory), else what their town is going through, else the season.
 func _topic_of(person: Node3D, town: int) -> String:
@@ -293,16 +299,10 @@ func _topic_of(person: Node3D, town: int) -> String:
 				if t != "":
 					return t
 	var c: Dictionary = towns.towns.get(town, {}).get("data", {}) if towns else {}
-	if c.get("disorder", false):
-		return "riot"
-	if c.get("famine", false):
-		return "hunger"
-	if c.get("atWar", false):
-		return "war"
-	if c.get("grief", false):
-		return "grief"
-	if c.get("celebrating", false):
-		return "feast"
+	# The town's own state, the bridge's one decision (/world cities[].state, view.js townStates), in the talk's topics.
+	var topic := String(STATE_TOPIC.get(String(c.get("state", "")), ""))
+	if topic != "":
+		return topic
 	if c.get("grasping", false):
 		return "king"
 	var season := String(villagers.terrain.season) if villagers and "terrain" in villagers and villagers.terrain else ""

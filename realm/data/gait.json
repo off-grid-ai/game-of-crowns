@@ -1,0 +1,7 @@
+{
+ "_": "How fast each kind of body goes, world units a second (duplication audit E6: the one table for the paces that were literals in npc_mind.gd, town_scenes.gd, horse.gd). walk: an unhurried walk (people.gd WALK_PACE's clip); run: a run (npc_mind.gd Flee and anyone hurrying); panic: the run from danger (danger.gd bolt and npc_mind.gd Flee: the same for every body of a kind, whoever raised it). person: townsfolk and travellers on foot. horse: horse.gd's gaits by speed (it picks its clip from how fast it is carried). beast: a flock or a plough team (field_work.gd) bolting. cart: a carter turning back on the road from danger (traffic.gd).",
+ "person": { "walk": 0.17, "run": 0.42, "panic": 0.42 },
+ "horse": { "walk": 0.2, "trot": 0.42, "canter": 0.62, "gallop": 0.9, "panic": 0.62 },
+ "beast": { "walk": 0.05, "panic": 0.2 },
+ "cart": { "walk": 0.22, "panic": 0.3 }
+}

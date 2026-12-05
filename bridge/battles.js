@@ -3,7 +3,7 @@
 // beside that tile were the beaten side, and the nearest other house with men beside it the victors. Many
 // companies killed on one tile in one season are one battle: their scene is kept and its fallen counted up.
 // The view stages it (scenes.gd: a field battle sized from these men, ending as Freeciv decided).
-import { HOSTS, menOf, homeward } from "./hosts.js";
+import { HOSTS, menOf, homeward, morale, routs, routAt } from "./hosts.js";
 import { CIVILIAN } from "./campaigns.js";
 import { houseName } from "./realm.js";
 import { cityName } from "./narrator.js";
@@ -23,8 +23,11 @@ export function struck(ev, turn) {
 
 // The battle's fields for a company killed at (x, y), owned by `owner`: {x, y, owner (the beaten), victor
 // (-1 when no one is there), men: [the beaten's men, the victors' men], kinds: [the beaten's unit types, the
-// victors'], fallen: companies killed}. world is the realm as last read (the fight's men still in it).
-export function fields(world, ev) {
+// victors'], fallen: companies killed, morale: [the beaten's, the victors'] (0..1), heart: [..] (the blow multiplier),
+// routing: [..] (the one rout rule), routAt: {morale, share} (its thresholds)}: hosts.js morale and routs, the same
+// numbers the host card shows, so the realm's field fights at them and breaks by the same rule. world is the realm as
+// last read (the fight's men still in it); meta gives supply, the battle record and the named men.
+export function fields(world, ev, meta = null) {
   const at = { x: Number(ev.x), y: Number(ev.y) };
   const owner = Number(ev.owner);
   const units = (world?.units ?? []).filter(soldier);
@@ -48,10 +51,19 @@ export function fields(world, ev) {
   if (hit && !won.some((u) => u.type === hit.unit)) won.push({ type: hit.unit });
   // The killed company is counted even when the reading no longer holds it.
   const lost = Math.max(1, beaten.length);
+  const men = [lost * HOSTS.men, Math.max(won.length, victor >= 0 ? 1 : 0) * HOSTS.men];
+  // Each side's heart against the other (the killed company counted among the beaten, as it fought).
+  const ctx = { world, meta };
+  const us = [beaten.length ? beaten : [{ type: ev.unit, owner }], won.map((u) => (u.owner != null ? u : { ...u, owner: victor }))];
+  const none = { morale: null, heart: null };  // no men on that side known (no victor): nothing to read
+  const m = [0, 1].map((i) => us[i].length ? morale(ctx, { owner: i ? victor : owner, units: us[i] }, us[1 - i].length ? { owner: i ? owner : victor, units: us[1 - i] } : null) : none);
+  const killed = menOf({ type: ev.unit });
   return {
-    x: at.x, y: at.y, owner, victor, fallen: 1, unit: ev.unit,
-    men: [lost * HOSTS.men, Math.max(won.length, victor >= 0 ? 1 : 0) * HOSTS.men],
+    x: at.x, y: at.y, owner, victor, fallen: 1, unit: ev.unit, men,
     kinds: [beaten.length ? beaten.map((u) => u.type) : [ev.unit], won.map((u) => u.type)],
+    morale: m.map((x) => x.morale), heart: m.map((x) => x.heart),
+    routing: [routs({ morale: m[0].morale ?? 1, men: men[0], lost: killed }), routs({ morale: m[1].morale ?? 1 })],
+    routAt: routAt(),
   };
 }
 
@@ -69,11 +81,14 @@ export function card(meta, world, f, turn, crownId) {
     const near = (world?.cities ?? []).map((t) => [t, cheb(t, f)]).filter(([, d]) => d <= 4).sort((a, b) => a[1] - b[1])[0];
     c = { id: `${turn}-${f.x}-${f.y}`, turn, date: calendar(turn).text, x: f.x, y: f.y,
       place: near ? (near[1] === 0 ? `at ${cityName(near[0].id)}` : `near ${cityName(near[0].id)}`) : "in the open field", sides: [] };
-    meta.battles = [...cards, c].slice(-(HOSTS.battles?.keep ?? 12));
+    meta.battles = [...cards, c].slice(-HOSTS.battles.keep);
   }
   const side = (pid, kinds) => {
     let s = c.sides.find((x) => x.house === pid);
     if (!s) { s = { house: pid, name: houseName(world, pid, "Men without banners"), men: 0, lost: 0, kinds: [] }; c.sides.push(s); }
+    // Its heart on the field (hosts.js morale): the lowest the field has shown, as the fight wears it down.
+    const at = pid === f.owner ? 0 : 1;
+    if (f.morale?.[at] != null) { s.morale = Math.min(s.morale ?? 1, f.morale[at]); s.heart = Math.min(s.heart ?? Infinity, f.heart[at]); }
     s.men = Math.max(s.men, kinds.reduce((t, k) => t + menOf({ type: k }), 0));
     s.kinds = [...new Set([...s.kinds, ...kinds])];
     return s;
@@ -83,6 +98,7 @@ export function card(meta, world, f, turn, crownId) {
   beaten.men = Math.max(beaten.men, beaten.lost);
   if (f.victor >= 0) side(f.victor, f.kinds[1]);
   c.sides.sort((a, b) => (b.house === crownId) - (a.house === crownId));
+  for (const s of c.sides) s.routing = routs(s);  // the one rout rule, on its morale and its losses
   const share = (s) => s.lost / Math.max(1, s.men);
   c.victor = [...c.sides].sort((a, b) => share(a) - share(b))[0].house;
   c.crown = c.victor === crownId ? "won" : "lost";
@@ -125,19 +141,19 @@ export function season(ctx, turn) {
       s.lord = { name: lord.name, fate, odds };
       const where = c.place ?? "in the field";
       if (fate === "slain") {
-        record({ turn, kind: "battle", text: `${lord.name} of ${lord.house} is cut down ${where}, under his own banner.`, odds });
+        record({ turn, kind: "battle", by: c.victor, on: s.house, text: `${lord.name} of ${lord.house} is cut down ${where}, under his own banner.`, odds });
         court.die(lord, turn, world);
       } else if (fate === "taken") {
         const house = world?.players?.find((p) => p.id === s.house);
         const ransom = Math.max(0, Math.min(F.ransom, Math.floor(house?.gold ?? 0)));
         if (ransom > 0) send(`lua cmd ${Lua.pay(s.house, c.victor, ransom)}`);
         court.remember(lord.id, `I was taken ${where}, and my house paid ${ransom} gold to have me back.`);
-        record({ turn, kind: "battle", text: `${lord.name} of ${lord.house} is taken ${where}${ransom ? `, and ransomed home for ${ransom} gold` : ""}.`, odds });
+        record({ turn, kind: "battle", by: c.victor, on: s.house, text: `${lord.name} of ${lord.house} is taken ${where}${ransom ? `, and ransomed home for ${ransom} gold` : ""}.`, odds });
       } else if (fate === "wounded") {
         court.remember(lord.id, `I was wounded ${where}. I still feel it when it rains.`);
-        record({ turn, kind: "battle", text: `${lord.name} of ${lord.house} is carried from the field ${where}, wounded.`, odds });
+        record({ turn, kind: "battle", by: c.victor, on: s.house, text: `${lord.name} of ${lord.house} is carried from the field ${where}, wounded.`, odds });
       }
-      else record({ turn, kind: "battle", text: `${lord.name} of ${lord.house} escapes ${where}, and rides home with what is left of his host.`, odds });
+      else record({ turn, kind: "battle", by: c.victor, on: s.house, text: `${lord.name} of ${lord.house} escapes ${where}, and rides home with what is left of his host.`, odds });
       if (fate !== "slain") court.save?.(lord);
     }
   }
@@ -156,26 +172,28 @@ function reward(ctx, c) {
   const gold = Math.round(fell * R.perMan), captives = Math.round(fled * R.captives);
   c.reward = { gold, captives, town: c.place ?? null };
   if (gold > 0) ctx.send(`lua cmd ${Lua.gold(crownId, gold)}`);
-  if (gold || captives) ctx.record({ turn: c.turn + 1, kind: "battle", text: `The field ${c.place ?? "in the open"} is the King's: ${gold} gold from the fallen${captives ? `, and ${captives} taken alive` : ""}.` });
+  if (gold || captives) ctx.record({ turn: c.turn + 1, kind: "battle", by: crownId, on: beaten[0]?.house ?? null, text: `The field ${c.place ?? "in the open"} is the King's: ${gold} gold from the fallen${captives ? `, and ${captives} taken alive` : ""}.` });
 }
 
-// Panic spreads (casebook, War: morale is contagious; Total War's routs that carry the line): a side that lost
-// battles.panic.share of its men or more on a field, its other companies in the open within panic.radius break, each
-// with panic.chance, and go home (hosts.js homeward: walked to their seat and disbanded into its work). Said once.
+// Panic spreads (casebook, War: morale is contagious; Total War's routs that carry the line): a side that routs on a
+// field (the one rout rule, hosts.js routs: its morale under morale.rout.morale or morale.rout.share of its men lost),
+// its other companies in the open within battles.panic.radius break, each with panic.chance, and go home (hosts.js
+// homeward: walked to their seat and disbanded into its work). Said once.
 function panic(ctx, c, s, turn) {
-  const P = HOSTS.battles?.panic;
-  if (!P || s.lost / Math.max(1, s.men) < P.share) return;
+  const P = HOSTS.battles.panic;
+  if (!routs(s)) return;
+  s.routing = true;
   const towns = new Set((ctx.world?.cities ?? []).map((t) => `${t.x},${t.y}`));
   const near = (ctx.world?.units ?? []).filter((u) => u.owner === s.house && soldier(u) && cheb(u, c) <= P.radius && !towns.has(`${u.x},${u.y}`) && Math.random() < P.chance);
   if (!near.length) return;
   homeward(ctx, { owner: s.house, units: near.map((u) => u.id) }, ctx.send);
   s.routed = near.length;
-  ctx.record({ turn, kind: "battle", text: `The rout ${c.place ?? "in the field"} spreads: ${near.length} more ${near.length === 1 ? "company" : "companies"} of ${s.name} throw down their banners and make for home.` });
+  ctx.record({ turn, kind: "battle", by: c.victor, on: s.house, text: `The rout ${c.place ?? "in the field"} spreads: ${near.length} more ${near.length === 1 ? "company" : "companies"} of ${s.name} throw down their banners and make for home.` });
 }
 
 // The battle cards for /world: the King's battles of the last hosts.json battles.recent seasons, the newest first.
 export function cards(meta, turn) {
-  return (meta?.battles ?? []).filter((b) => b.turn >= (turn ?? 0) - (HOSTS.battles?.recent ?? 2)).slice().reverse();
+  return (meta?.battles ?? []).filter((b) => b.turn >= (turn ?? 0) - HOSTS.battles.recent).slice().reverse();
 }
 
 // The battle already told this season on this tile, if there is one: it takes the new company's fall. Always two
@@ -213,6 +231,18 @@ export function merge(scenes, f, turn) {
     const army = same.armies[side].find((a) => a[0] === pid);
     if (army) army[1] = mostOf(army[1], f.kinds?.[i] ?? []);
     else if (pid >= 0) same.armies[side].push([pid, [...(f.kinds?.[i] ?? [])]]);
+  }
+  // Each side's heart: the lowest seen on the field (hosts.js morale); routing once either fall said so.
+  if (f.morale) {
+    same.morale ??= [null, null]; same.heart ??= [null, null]; same.routing ??= [false, false];
+    for (let i = 0; i < 2; i++) {
+      const side = at[i];
+      if (f.morale[i] == null) continue;
+      same.morale[side] = Math.min(same.morale[side] ?? f.morale[i], f.morale[i]);
+      same.heart[side] = Math.min(same.heart[side] ?? f.heart[i], f.heart[i]);
+      same.routing[side] = Boolean(same.routing[side] || f.routing?.[i]);
+    }
+    same.routAt = f.routAt;
   }
   same.fallen = (same.fallen ?? 1) + 1;
   if (same.victor < 0 && !flip) same.victor = f.victor;

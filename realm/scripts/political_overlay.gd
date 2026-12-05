@@ -58,7 +58,7 @@ func _set_politics(players: Array, colour: Dictionary, by_name: Dictionary, kin:
 		if id < 0 or id >= 64:
 			continue
 		hold[id] = hold_of(p)
-		var foes: Array = p.get("atWarWith", [])
+		var foes: Array = preload("res://scripts/awareness.gd").foes_of(p)  # the one stance (bridge stance.js via /world stance): a truce is never war
 		if not foes.is_empty() and colour.has(int(foes[0])):
 			var c: Color = colour[int(foes[0])]
 			lean[id] = Vector3(c.r, c.g, c.b)

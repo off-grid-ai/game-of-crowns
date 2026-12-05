@@ -17,7 +17,8 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 ## Everyone is an agent on LimboAI: a posted person gets their post's mind (npc_mind.gd), a walker one of the
 ## tasks below (a beat, an errand, a chase, a dog's day, the cart's round, a funeral's file, a march out), and
 ## every walk goes by the Mover (mover.gd). News on the bus (awareness.gd stimulus) turns the passing scenes' people
-## (flee, gather, kneel, cheer); posted minds hear it themselves (npc_mind React).
+## (gather, kneel, cheer); a danger's running is Danger's (happen.gd posts it there; everyone within its reach runs by
+## the one Flee, npc_mind.gd); posted minds hear the rest themselves (npc_mind React).
 ## Copies the proven designs: Unreal's smart objects and slots, GTA's scenario points, RimWorld's moods.
 
 const Data := preload("res://scripts/data.gd")
@@ -31,6 +32,7 @@ const TownNav := preload("res://scripts/town_nav.gd")  # a town's frame on the r
 const Mind := preload("res://scripts/npc_mind.gd")
 const Animals := preload("res://scripts/animals.gd")
 const Awareness := preload("res://scripts/awareness.gd")  # a mind's part handed it through the store (assign)
+const Danger := preload("res://scripts/danger.gd")  # hostile news is posted there; everyone runs by the one Flee
 const SEEN := Vector3(-0.5736, 0, -0.8192)  # the side of a square the town camera looks across as it comes down
 static var READ: float = Data.num("people", "readable", 1.0)  # drawn larger: they cover ground as their legs do
 ## Every var a town mind's tasks read, with its default: LimboAI's own declaration (a BlackboardPlan, mind_plan()),
@@ -40,6 +42,8 @@ const MIND_VARS := {
 	# a passing scene's person (_cast): their spot, where they face, their clips, the way off, the end call
 	"slot": Vector3.ZERO, "face": Vector3.ZERO, "clips": ["Idle"], "leaving": false, "exit": Vector3.ZERO,
 	"done": Callable(), "react": {}, "clip": "", "clip_left": 0.0,
+	# danger (danger.gd watch, npc_mind danger_branch): running from it, and from what and how far
+	"danger": false, "flee": {}, "seen": {}, "at_post": true,
 	# a walker (_walker): Round's route and stops, Follow's leader, Dog's yard, Chase's pair, MarchOut's road
 	"route": [], "plan": {}, "lead": true, "side": 0.0, "waits": [], "pause": [0.0, 0.0], "rest": [],
 	"market": null, "town": null, "tail": 0.22, "carter": null,
@@ -1862,14 +1866,16 @@ func _cast(s: Dictionary, role: Dictionary, spot: Vector3, face: Vector3, door: 
 	player.behavior_tree = _passing_tree
 	Awareness.assign(player, {"slot": spot, "face": face, "clips": role.get("clips", ["Idle"]), "exit": person.global_position, "done": _done.bind(s, person)})
 	person.add_child(player)
+	Danger.watch(person)  # within a threat's reach and near the camera: the one Flee (the tree's first branch)
 	(s["cast"] as Array).append(person)
 	return person
 
 
-## A passing person's day in a scene: a reaction first whenever there is one, else walk to the spot, act until
+## A passing person's day in a scene: danger first (the one Flee), a reaction whenever there is one, else walk to the spot, act until
 ## the scene ends, walk off. Re-checked every tick (a dynamic selector), so news cuts in at once.
 func _tree() -> BTTask:
 	var life := BTDynamicSelector.new()
+	life.add_child(Mind.danger_branch())  # danger first: the one Flee, as every mind runs
 	var react := BTSequence.new()
 	react.add_child(HasReact.new())
 	react.add_child(DoReact.new())
@@ -1930,6 +1936,10 @@ func _on_stimulus(kind: String, pos: Vector3, radius: float, _house: String, _st
 				if d > radius:
 					continue
 				var act: Dictionary = row.get("near_act", {}) if d / radius <= float(row.get("near", 1.0)) else row.get("far_act", row.get("near_act", {}))
+				if String(act.get("act", "")) == "flee":
+					if not Danger.should_flee((p as Node3D).global_position).is_empty():
+						continue  # running is Danger's (happen.gd raised it): the watcher sends them by the one Flee
+					act = {"act": "watch", "clips": act.get("clips", ["Looking_Around"])}  # past its reach: they stop and stare
 				var m := (p as Node).get_node_or_null("Mind") as BTPlayer
 				if m and not act.is_empty():
 					Awareness.assign(m, {"react": {"act": act.get("act", "gather"), "at": pos, "r": float(act.get("r", 1.0)), "clips": act.get("clips", ["Looking_Around"]), "until": until}})
@@ -2001,16 +2011,6 @@ class DoReact extends BTAction:
 		var at: Vector3 = r.get("at", me.global_position)
 		var mover: Node = Mover.of(me)
 		match String(r.get("act", "gather")):
-			"flee":
-				# At a run, several paces clear (react.r), then the clips (cowering, looking back) once there.
-				var away := (me.global_position - at)
-				away.y = 0
-				if away.length() < 0.01:
-					away = Vector3(cos(randf() * TAU), 0, sin(randf() * TAU))
-				away = away.normalized().rotated(Vector3.UP, randf_range(-0.5, 0.5))
-				mover.speed = 0.42
-				mover.clip = "Running_A"
-				mover.go(me.global_position + away * float(r.get("r", 3.0)))
 			"gather":
 				var a := randf() * TAU
 				mover.go(at + Vector3(cos(a), 0, sin(a)) * float(r.get("r", 1.0)))

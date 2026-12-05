@@ -4,7 +4,7 @@
 
 import { cityName, houseFor } from "./narrator.js";
 import { greatHouses, crownOf } from "./realm.js";
-import { BANDS } from "./favour.js";
+import { BANDS, UNSET } from "./favour.js";  // UNSET: a house with no favour on the books (no favourOf given)
 import * as Lua from "./lua.js";
 import * as Warden from "./warden.js";
 import fs from "node:fs";
@@ -68,7 +68,7 @@ const HANDLERS = {
     const since = (world.turn ?? 0) - bannersCalled;
     if (since < 4) return { error: `the banners were called ${since === 0 ? "this season" : since === 1 ? "last season" : `${since} seasons ago`}; the houses won't answer again before the year is out` };
     bannersCalled = world.turn ?? 0;
-    const fav = cmd.favourOf ?? (() => 60);
+    const fav = cmd.favourOf ?? (() => UNSET);
     const came = [], few = [], refused = [];
     const lua = [pay];
     const favour = {};
@@ -234,7 +234,7 @@ const HANDLERS = {
     // honoured, the two warring houses resent the meddling.
     const to = world.players.find((p) => p.id === Number(cmd.to));
     // The keeper: the most loyal great house not in this war.
-    const fav = cmd.favourOf ?? (() => 50);
+    const fav = cmd.favourOf ?? (() => UNSET);
     const keeper = world.players.filter((p) => p.id !== owner?.id && p.id !== Number(cmd.to) && !houseFor(p).wild && !houseFor(p).crown && p.cities > 0)
       .sort((x, y) => fav(y.id) - fav(x.id))[0];
     if (!owner || !to || !keeper) return { error: "choose two warring houses and a house to settle it" };
@@ -252,7 +252,7 @@ const HANDLERS = {
     if (!c) return { error: "choose a town of one of the two houses" };
     const to = world.players.find((p) => p.id === Number(cmd.to));
     if (!to || to.id === owner.id || houseFor(to).wild || houseFor(to).crown || houseFor(owner).crown) return { error: "choose two great houses" };
-    const fav = cmd.favourOf ?? (() => 60);
+    const fav = cmd.favourOf ?? (() => UNSET);
     const a = houseFor(owner).name, b = houseFor(to).name;
     // One peace verb, "Make them stop" (the cut list: peace, settle and back were three): it always
     // holds, but the colder the two houses are, the dearer the blood-price the crown pays, and a cold
@@ -305,7 +305,7 @@ const HANDLERS = {
     // An oath: the house fights the King's wars and won't rise against him
     // for four years. A house that doesn't trust the crown won't swear it.
     if (!owner || houseFor(owner).crown || houseFor(owner).wild) return { error: "choose a great house's town" };
-    const f = (cmd.favourOf ?? (() => 60))(owner.id);
+    const f = (cmd.favourOf ?? (() => UNSET))(owner.id);
     if (f < BANDS.sworn) return { error: `${lord} will not swear an oath to a crown it does not trust (favour ${Math.round(f)}; it needs ${BANDS.sworn}). Win them first.` };
     if ((cmd.sworn ?? (() => false))(owner.id)) return { error: `${lord} is already sworn to the crown` };
     return { cost, lua: [pay], favour: { [owner.id]: 5 }, alliance: owner.id,

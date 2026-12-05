@@ -49,13 +49,14 @@ export function rise(meta, action) {
 
 // A town's market (Square's stalls; Anno's and Manor Lords' local prices): food and goods, each a ratio to normal
 // (1 normal, 1.5 dear, 0.7 cheap), from the realm's grain and cloth prices moved by the town's own state
-// (data/prices.json market): its granary full or low, famine, a siege or roads shut; a big town's market is cheaper
+// (data/prices.json market): its granary full or low (granaryWord, the one cut in data/townstate.json), famine, a siege or roads shut; a big town's market is cheaper
 // in goods. Set on each /world city by view.js after its state.
 export function market(meta, c) {
   const M = P.market, now = meta?.prices?.now;
   const realm = (g) => (now?.[g] ? now[g] / P.base[g] : 1);
-  const fill = c.food != null && c.granary > 0 ? c.food / c.granary : 0.5;
-  let food = realm("grain") * (fill >= M.full ? M.fullFood : fill < M.low ? M.lowFood : 1);
+  // The granary in the one word (view.js granaryWord, data/townstate.json granary: the one cut), set on c before this.
+  const g = c.granaryWord ?? null;
+  let food = realm("grain") * (g === "full" ? M.fullFood : g === "low" || g === "empty" ? M.lowFood : 1);
   if (c.famine) food *= M.famine;
   if (c.besieged || c.siege) food *= M.siege;
   if (c.closed) food *= M.closed;

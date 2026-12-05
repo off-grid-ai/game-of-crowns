@@ -15,10 +15,10 @@ export class Usurper extends Matter {
       const left = Math.max(1, 8 - (threat.turn - threat.since));
       const angry = s.great.filter((p) => ctx.favourOf(p.id) < BANDS.cooling).map((p) => s.short(p));
       return [{ urgency: 95, covers: true, subject: pretender?.id ?? null, city: pretender ? s.seatOf(pretender.id)?.id : null, occur: threat.since, stage: "rumour", claimant, text: `${claimant} whispers of a better claim to the throne`,
-        why: `In ${left} season${left === 1 ? "" : "s"} they march on Kingsmere, unless the angry houses are won back above 25: ${angry.join(", ") || "none now"}.` }];
+        why: `In ${left} season${left === 1 ? "" : "s"} they march on Kingsmere, unless the angry houses are won back above ${BANDS.cooling}: ${angry.join(", ") || "none now"}.` }];
     }
     if (threat.usurper !== "none") return [{ urgency: 100, kind: "march", covers: true, subject: pretender?.id ?? null, city: s.crownSeat?.id, occur: threat.since, stage: "march", claimant, text: `${claimant}'s host marches on Kingsmere`,
-      why: `${(threat.theirs * 200).toLocaleString("en-US")} of their troops about the walls against ${(threat.ours * 200).toLocaleString("en-US")} of yours: ${threat.theirs > threat.ours ? "as things stand, the walls would fall" : "for now, the walls would hold"}. If Kingsmere falls, the crown is lost. Loyal houses (favour 35 and up) send men to the banners; the royal levy is yours to pay for. Or buy them off: gold for their claim.` }];
+      why: `${(threat.theirs * 200).toLocaleString("en-US")} of their troops about the walls against ${(threat.ours * 200).toLocaleString("en-US")} of yours: ${threat.theirs > threat.ours ? "as things stand, the walls would fall" : "for now, the walls would hold"}. If Kingsmere falls, the crown is lost. Loyal houses (favour ${BANDS.steady} and up) send men to the banners; the royal levy is yours to pay for. Or buy them off: gold for their claim.` }];
     return [];
   }
   answers(ctx, s, m) {
@@ -41,7 +41,7 @@ export class Rose extends Matter {
     if (!rose) return [];
     const loyal = s.great.filter((p) => p.id !== rose.id).sort((a, b) => ctx.favourOf(b.id) - ctx.favourOf(a.id))[0];
     return [{ urgency: 90, covers: true, subject: rose.id, city: s.seatOf(rose.id)?.id, occur: s.threat.since, text: `The march is over. What of House ${s.short(rose)}?`,
-      why: `They rose against the throne and went home (favour ${Math.round(ctx.favourOf(rose.id))}). Pardon them with a feast to win them back, hold their heir at court so they cannot rise, or take a town and give it to ${loyal ? loyal.house.name : "a loyal house"} so the realm sees the price of treason; a house driven below 25 may rise again.` }];
+      why: `They rose against the throne and went home (favour ${Math.round(ctx.favourOf(rose.id))}). Pardon them with a feast to win them back, hold their heir at court so they cannot rise, or take a town and give it to ${loyal ? loyal.house.name : "a loyal house"} so the realm sees the price of treason; a house driven below ${BANDS.cooling} may rise again.` }];
   }
   answers(ctx, s, m) {
     const rose = s.players.find((p) => p.id === m.subject);

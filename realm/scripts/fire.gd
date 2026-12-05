@@ -11,13 +11,14 @@ extends Node3D
 ## each house that catches is told to the bridge (kindled), so it stands burnt through a reload, and whole again
 ## as the realm rebuilds it. Knobs: data/fire.json. On with fire.json on.
 
+const Danger := preload("res://scripts/danger.gd")  # who a house afire sends running (the bucket line takes the rest)
+const Happen := preload("res://scripts/happen.gd")  # the realm's one event stream: a house catching is posted there
 const Awareness := preload("res://scripts/awareness.gd")  # the view's one store: minds are written through its reducer (assign)
 const Data := preload("res://scripts/data.gd")  # the one loader of realm/data (data.gd)
 const Batch := preload("res://scripts/batch.gd")  # a town's batches own where each copy stands
 const FLAME_SHADER := preload("res://scripts/stylized_fire.gdshader")
 const CHAR_SHADER := preload("res://scripts/charred.gdshader")
 const WeatherFx := preload("res://scripts/weather_fx.gd")
-const SceneKinds := preload("res://scripts/scene_kinds.gd")
 const DIR := "res://assets/fx/fire/"
 const SMOKE_LAYER := 1 << 10  # smoke is lit by the sun, never by the fire's own light (it glowed orange)
 static var FAR: float = preload("res://scripts/data.gd").num("fire", "far", 45.0)  # game units: beyond this a fire isn't drawn (fire.json far)
@@ -468,8 +469,8 @@ func _columns(id: int) -> int:
 ## A house catches: the townsfolk near it run (a hostile stimulus on the bus, scene_kinds "fire"), and if
 ## none is working yet, a bucket line forms from the well to its door.
 func _alarm(id: int, root: Node3D, key: String, h: Array) -> void:
-	if main.awareness:
-		main.awareness.emit("fire", root.to_global(_home_at(h)))
+	var at := root.to_global(_home_at(h))
+	Happen.post("fire", at)  # the one post: the news (the rest come to look, and to the bucket line) and Danger (the near run)
 	if not _lines.has(id):
 		_line(id, root, key, h)
 
@@ -486,7 +487,6 @@ func _line(id: int, root: Node3D, key: String, h: Array) -> void:
 	var door: Vector3 = root.to_global(Vector3(h[0]))
 	var places: Dictionary = root.get_meta("places", {})
 	var well: Vector3 = root.to_global(places["well"]) if places.has("well") else root.global_position
-	var flee := float(SceneKinds.of("fire")["reach"]) * 0.5  # the ones the alarm sends running
 	var within := float(fk.get("pick_within", 4.0))
 	var near := []
 	for a in crowd:
@@ -498,7 +498,7 @@ func _line(id: int, root: Node3D, key: String, h: Array) -> void:
 		if mind.blackboard.get_var(&"danger", false, false) or mind.blackboard.get_var(&"firefight", false, false):
 			continue
 		var dd := (a["node"] as Node3D).global_position.distance_to(door)
-		if dd > flee and dd < within:
+		if dd < within and Danger.should_flee((a["node"] as Node3D).global_position).is_empty():  # not one Danger sends running
 			near.append([dd, a])
 	if near.is_empty():
 		return

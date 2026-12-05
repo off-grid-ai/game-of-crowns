@@ -16,11 +16,13 @@ import { menOf, SHIPS } from "./hosts.js";
 import { DECREES, TITHE_HIGH } from "./crown.js";
 import { powerOf } from "./power.js";
 import { shortOf, titheWait } from "./treasury.js";
-import { BANDS, band } from "./favour.js";
+import { BANDS, band, word, isLoyal } from "./favour.js";
 import { calendar } from "./calendar.js";
 import { readJson } from "./chronicles.js";
 import * as names from "./names.js";
 import { situation, scarLine } from "./situation.js";
+import * as Stance from "./stance.js";
+import { load } from "./data.js";
 
 // Lords whose first names were borrowed from A Song of Ice and Fire, renamed
 // in realm.serv; realms begun before then still carry the old names in their
@@ -97,24 +99,14 @@ export function worldView(ctx) {
     p.warCouncil = p.warOdds == null ? null : War.council(ctx, p.id);  // the war council: sides, men, upkeep, alarm (war.js council)
     const askWar = War.askable(meta, p.id);  // the war the King's envoy would ask it into
     p.joinWar = askWar && !p.house.crown && !p.house.wild ? ((a) => (a ? { ...a, on: houseFor(world.players.find((q) => q.id === askWar.house) ?? {}).name, wait: War.askWait(meta, p.id, world.turn ?? 0) } : null))(War.joinChance(ctx, p.id)) : null;
-    // Whom the house is at odds with, by name: wars, and wars the King has
-    // stilled (a commanded peace or a royal match) as truces.
-    const lordOf = (pid) => court?.lordOfHouse(pid);
-    const stilledWith = (q) => { const a = lordOf(p.id), b = lordOf(q.id); return !!(a && b && court.truce(a.id, b.id)); };
-    const rivals = (p.atWarWith ?? []).map((id) => players.find((q) => q.id === id)).filter((q) => q && !q.house.wild);
-    // A loyal house (35 and up) isn't waging war on the King: the engine's state
-    // between them is old diplomacy, not a cause, so it isn't shown as one.
-    const loyalToCrown = (q) => !q.house.crown && (favourOf(q.id) ?? 0) >= BANDS.steady;
-    p.wars = rivals.filter((q) => !stilledWith(q) && !(q.house.crown && loyalToCrown(p)) && !(p.house.crown && loyalToCrown(q)))
-      .map((q) => q.house.crown ? "the Crown" : q.house.name.replace(/^House /, ""));
-    // A pretender on the march is at war with the crown, whatever the engine's treaties say.
-    const u = stakes?.s.usurper;
-    if (u?.stage === "march") {
-      const claimant = players.find((q) => q.id === u.house);
-      if (p.id === u.house && !p.wars.includes("the Crown")) p.wars.unshift("the Crown");
-      if (p.house.crown && claimant && !p.wars.includes(claimant.house.name.replace(/^House /, ""))) p.wars.unshift(claimant.house.name.replace(/^House /, ""));
-    }
-    p.truces = rivals.filter(stilledWith).map((q) => q.house.name.replace(/^House /, ""));
+    // Whom the house is at odds with, by name, and with whom it keeps a truce: the one stance (stance.js), so a truce
+    // the King commanded, the crown's old diplomacy with a house warm to it and a pretender on the march read here as
+    // everywhere else. stance: {other player id: "war" | "truce" | "peace" | "allied"} for every other player.
+    p.stance = Object.fromEntries(players.filter((q) => q.id !== p.id).map((q) => [q.id, Stance.stance(ctx, p.id, q.id)]));
+    const named = (q) => q.house.crown ? "the Crown" : q.house.name.replace(/^House /, "");
+    const others = players.filter((q) => q.id !== p.id && !q.house.wild);
+    p.wars = others.filter((q) => p.stance[q.id] === "war").map(named);
+    p.truces = others.filter((q) => p.stance[q.id] === "truce").map(named);
     // How far favour has moved in the last year (four seasons), shown beside it.
     const yearAgo = favourPast[(world?.turn ?? 0) - 4];
     p.favourTrend = p.favour == null || !yearAgo || yearAgo[p.id] == null ? 0 : Math.round(p.favour - yearAgo[p.id]);
@@ -122,6 +114,7 @@ export function worldView(ctx) {
     p.turning = Math.min(1, (meta.turning?.[p.id]?.seasons ?? 0) / TURNING);
     // Where the house stands with the King, in one word (the goal's bar and the banners' 35).
     p.band = p.favour == null ? null : band(p.favour);  // loyal, sworn, steady, cooling or angry (favour.js, data/favour.json)
+    p.word = p.favour == null ? null : word(p.favour);  // that band's word (Loyal, Sworn, Content, Cold, Angry): the realm shows this, never its own mapping
     // Its last season's gold by source, as Freeciv's books say (treasury.js income): towns, mines, tithe, court, dealings.
     p.income = meta.income?.[p.id] ?? null;
   }
@@ -168,6 +161,25 @@ return { ...world, spentSeams: meta.spentSeams ?? [], players, cities, units, tu
 // and on every /world. The court, the deck, the arcs, counsel, the minds and
 // the view all read these fields; none works them out again.
 const PLAGUE_SEASONS = readJson(new URL("./data/stories.json", import.meta.url)).plagueSeasons;  // a town is still sick this many seasons after plague strikes
+const TS = load("townstate", ["crownFull", "order", "joyless", "joy", "mood", "sackSeasons", "granary.empty", "granary.low", "granary.half"]);
+export const TOWN_STATES = TS.order;
+
+// The town's stores in one word, by the share of its granary full (data/townstate.json granary): "empty", "low",
+// "half" or "full"; null when Freeciv's detail has no stock for it. The one definition of "granary low".
+export function granaryWord(food, store) {
+  if (food == null || !(store > 0)) return null;
+  const r = food / store;
+  return r < TS.granary.empty ? "empty" : r < TS.granary.low ? "low" : r < TS.granary.half ? "half" : "full";
+}
+
+// The one precedence (data/townstate.json order): from the town's conditions {sacked, riot, hunger, plague, siege,
+// war, mourning, feast, dread, prosperous}, its states in order (joy dropped while a joyless one holds) and the first.
+export function townState(flags) {
+  const joyless = TS.joyless.some((k) => flags[k]);
+  const states = TS.order.filter((k) => k !== "calm" && flags[k] && !(joyless && TS.joy.includes(k)));
+  return { state: states[0] ?? "calm", states };
+}
+
 export function townStates(ctx) {
   const { world, meta, scenes, detail, besiegers, favourOf } = ctx;  // and marksNow, for the situation line
   if (!world?.cities) return;
@@ -180,7 +192,8 @@ export function townStates(ctx) {
     Object.assign(c, {
       food, granary: store,
       famine: Boolean(x?.hadFamine),  // Freeciv's word: the town starved this season
-      granaryLow: food != null && store > 0 && food / store < 0.25,
+      granaryWord: granaryWord(food, store),  // empty | low | half | full (null: unknown), the one cut (data/townstate.json granary)
+      granaryLow: ["empty", "low"].includes(granaryWord(food, store)),
       plagueTurn: x?.plagueTurn ?? null,
       // Freeciv's own illness; and plague in the realm's eyes: that, or the sickness walking the roads (contagion.js).
       freecivPlague: x?.plagueTurn != null && x.plagueTurn >= 0 && turn - x.plagueTurn <= PLAGUE_SEASONS,
@@ -197,24 +210,38 @@ export function townStates(ctx) {
       // The King's siege starving it out (campaigns.js: no cart goes in or out; hungry once hunger bites the garrison).
       siege: ((k) => k?.starve ? { starve: true, hungry: Boolean(k.hungry), since: k.starveSince ?? k.turn } : null)((meta?.campaigns ?? []).find((k) => k.city === c.id)),
     });
-    // The town's house at war with another great house or the crown (Freeciv's diplomacy, wild raiders aside).
+    // The town's house at war with another great house or the crown, wild raiders aside: the one stance (stance.js), so a
+    // truce is never war here either.
     const owner = world.players.find((p) => p.id === c.owner);
-    const great = (id) => { const q = world.players.find((p) => p.id === id); return q && !houseFor(q).wild; };
-    c.atWar = (d?.players?.[c.owner]?.atWarWith ?? []).some(great);
+    const others = world.players.filter((p) => p.id !== c.owner && !houseFor(p).wild).map((p) => p.id);
+    c.atWar = Stance.foesOf(ctx, c.owner, others).length > 0;
     // The crown grasps: a heavy tithe weighs on every town but the King's own.
     c.grasping = (meta?.tithe ?? 0) >= TITHE_HIGH && !houseFor(owner ?? {}).crown;
-    // Grief: put to the sword, burnt, a death mourned, want or sickness, these last two seasons.
-    c.grief = scenes.some((s) => s.city === c.id && ["sack", "razed", "vigil", "death", "famine", "plague"].includes(s.kind) && s.turn >= turn - 2);
-    // Good times: a house that loves the crown (the crown's own: a full treasury), no want, no riot, no grief.
-    const fond = houseFor(owner ?? {}).crown ? (owner?.gold ?? 0) >= 1500 : favourOf(c.owner) >= BANDS.loyal;
+    // Grief: the town's folk's (minds.js mourning and townGrief, duplication audit M9: one grief, the minds'): the town
+    // mourns when its folk do. Without minds (a test, a realm still opening) the last two seasons' sack, burning,
+    // death, want or sickness stand in.
+    c.grief = ctx.mourningOf ? Boolean(ctx.mourningOf(c.id))
+      : scenes.some((s) => s.city === c.id && ["sack", "razed", "vigil", "death", "famine", "plague"].includes(s.kind) && s.turn >= turn - 2);
+    c.griefLevel = ctx.griefOf?.(c.id) ?? null;  // its folk's mean grief 0..1 (null: no minds there yet)
+    // Good times: a house loyal to the crown (favour.js isLoyal; the crown's own: a treasury at townstate.json crownFull),
+    // no want, no riot, no grief.
+    const fond = houseFor(owner ?? {}).crown ? (owner?.gold ?? 0) >= TS.crownFull : isLoyal(favourOf(c.owner));
     c.prosperity = fond && !c.famine && !c.disorder && !c.grief;
     // A test reign's staged mood (/test/stage), so the court sees what the film shows.
     const st = meta?.stage?.[c.id];
     if (st) for (const k of ["famine", "celebrating", "disorder", "atWar", "grasping", "grief", "prosperity"]) if (k in st) c[k] = st[k];
-    // The town's mood, one word everyone reads: a riot outweighs hunger, hunger a feast.
     // A harsh ruling given nearby (rulings.js heardOf) leaves the town in dread when nothing stronger stands.
     c.heard = ctx.heardOf?.(c) ?? null;
-    c.mood = c.disorder ? "riot" : (c.famine || c.siege?.hungry) ? "hunger" : c.celebrating ? "feast" : c.heard?.mood ?? "";
+    // The town's state, decided here once (data/townstate.json order): state, the strongest; states, every one that
+    // holds, in order. The realm reads these and works out no precedence of its own. mood, the old one word (riot,
+    // hunger, feast, a ruling's dread), is the first state that has one, so it can never disagree with state.
+    c.sacked = scenes.some((s) => s.city === c.id && ["sack", "razed"].includes(s.kind) && s.turn >= turn - TS.sackSeasons);
+    const { state, states } = townState({ sacked: c.sacked, riot: c.disorder, hunger: c.famine || Boolean(c.siege?.hungry), plague: c.plague,
+      siege: c.besieged, war: c.atWar, mourning: c.grief, feast: c.celebrating, dread: Boolean(c.heard?.mood), prosperous: c.prosperity });
+    c.state = state;
+    c.states = states;
+    const moodOf = (k) => (k === "dread" ? c.heard?.mood : TS.mood[k]);
+    c.mood = moodOf(states.find((k) => moodOf(k))) ?? "";
     c.market = Prices.market(meta, c);  // what its stalls ask, against normal (prices.js)
     // Why the town looks as it does, in one line (situation.js): the card's first line.
     c.situation = situation({ world, scenes, marks: ctx.marksNow?.() ?? [], besiegers }, c);
@@ -227,16 +254,5 @@ export function townStates(ctx) {
   }
 }
 
-// A town falling into disorder is news: told once as it starts, so the minds
-// and the townsfolk's talk hear of it (the state itself is townStates').
-let inUproar = null;  // town ids in disorder at the last reckoning
-export function uproar(ctx) {
-  const { world, record } = ctx;
-  const now = new Set((world?.cities ?? []).filter((c) => c.disorder).map((c) => c.id));
-  if (inUproar) for (const id of now) if (!inUproar.has(id)) {
-    const c = world.cities.find((x) => x.id === id);
-    const h = houseFor(world.players.find((p) => p.id === c.owner) ?? {});
-    record({ turn: world.turn, kind: "unrest", text: `${cityName(id)} is in uproar: the people take to the streets against ${h.crown ? "the crown" : h.name}.`, city: id });
-  }
-  inUproar = now;
-}
+// A town falling into riot, hunger, feast, siege or levy is told once, by happen.js watchTowns (the one detector;
+// server.js uproar calls it). The old uproar here is gone.

@@ -65,6 +65,7 @@ var gen := 0  # bumped by every SYNC: a worker's prep made against an older stor
 const SceneKinds := preload("res://scripts/scene_kinds.gd")  # reach, power and tone of each kind
 const Data := preload("res://scripts/data.gd")
 const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock: stops while paused
+const Happen := preload("res://scripts/happen.gd")  # the realm's one event stream: hostile news raises Danger through it
 
 
 func _ready() -> void:
@@ -445,6 +446,9 @@ static func town_facts(c: Dictionary) -> Dictionary:
 		"besieged": bool(c.get("besieged", false)),
 		"siege": _dict(c.get("siege")),  # the King starving it out: {starve, hungry, since}, else {} (bridge view.js, campaigns.js starve)
 		"mood": String(c.get("mood", "")),  # the bridge's one word: riot (Freeciv disorder), hunger, feast
+		"state": String(c.get("state", "")),  # the bridge's one decision (view.js townStates, data/townstate.json order): sacked, riot, hunger, plague, siege, war, mourning, feast, dread, prosperous or calm; "" from an older bridge
+		"states": c.get("states") if c.get("states") is Array else [],  # every state that holds, strongest first (the secondary flags)
+		"granary_word": String(c.get("granaryWord", "")) if c.get("granaryWord") != null else "",  # empty, low, half, full (bridge view.js granaryWord, the one cut)
 		"famine": bool(c.get("famine", false)),  # under the one word: a starving town in riot is hungry too
 		"celebrating": bool(c.get("celebrating", false)),
 		"at_war": bool(c.get("atWar", false)),
@@ -465,6 +469,71 @@ static func town_facts(c: Dictionary) -> Dictionary:
 		"market": _dict(c.get("market")),  # its prices against normal {food, goods} (1 normal, >1 dear, <1 cheap; bridge prices.js)
 		"leaving": not (_dict(c.get("lives")).get("leaving", []) as Array).is_empty(),  # a household packing a cart this season (households.js)
 	}
+
+
+## Whether a town holds one of the bridge's states (sacked, riot, hunger, plague, siege, war, mourning, feast, dread,
+## prosperous: view.js townStates, data/townstate.json; duplication audit M6), read off a /world city: its `states`,
+## decided once on the bridge in its one order (joy dropped while a joyless state holds). The realm works out no
+## precedence of its own; a bridge too old to send `state` has its flags read as they were (_OLD_FLAGS).
+static func city_in(c: Dictionary, state: String) -> bool:
+	if String(c.get("state", "")) != "" and c.get("states") is Array:
+		return state in (c["states"] as Array)
+	return _old_flag(state, String(c.get("mood", "")), func(k: String) -> bool: return bool(c.get(k, false)), "")
+
+
+## The same off a town's scope (town_facts' names: state, states, mood, famine, ...).
+static func town_in(bb: Blackboard, state: String) -> bool:
+	if bb == null:
+		return false
+	if String(bb.get_var(&"state", "", false)) != "":
+		return state in (bb.get_var(&"states", [], false) as Array)
+	return _old_flag(state, String(bb.get_var(&"mood", "", false)), func(k: String) -> bool: return bool(bb.get_var(StringName(k), false, false)), "snake")
+
+
+## An older bridge's flags for a state: /world names (atWar) or the scope's (at_war, case "snake").
+static func _old_flag(state: String, mood: String, has: Callable, case: String) -> bool:
+	match state:
+		"riot":
+			return mood == "riot" or bool(has.call("disorder"))
+		"hunger":
+			return mood == "hunger" or bool(has.call("famine"))
+		"feast":
+			return mood == "feast" or bool(has.call("celebrating"))
+		"war":
+			return bool(has.call("at_war" if case == "snake" else "atWar"))
+		"siege":
+			return bool(has.call("besieged"))
+		"mourning":
+			return bool(has.call("grief"))
+		"prosperous":
+			return bool(has.call("prosperity"))
+		"plague":
+			return bool(has.call("plague"))
+	return false
+
+
+## A /world player's stance toward another (bridge stance.js, the one stance: "war", "truce", "peace" or "allied"),
+## read off its `stance` {other id: word} (view.js); an older bridge's Freeciv atWarWith reads as war or peace.
+static func stance_of(p: Dictionary, other: int) -> String:
+	var st: Variant = p.get("stance")
+	if st is Dictionary and not (st as Dictionary).is_empty():
+		return String((st as Dictionary).get(str(other), (st as Dictionary).get(other, "peace")))
+	return "war" if (p.get("atWarWith", []) as Array).any(func(x): return int(x) == other) else "peace"
+
+
+## The ids a /world player is at war with by the one stance (stance_of), in id order; a truce is never war.
+static func foes_of(p: Dictionary) -> Array:
+	var out: Array = []
+	var st: Variant = p.get("stance")
+	if st is Dictionary and not (st as Dictionary).is_empty():
+		for k in st:
+			if String(st[k]) == "war":
+				out.append(int(k))
+		out.sort()
+		return out
+	for x in p.get("atWarWith", []):
+		out.append(int(x))
+	return out
 
 
 ## The land slice: what the view draws on the land (terrain, ruins): who holds each tile, each house's standing
@@ -511,7 +580,16 @@ func _reduce_news(world: Dictionary) -> void:
 		var house := String((owner_p.get("house", {}) as Dictionary).get("name", ""))
 		if kind == "rider" and int(s.get("owner", -2)) == crown_id:
 			kind = "king"  # the King's own rider: his banner passing
-		emit(kind, terrain.world_pos(float(s.get("x", 0)), float(s.get("y", 0))), house, float(s.get("strength", -1.0)))
+		# Through the realm's one event stream (happen.gd post): the bus as before, and a danger kind (siege, storm,
+		# battle: happenings.json danger) raises Danger once per event. Its source is the event's: a town's siege or
+		# storm is "<kind>:<city>", the key the siege camp's alarm renews (scene_kinds/siege.gd), so one entry each.
+		var at: Vector3 = terrain.world_pos(float(s.get("x", 0)), float(s.get("y", 0)))
+		var city := int(s.get("city", -1))
+		var src := ("%s:%d" % [kind, city]) if city >= 0 else "news:%s" % key
+		if store() == self:
+			Happen.post(kind, at, house, float(s.get("strength", -1.0)), src)
+		else:
+			emit(kind, at, house, float(s.get("strength", -1.0)))  # a store not the realm's (a probe's): the bus only
 
 
 ## The realm slice, on a battle fought in sight (army_field.gd _alarm): where steel is out now, [{at, reach, until}]
@@ -585,12 +663,26 @@ static func perceive(bb: Blackboard, kind: String, pos: Vector3, house: String, 
 	bb.set_var(&"memory", memory.slice(0, 3))
 
 
-## A house's favour as a word anyone would say (Loyal, Content, Cold, Angry), by the
-## bridge's bands: the one place the view turns a favour number into a mood.
+## A house's favour as a word anyone would say, by the bridge's bands and the bridge's words (/world bands, bands.words:
+## favour.js band and word, bridge/data/favour.json): Loyal, Sworn, Content, Cold, Angry. No mapping of its own: the
+## bands and their words are the bridge's, so the realm says "Sworn" exactly where the bridge does.
 static func mood_of(f: float) -> String:
 	if bands.is_empty():
 		return ""
-	return "Loyal" if f >= float(bands["loyal"]) else ("Content" if f >= float(bands["steady"]) else ("Cold" if f >= float(bands["cooling"]) else "Angry"))
+	var b := "angry"
+	for k in ["loyal", "sworn", "steady", "cooling"]:
+		if bands.has(k) and f >= float(bands[k]):
+			b = k
+			break
+	var words: Dictionary = bands.get("words", {}) if bands.get("words") is Dictionary else {}
+	return String(words.get(b, {"loyal": "Loyal", "sworn": "Sworn", "steady": "Content", "cooling": "Cold", "angry": "Angry"}[b]))
+
+
+## A /world player's word toward the crown: the bridge's own (players[].word, view.js), else its favour by mood_of.
+static func word_of(p: Dictionary) -> String:
+	if p.get("word") != null and String(p["word"]) != "":
+		return String(p["word"])
+	return mood_of(float(p["favour"])) if p.get("favour") != null else ""
 
 
 static func _players(world: Dictionary) -> Dictionary:

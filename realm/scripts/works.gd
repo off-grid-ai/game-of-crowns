@@ -198,19 +198,37 @@ static func _ruled(out: Array, kind: String) -> Array:
 	return out
 
 
-## The same states read up a mind's scopes (awareness.gd).
+## The bridge's town states (/world cities[].states, view.js townStates: one precedence, data/townstate.json) as
+## works.json's words. sacked and dread have no work of their own here (rebuilding, a ruling's kind carry them).
+const TOWN_WORDS := {"riot": "riot", "hunger": "hunger", "plague": "plague", "siege": "siege", "war": "war",
+	"mourning": "grief", "feast": "feast", "prosperous": "prosperity"}
+
+
+## The same states read up a mind's scopes (awareness.gd). The town's own states are the bridge's, decided once and
+## in its order (strongest first); this adds only what the realm itself knows (a levy's muster, raiders at the edge,
+## the King's rest, a rising's side, the market, the season's lives, a ruling). A bridge too old to send a state
+## (no `state`) has its flags read the old way.
 static func states_bb(bb: Blackboard) -> Array:
 	var out: Array = []
-	var mood := String(bb.get_var(&"mood", "", false))
-	if mood == "hunger" or bool(bb.get_var(&"famine", false, false)):
-		out.append("hunger")
+	var decided := String(bb.get_var(&"state", "", false)) != ""
+	if decided:
+		for s in bb.get_var(&"states", [], false):
+			var w := String(TOWN_WORDS.get(String(s), ""))
+			if w != "" and not w in out:
+				out.append(w)
+	else:
+		var mood := String(bb.get_var(&"mood", "", false))
+		if mood == "hunger" or bool(bb.get_var(&"famine", false, false)):
+			out.append("hunger")
+		if mood == "feast" or bool(bb.get_var(&"celebrating", false, false)):
+			out.append("feast")
+		if mood == "riot":
+			out.append("riot")  # Freeciv's disorder (bridge view.js mood)
 	var rests: Variant = bb.get_var(&"royal_rest", [], false)
-	if mood == "feast" or bool(bb.get_var(&"celebrating", false, false)) or (rests is Array and "feast" in rests):
-		out.append("feast")  # the town's own feast, or the King's held at his seat (bridge royals.js rest)
+	if rests is Array and "feast" in rests and not "feast" in out:
+		out.append("feast")  # the King's feast held at his seat (bridge royals.js rest)
 	if rests is Array and "pilgrimage" in rests:
 		out.append("pilgrimage")  # the King gone on pilgrimage: the faithful at his seat's sept
-	if mood == "riot":
-		out.append("riot")  # Freeciv's disorder (bridge view.js mood)
 	if bool(bb.get_var(&"grasping", false, false)):
 		out.append("grasping")
 	# A house split in a rising (bridge risings.js): the rebels hold this town, or its lord still does.
@@ -221,9 +239,9 @@ static func states_bb(bb: Blackboard) -> Array:
 		out.append("loyal")
 	if bool(bb.get_var(&"levy", false, false)):
 		out.append("levy")
-	if bool(bb.get_var(&"at_war", false, false)):
+	if not decided and bool(bb.get_var(&"at_war", false, false)):
 		out.append("war")
-	if bool(bb.get_var(&"besieged", false, false)):
+	if not decided and bool(bb.get_var(&"besieged", false, false)):
 		out.append("siege")  # a host round its walls (bridge view.js besieged): the market shut, the townsmen mustered, the bell
 	if bool(bb.get_var(&"raid", false, false)):
 		out.append("raid")  # raiders at its edge (awareness.gd _raided): folk indoors, the alarm bell, houses burning
@@ -255,12 +273,13 @@ static func states_bb(bb: Blackboard) -> Array:
 			out.append("devoted")
 		elif word == "Angry":
 			out.append("sullen")
-	if bool(bb.get_var(&"prosperity", false, false)):
-		out.append("prosperity")
-	if bool(bb.get_var(&"grief", false, false)):
-		out.append("grief")
-	if bool(bb.get_var(&"plague", false, false)):
-		out.append("plague")  # the town is sick: few about, the sick at the sept (town_scenes.json plague)
+	if not decided:
+		if bool(bb.get_var(&"prosperity", false, false)):
+			out.append("prosperity")
+		if bool(bb.get_var(&"grief", false, false)):
+			out.append("grief")
+		if bool(bb.get_var(&"plague", false, false)):
+			out.append("plague")  # the town is sick: few about, the sick at the sept (town_scenes.json plague)
 	for life in ["wedding", "birth", "burial", "leaving"]:  # its folk's season (bridge households.js): a wedding walks, the bell rings
 		if bool(bb.get_var(StringName(life), false, false)):
 			out.append(life)

@@ -33,6 +33,8 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 const Data := preload("res://scripts/data.gd")
 const Works := preload("res://scripts/works.gd")
 const People := preload("res://scripts/people.gd")
+const Danger := preload("res://scripts/danger.gd")  # danger by the road: travellers stop and turn back (_turn_back)
+const Awareness := preload("res://scripts/awareness.gd")  # town_in: the towns' states as the bridge decided them (view.js)
 
 
 func _process(delta: float) -> void:
@@ -180,18 +182,19 @@ func _road_key(a: Vector3, b: Vector3) -> String:
 ## Who sets out from town a toward town b, from what the mirror says of both
 ## ("" for nobody: the road stays empty).
 func _who(a: Blackboard, b: Blackboard, season: String) -> String:
-	if a.get_var(&"at_war", false) or b.get_var(&"at_war", false):
+	# The towns' states as the bridge decided them once (Awareness.town_in: view.js townStates), never re-derived.
+	if Awareness.town_in(a, "war") or Awareness.town_in(b, "war"):
 		return "soldier" if _rng.randf() < 0.6 else ""  # a war zone: only soldiers on the road
-	if a.get_var(&"grief", false):
+	if Awareness.town_in(a, "mourning"):
 		return "refugee"  # leaving a town that has lost too much
-	var hungry := String(a.get_var(&"mood", "")) == "hunger"
+	var hungry := Awareness.town_in(a, "hunger")
 	if (season == "winter" or hungry) and _rng.randf() < 0.65:
 		return ""  # thin roads in the cold and the lean times
 	var T: Dictionary = Data.value("roadside", "traffic", {})
 	var night: Dictionary = T.get("night", {})
 	if _dark(night):
 		return _pick(night.get("mix", {}), a, b, "")  # by night only a patrol with a torch, or a late rider
-	if a.get_var(&"prosperity", false) and b.get_var(&"prosperity", false) and _rng.randf() < 0.4:
+	if Awareness.town_in(a, "prosperous") and Awareness.town_in(b, "prosperous") and _rng.randf() < 0.4:
 		return "wagon"  # trade between two thriving towns
 	return _pick(T.get("mix", {"walker": 55, "cart": 35, "rider": 10}), a, b)
 
@@ -223,12 +226,72 @@ func _dark(night: Dictionary) -> bool:
 ## Sets someone of `kind` off on the road from one point to another: a party (pedlar, pilgrims,
 ## patrol: party), a messenger at the gallop (scenes.gd rider), anyone else as scenes.gd
 ## traveller() makes them. False when no road joins the two.
+## Travellers on foot or with a cart are watched for danger by the road (danger.gd): frightened, they stop and turn
+## back the way they came (_turn_back); soldiers, a patrol and riders keep on.
 func go(from: Vector3, to: Vector3, kind: String, on_done := Callable()) -> bool:
-	if (Data.value("roadside", "traffic.parties", {}) as Dictionary).has(kind):
-		return party(from, to, kind, on_done)
+	var once := [false]
+	var done := func() -> void:  # once, whichever road ends it: the way there, or the way back
+		if not once[0]:
+			once[0] = true
+			if on_done.is_valid():
+				on_done.call()
 	if kind == "messenger":
-		return scenes.rider_on_road(from, to, on_done) != null
-	return scenes.traveller(from, to, kind, on_done)
+		return scenes.rider_on_road(from, to, done) != null
+	var n0: int = scenes.get_child_count()
+	var ok: bool = party(from, to, kind, done) if (Data.value("roadside", "traffic.parties", {}) as Dictionary).has(kind) else scenes.traveller(from, to, kind, done)
+	if ok and not kind in ["soldier", "patrol", "rider"]:
+		for i in range(n0, scenes.get_child_count()):
+			var path := scenes.get_child(i) as Path3D
+			if path == null or path.get_child_count() == 0:
+				continue
+			var head := path.get_child(0).get_child(0) as Node3D if path.get_child(0).get_child_count() > 0 else null
+			if head:
+				Danger.watch(head, func(_b: Node3D, _f: Dictionary) -> void: _turn_back(path, kind, done))
+	return ok
+
+
+## Danger by the road (the watcher found a traveller's head within a threat's reach): the party stops where it is and
+## goes back along the same road to where it set out, at its class's panic pace (gait.json: cart, person), the
+## people at a run; `done` when they are back and gone, as when they would have arrived. Walked by the one road
+## walker (Mover.road), its members handed from the way there to the way back where they stand.
+func _turn_back(path: Path3D, kind: String, done: Callable) -> void:
+	if not is_instance_valid(path) or path.is_queued_for_deletion() or path.curve == null:
+		return
+	var follows: Array = []
+	var hi := 0.0
+	var lo := INF
+	for c in path.get_children():
+		if c is PathFollow3D and (c as Node).get_child_count() > 0:
+			follows.append(c)
+			hi = maxf(hi, (c as PathFollow3D).progress)
+			lo = minf(lo, (c as PathFollow3D).progress)
+	if follows.is_empty():
+		return
+	var step := Data.num("roadside", "traffic.back_step", 0.25)
+	var way := PackedVector3Array()
+	var d := hi
+	while d > 0.0:
+		way.append(path.to_global(path.curve.sample_baked(d)))
+		d -= step
+	way.append(path.to_global(path.curve.sample_baked(0.0)))
+	if way.size() < 2:
+		return
+	var wheeled := kind in ["cart", "wagon"]
+	var members: Array = []
+	for fo: PathFollow3D in follows:
+		for n in fo.get_children():
+			if not n is Node3D:
+				continue
+			Danger.unwatch(n)
+			fo.remove_child(n)
+			(n as Node3D).rotation.y -= PI  # the road turns it again as it takes it (Mover.road)
+			members.append([n, hi - fo.progress, -fo.h_offset])  # the same side of the road, the other way along it
+			var c := Danger.clip_of(n, Danger.CLIPS_RUN)
+			if c != "" and not wheeled:
+				People.play(n, c)
+	path.queue_free()  # the way there ends here (its tween with it)
+	var pace := Danger.speed("cart" if wheeled else "person", "panic")
+	Mover.road(scenes, way, members, pace, {"name": String(path.name) + "_Back", "start": hi - lo, "min": 2.0, "max": 90.0}, done)
 
 
 ## A party on the road (roadside.json traffic.parties): its people in file along the road's own
@@ -282,8 +345,8 @@ func party(from: Vector3, to: Vector3, kind: String, on_done := Callable()) -> b
 
 ## How many may be out at once around a town: more in plenty, fewer in want.
 func _most(a: Blackboard) -> int:
-	if a.get_var(&"prosperity", false):
+	if Awareness.town_in(a, "prosperous"):
 		return MOST
-	if String(a.get_var(&"mood", "")) == "hunger":
+	if Awareness.town_in(a, "hunger"):
 		return maxi(1, MOST - 3)
 	return maxi(1, MOST - 1)

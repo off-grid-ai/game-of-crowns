@@ -30,6 +30,7 @@ const SWIG := ["Drinking"]
 ## played last), then succeeds.
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
 const Data := preload("res://scripts/data.gd")  # the one loader of realm/data
+const Danger := preload("res://scripts/danger.gd")  # the one answer to what to run from (and how far, how fast)
 
 class PlayRun extends BTAction:
 	@export var pool: Array = []
@@ -143,7 +144,7 @@ class Step extends BTAction:
 			if f0.length() > 0.01:
 				Turn.toward(agent as Node3D, atan2(f0.x, f0.y))
 			People.play(agent, "Walk")
-			_left = maxf(0.3, Vector2(_to.x - agent.position.x, _to.z - agent.position.z).length() / 0.17)
+			_left = maxf(0.3, Vector2(_to.x - agent.position.x, _to.z - agent.position.z).length() / Danger.speed("person", "walk"))
 			_walk(_to)
 			return
 		if back > 0.0:
@@ -171,7 +172,7 @@ class Step extends BTAction:
 		if flat.length() > 0.01 and back <= 0.0:
 			Turn.toward(agent as Node3D, atan2(flat.x, flat.y))  # turned over a beat, not snapped
 		People.play(agent, "Walk")
-		_left = maxf(0.3, flat.length() / 0.17)
+		_left = maxf(0.3, flat.length() / Danger.speed("person", "walk"))
 		_walk(_to)
 
 	## The few paces taken by the Mover (CLAUDE.md, one way to move): routed round whatever stands between,
@@ -179,7 +180,7 @@ class Step extends BTAction:
 	func _walk(to: Vector3) -> void:
 		var parent := agent.get_parent() as Node3D
 		var m: Node = Mover.of(agent as Node3D)
-		m.speed = 0.17
+		m.speed = Danger.speed("person", "walk")  # a person's walk (gait.json)
 		m.clip = ""  # Walk is already playing
 		# On the land's own height at each step, the one height every body stands at (ground.gd height; Mac
 		# 2026-11-15: townsfolk sank by their town's own height, the blackboard's ground being town-relative).
@@ -768,6 +769,7 @@ static func give(person: Node3D, post: String, ground: Callable, seed: int, open
 	person.add_child(player)
 	AnimLOD.add_mind(player)
 	_attach(player, town)
+	Danger.watch(person)  # within a threat's reach and near the camera, their Flee (danger.gd)
 	tp = _part(P, "mind.enter", tp)
 	# The mind as its record (people_store.gd): a town's kept Life gives it again on load (regive), its round's seed with
 	# it; a riot's opening blows are not given again (they were struck).
@@ -806,25 +808,7 @@ static func _post_tree(post: String) -> Array:
 		_post_trees[post] = []
 		return []
 	var life := BTDynamicSelector.new()
-	# Danger: someone set danger on them (a riot turning, a raid): react, get clear, then calm.
-	var danger := BTSequence.new()
-	var check := BTCheckVar.new()
-	check.variable = &"danger"
-	check.check_type = LimboUtility.CHECK_EQUAL
-	var yes := BBVariant.new()
-	yes.saved_value = true
-	check.value = yes
-	danger.add_child(check)
-	danger.add_child(get_up())
-	danger.add_child(once("React_Front"))
-	danger.add_child(Flee.new())  # a run clear of it, then a cower (Mac 2026-12-05: "why aren't people panicking")
-	var calm := BTSetVar.new()
-	calm.variable = &"danger"
-	var no := BBVariant.new()
-	no.saved_value = false
-	calm.value = no
-	danger.add_child(calm)
-	life.add_child(danger)
+	life.add_child(danger_branch())
 	life.add_child(react())
 	if post == "trade":
 		life.add_child(serve())  # a shopper at the counter: turn to them, talk it over, hand it across
@@ -853,59 +837,102 @@ static func _attach(player: BTPlayer, town: int) -> void:
 
 # --- awareness: news, and the town's state (awareness.gd) ---------------------
 
-## Danger seen (a battle at the walls, a siege, a town sacked, a house afire): they run, several paces clear of it
-## and away from it, at a run, then cower there a while, looking back at it, before the day takes them back to their
-## post (Mac 2026-12-05: "why aren't people panicking and running away"; before, a step of 0.6 and a shrug).
+## The one reaction to danger (danger.gd decides what and how far; duplication audit M1: before, seven ways): they
+## run, `flee.dist` clear of `flee.from` and away from it at the panic pace (gait.json), then cower there a while,
+## looking back at it, before the day takes them back to their post (Mac 2026-12-05: "why aren't people panicking
+## and running away"). A villager runs by their town's walk map (villagers.gd route), and from raiders (a kind that
+## sends folk indoors, towns.json panic.kinds) runs home instead, where villagers.gd takes them in. Anyone else runs
+## by their Mover; its pace and clip are given back when the run ends.
 class Flee extends BTAction:
-	const RUN := 0.42  # world units a second: a run, not the post's walk (0.17)
 	var _left := 0.0
 	var _cower := 0.0
 	var _from := Vector3.ZERO
+	var _routed := false  # a villager: walked by their town's route, not the Mover
+	var _was := []  # the Mover's speed and clip, or the villager's pace and gait, before the run
 
 	func _enter() -> void:
 		var me := agent as Node3D
-		var seen: Dictionary = blackboard.get_var(&"seen", {}, false)
-		_from = seen.get("at", me.global_position)
-		var away := Vector2(me.global_position.x - _from.x, me.global_position.z - _from.z)
-		if away.length() < 0.05:
-			away = Vector2.from_angle(randf() * TAU)
-		away = away.normalized().rotated(randf_range(-0.6, 0.6))
-		var dist := randf_range(Data.num("towns", "panic.flee_min", 2.0), Data.num("towns", "panic.flee_max", 3.5))
-		var goal := me.global_position + Vector3(away.x, 0.0, away.y) * dist
-		if blackboard.has_var(&"va"):
-			var a: Dictionary = blackboard.get_var(&"va")
-			a["route"] = PackedVector2Array()
+		var f: Dictionary = blackboard.get_var(&"flee", {}, false)
+		if f.is_empty():  # set on them without a threat's word (an old save, a tool): from what they saw last
+			var seen: Dictionary = blackboard.get_var(&"seen", {}, false)
+			f = {"from": seen.get("at", me.global_position), "dist": randf_range(Danger._p("flee_min", 2.0), Danger._p("flee_max", 3.5)), "kind": String(seen.get("kind", ""))}
+		_from = f.get("from", me.global_position)
+		var dist := float(f.get("dist", Danger._p("flee_min", 2.0)))
+		var run := Danger.speed("person", "panic")
+		var goal := Danger.flee_goal(me.global_position, _from, dist)
 		blackboard.set_var(&"at_post", false)  # the day walks them back afterwards
-		var ap: AnimationPlayer = me.get_node_or_null("Anim")
-		var clip := "Running_A" if ap and ap.has_animation("Running_A") else ("Running" if ap and ap.has_animation("Running") else "Walk")
-		People.play(me, clip)
-		var m: Node = Mover.of(me)
-		m.speed = RUN
-		m.clip = ""  # the run is playing
-		m.ground = Ground.height
-		m.go(goal)
-		_left = dist / RUN + 1.5
+		var c := Danger.clip_of(me, Danger.CLIPS_RUN)
+		var a: Variant = blackboard.get_var(&"va", null, false)
+		var v: Variant = blackboard.get_var(&"vill", null, false)
+		_routed = a is Dictionary and v is Node and is_instance_valid(v) and v.has_method("route_to")
+		if _routed:
+			var va: Dictionary = a
+			if Danger.indoors(String(f.get("kind", ""))) and va.has("home"):
+				goal = va["home"]  # raiders: home, and in (villagers.gd raid indoors)
+			_was = [va.get("pace", 1.0), va.get("gait", "Walk")]
+			va["pace"] = run / maxf(Danger.speed("person", "walk"), 0.01)  # their walk times this: the panic pace (villagers.gd _step)
+			va["gait"] = "Running" if c == "Running" or c == "Running_A" else "Walk"
+			(v as Node).route_to(va, goal)
+			_left = me.global_position.distance_to(goal) / run + 3.0
+		else:
+			if blackboard.has_var(&"va"):
+				var va2: Dictionary = blackboard.get_var(&"va")
+				va2["route"] = PackedVector2Array()
+			if c != "":
+				People.play(me, c)
+			var m: Node = Mover.of(me)
+			_was = [m.speed, m.clip]
+			m.speed = run
+			m.clip = ""  # the run is playing
+			m.ground = Ground.height
+			m.go(goal)
+			_left = dist / run + 1.5
 		_cower = 0.0
+
+	func _moving() -> bool:
+		if _routed:
+			var a: Dictionary = blackboard.get_var(&"va", {}, false)
+			return not PackedVector2Array(a.get("route", PackedVector2Array())).is_empty()
+		return Mover.of(agent as Node3D).moving()
 
 	func _tick(delta: float) -> Status:
 		var me := agent as Node3D
 		if _left > 0.0:
 			_left -= delta
-			if _left > 0.0 and Mover.of(me).moving():
+			if _left > 0.0 and _moving():
 				return RUNNING
 			_left = 0.0
-			Mover.of(me).stop()
+			_stop_run()
 			var f := Vector2(_from.x - me.global_position.x, _from.z - me.global_position.z)
 			if f.length() > 0.01:
 				me.rotation.y = atan2(f.x, f.y)  # looking back at it
-			var ap: AnimationPlayer = me.get_node_or_null("Anim")
-			var pool := ["Terrified", "Looking_Around", "Crouch_And_Point"].filter(func(c): return ap != null and ap.has_animation(c))
-			if not pool.is_empty():
-				People.play(me, pool[randi() % pool.size()])
-			_cower = randf_range(Data.num("towns", "panic.cower_min", 4.0), Data.num("towns", "panic.cower_max", 8.0))
+			var c := Danger.clip_of(me, [Danger.CLIPS_COWER[randi() % Danger.CLIPS_COWER.size()]] + Danger.CLIPS_COWER)
+			if c != "":
+				People.play(me, c)
+			_cower = Danger.cower_s()
 			return RUNNING
 		_cower -= delta
 		return RUNNING if _cower > 0.0 else SUCCESS
+
+	## The run's pace and gait given back (the next walk is a walk again, not a run).
+	func _stop_run() -> void:
+		if _was.is_empty():
+			return
+		if _routed:
+			var a: Dictionary = blackboard.get_var(&"va", {}, false)
+			a["route"] = PackedVector2Array()
+			a["pace"] = _was[0]
+			a["gait"] = _was[1] if String(_was[1]) != "Running" else "Walk"
+		else:
+			var m: Node = Mover.of(agent as Node3D)
+			m.stop()
+			m.speed = float(_was[0])
+			m.clip = String(_was[1])
+		_was = []
+
+	func _exit() -> void:
+		_stop_run()  # cut short (a dynamic selector re-picks) or done: never left at a run
+		blackboard.set_var(&"flee", {})
 
 
 ## News just seen (awareness.perceive set `seen` and `alert`): turn to it, then
@@ -927,8 +954,13 @@ class React extends BTAction:
 			var a: Dictionary = blackboard.get_var(&"va")
 			a["route"] = PackedVector2Array()  # they stop where they are
 		if SceneKinds.tone(kind) == SceneKinds.HOSTILE and float(seen.get("near", 1.0)) < 0.5:
-			blackboard.set_var(&"danger", true)
-			return
+			# Close to it: Danger says whether to run, and how far (the news itself was posted there:
+			# town_scenes.gd _on_stimulus); out of its reach they stand and look, as anyone further off does.
+			var f := Danger.should_flee((agent as Node3D).global_position)
+			if not f.is_empty():
+				blackboard.set_var(&"flee", f)
+				blackboard.set_var(&"danger", true)
+				return
 		var pool := reaction(kind, String(blackboard.get_var(&"king_name", "", false)))
 		var ap: AnimationPlayer = agent.get_node_or_null("Anim")
 		pool = pool.filter(func(c): return ap != null and ap.has_animation(c) and Weapons.can_play(c))
@@ -1144,13 +1176,15 @@ class Weigh extends BTComposite:
 				return false
 		return true
 
-	## How likely an activity is now, from the town's and the realm's state.
+	## How likely an activity is now, from the town's and the realm's state: the town's states as the bridge decided
+	## them once (Awareness.town_in: view.js townStates, data/townstate.json), never worked out again here.
 	static func weight(act: String, bb: Blackboard) -> float:
 		var w := 1.0
-		var war: bool = bb.get_var(&"at_war", false, false)
-		var mood := String(bb.get_var(&"mood", "", false))
-		var grief: bool = bb.get_var(&"grief", false, false)
-		var rich: bool = bb.get_var(&"prosperity", false, false)
+		var war := Awareness.town_in(bb, "war")
+		var riot := Awareness.town_in(bb, "riot")
+		var hunger := Awareness.town_in(bb, "hunger")
+		var grief := Awareness.town_in(bb, "mourning")
+		var rich := Awareness.town_in(bb, "prosperous")
 		var sour: bool = bb.get_var(&"grasping", false, false) or float(bb.get_var(&"favour", 100.0, false)) < float(Awareness.bands.get("steady", 0.0))  # cooling or worse, by the bridge's bands
 		var winter := String(bb.get_var(&"season", "", false)) == "winter"
 		var wet := String(bb.get_var(&"weather", "clear", false)) in ["rain", "storm"]
@@ -1165,12 +1199,12 @@ class Weigh extends BTComposite:
 		# a watchman at a camp's road edge or the tax table thrusting at empty
 		# air reads as madness (the judge's winter road-edge frame).
 		if act == "warn":
-			return 2.0 if mood == "riot" else 0.0
+			return 2.0 if riot else 0.0
 		if war:
 			w *= {"hold": 3.0, "watch": 3.0, "browse": 0.5, "haggle": 0.5, "gossip": 1.5, "chat": 1.5}.get(act, 1.0)
 			if play:
 				w *= 0.2
-		if mood == "hunger" and merry:
+		if hunger and merry:
 			w *= 0.1
 		if grief:
 			w *= 0.05 if merry or play else ({"pray": 3.0, "vigil": 3.0, "weep": 3.0, "prayers": 3.0}.get(act, 1.0))
@@ -1809,9 +1843,10 @@ static func block_is(blocks: Array) -> BTTask:
 	return t
 
 
-## Danger first: struck, or someone struck beside them. A flinch, a run for
-## home, a look round, then calm and back to the day.
-static func villager_danger() -> BTTask:
+## Danger first, for every mind (posted, a villager, a passing scene's person): danger set on them (danger.gd: the
+## watcher found them within a threat's reach, or they were struck): a flinch, the one Flee (a run clear of it, or
+## home and indoors from raiders, then a cower), then calm and back to what they were doing.
+static func danger_branch() -> BTTask:
 	var danger := BTSequence.new()
 	var check := BTCheckVar.new()
 	check.variable = &"danger"
@@ -1822,8 +1857,7 @@ static func villager_danger() -> BTTask:
 	danger.add_child(check)
 	danger.add_child(get_up())
 	danger.add_child(once("React_Front"))
-	danger.add_child(go("home", "Running"))
-	danger.add_child(run(["Terrified", "Looking_Around"], 1, 1))
+	danger.add_child(Flee.new())
 	var calm := BTSetVar.new()
 	calm.variable = &"danger"
 	var no := BBVariant.new()
@@ -1995,17 +2029,19 @@ static func villager_activities(role: String) -> Array:
 	return []
 
 
-## Succeeds while the villager's town is in `mood` (villagers.town_mood:
+## Succeeds while the villager's town is in the state `mood` (the bridge's states, villagers.town_data:
 ## feast, riot, hunger).
 class MoodIs extends BTCondition:
 	@export var mood := ""
 
 	func _tick(_delta: float) -> Status:
+		# The town's states as the bridge decided them (Awareness.town_in / city_in: view.js townStates); the
+		# villager_moods selector's order (feast, riot, hunger) with the bridge's joy dropped while a joyless one holds.
 		if blackboard.get_parent() != null:  # the town's scope (awareness.gd): the one mirror
-			return SUCCESS if String(blackboard.get_var(&"mood", "", false)) == mood else FAILURE
+			return SUCCESS if Awareness.town_in(blackboard, mood) else FAILURE
 		var a: Dictionary = blackboard.get_var(&"va")
 		var v: Node = blackboard.get_var(&"vill")
-		return SUCCESS if v.town_mood(a) == mood else FAILURE
+		return SUCCESS if Awareness.city_in(v.town_data(a), mood) else FAILURE
 
 
 static func plain(steps: Array) -> BTTask:
@@ -2086,7 +2122,7 @@ static func give_villager(person: Node3D, a: Dictionary, vill: Node) -> bool:
 		return false
 	person.set_meta(&"post", role)  # their calling: how their moves sound (soundscape.gd, sounds.json posts)
 	var life := BTDynamicSelector.new()
-	life.add_child(villager_danger())
+	life.add_child(danger_branch())
 	life.add_child(villager_fire())
 	life.add_child(react())
 	life.add_child(answer())
@@ -2138,5 +2174,6 @@ static func give_villager(person: Node3D, a: Dictionary, vill: Node) -> bool:
 	person.add_child(player)
 	AnimLOD.add_mind(player)
 	a["mind"] = player
+	Danger.watch(person)  # within a threat's reach and near the camera, their Flee (danger.gd)
 	_attach(player, int(a.get("town", -1)))
 	return true

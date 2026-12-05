@@ -140,7 +140,7 @@ func show_house(d: Dictionary) -> void:
 		var cell := VBoxContainer.new()
 		# A word, the number on hover (CK3's opinion: a word and an icon, the sum in the tooltip; UI.md 6).
 		cell.add_child(T.label("Toward the crown"))
-		var fw := T.datum(ui.mood(int(d["favour"])), 20)
+		var fw := T.datum(Awareness.word_of(d), 20)  # the bridge's word (/world players[].word), else its bands
 		fw.tooltip_text = "Favour %d of 100" % int(d["favour"])
 		fw.mouse_filter = Control.MOUSE_FILTER_STOP
 		cell.add_child(fw)

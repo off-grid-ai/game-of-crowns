@@ -1,4 +1,4 @@
-// A house sliding toward rebellion: the coldest great house under the banners' line (35).
+// A house sliding toward rebellion: the coldest great house under the banners' line (favour.js BANDS.steady).
 import { Matter, MATTERS } from "./matter.js";
 import { BANDS } from "../favour.js";
 import { cityName } from "../narrator.js";
@@ -18,8 +18,8 @@ export class Cold extends Matter {
     const cause = drain ? ` What cools them most: ${drain.why}, ${depth(drain.d)}.` : "";
     const angryNow = s.great.filter((p) => favourOf(p.id) < BANDS.cooling).length;
     const rule = f < BANDS.cooling
-      ? `Under 25, their lord may raise his banners any season, likelier the colder he grows.${angryNow >= 2 ? "" : " One more house under 25 and a pretender will claim the throne."}`
-      : "Under 25, a lord may raise his banners against you; two such houses and one claims the throne.";
+      ? `Under ${BANDS.cooling}, their lord may raise his banners any season, likelier the colder he grows.${angryNow >= 2 ? "" : ` One more house under ${BANDS.cooling} and a pretender will claim the throne.`}`
+      : `Under ${BANDS.cooling}, a lord may raise his banners against you; two such houses and one claims the throne.`;
     return [{ urgency: f < BANDS.cooling ? 100 : 70, subject: cold.id, city: s.seatOf(cold.id).id, drain, text: `${cold.house.name} grows cold to the crown: favour ${f}`, why: rule + cause }];
   }
   answers(ctx, s, m) {

@@ -27,8 +27,14 @@ import * as Lua from "./lua.js";
 import * as Land from "./land.js";
 import { calendar } from "./calendar.js";
 import { HITPOINTS, HULLS } from "./rules.js";
+import { load } from "./data.js";
+import * as Stance from "./stance.js";
 
-export const HOSTS = JSON.parse(fs.readFileSync(new URL("./data/hosts.json", import.meta.url), "utf8"));
+// data/hosts.json, the one source of every number below (no code fallbacks; data.js warns of a missing key at load).
+export const HOSTS = load("hosts", ["near", "speed", "men", "menOf", "splitMin", "ships", "ordersPerHost", "peaceMargin", "shipsOff.seasons", "shipsOff.far",
+  "advance.reach", "siegeAssaults", "supply.hungry", "battles.keep", "battles.recent", "battles.panic.radius", "battles.panic.chance",
+  "morale.power", "morale.purse", "morale.army", "morale.record", "morale.recordLeast", "morale.recordMost", "morale.leader.perBattle", "morale.leader.most",
+  "morale.least", "morale.most", "morale.foeReach", "morale.words", "morale.rout.morale", "morale.rout.share"]);
 
 // A company's men, as the realm counts them: its Freeciv unit type's (data/hosts.json menOf, `men` for any other kind)
 // by its health, its hit points over its type's full (the ruleset's hitpoints). Every host's strength is their sum.
@@ -73,7 +79,7 @@ export function list(ctx) {
       aboard: o?.sea?.phase === "raised" || o?.sea?.phase === "sail",  // at sea in the ships the crown raised (its crossing: hosts.js crossing)
       ordersLeft: ordersLeft(ctx, lead.id),
       kinds: g.units.reduce((k, u) => ({ ...k, [u.type]: (k[u.type] ?? 0) + 1 }), {}),  // {Freeciv unit type: companies}
-      morale: moraleOf(meta, g.units),  // 0..1: its men's health, and its supply (moraleOf)
+      ...moraleCard(ctx, g.units, crown.id),  // morale 0..1, heart (the field's blow), moraleWord, routing, foeMen: the one morale (morale)
       ...supplyOf(meta, g.units),  // supply 0..1 and stragglers, the share of its men fallen out of the line (supply)
       banners: o?.joined ?? null,  // banner men just come in (joined): {owner: their house, from: the ids they marched under, city}  // this host's orders still to give this season (data/hosts.json ordersPerHost)
     };
@@ -134,7 +140,7 @@ function atOnce(ctx, hostId) {
 }
 // How many more orders host `id` may have this season (each host its own: data/hosts.json ordersPerHost; for /world's
 // hosts and the command card).
-export const ordersLeft = (ctx, id) => Math.max(0, (HOSTS.ordersPerHost ?? 99) - (ctx.meta?.hostOrdered?.turn === ctx.world?.turn ? (ctx.meta.hostOrdered.by?.[Number(id)] ?? 0) : 0));
+export const ordersLeft = (ctx, id) => Math.max(0, HOSTS.ordersPerHost - (ctx.meta?.hostOrdered?.turn === ctx.world?.turn ? (ctx.meta.hostOrdered.by?.[Number(id)] ?? 0) : 0));
 function give(ctx, b) {
   const { world, meta, sworn, crownSeat } = ctx;
   if (!world || meta?.status !== "running") return [400, { error: "no reign is running" }];
@@ -493,7 +499,7 @@ function peaceHome(ctx, turn) {
     const way = wayOn(steps, h, steps.at(h));
     const out = way.findIndex(([x, y]) => ownerAt(x, y) !== t.with);
     const seasons = Math.ceil((out < 0 ? way.length : out + 1) / HOSTS.speed);
-    if (t.left > seasons + (HOSTS.peaceMargin ?? 1)) continue;
+    if (t.left > seasons + HOSTS.peaceMargin) continue;
     const rest = (meta.hostOrders ?? []).filter((o) => !o.units.some((id) => h.units.includes(id)));
     save(meta, [...rest, { kind: "garrison", units: h.units, x: seat.x, y: seat.y, city: seat.id, home: true, since: turn, peace: t.with }]);
     const house = houseFor(world.players.find((p) => p.id === t.with) ?? {}).name ?? "the house";
@@ -507,8 +513,8 @@ function peaceHome(ctx, turn) {
 // [{hulls, from: {x, y}, until}]. Called with hulls at a landing (they set out at once), and each season with none.
 function shipsOff(ctx, turn, L, hulls = null, from = null) {
   const { world, meta, send } = ctx;
-  const S = HOSTS.shipsOff ?? {};
-  const fresh = hulls?.length ? [{ hulls, from, until: turn + (S.seasons ?? 1) }] : null;
+  const S = HOSTS.shipsOff;
+  const fresh = hulls?.length ? [{ hulls, from, until: turn + S.seasons }] : null;
   const todo = fresh ?? meta.shipsOff ?? [];
   if (!todo.length) return;
   const keep = [];
@@ -518,7 +524,7 @@ function shipsOff(ctx, turn, L, hulls = null, from = null) {
     if (turn >= s.until) { send(`lua cmd ${Lua.ferryGone(afloat)}`); continue; }
     keep.push(s);
     if (!L) continue;
-    const far = (x, y) => Math.max(Math.abs(x - s.from.x), Math.abs(y - s.from.y)) >= (S.far ?? 4);
+    const far = (x, y) => Math.max(Math.abs(x - s.from.x), Math.abs(y - s.from.y)) >= S.far;
     const open = [], any = [];
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       if (!sails(L, x, y, false) || !far(x, y)) continue;
@@ -573,12 +579,74 @@ function supply(ctx, turn) {
 
 // A host's supply (the lowest of its companies'), whether hunger bites it (hungry), and its stragglers: the share of its men fallen out of the line,
 // up to data/hosts.json supply.stragglers as the supply runs out under supply.hungry.
-// A host's heart for the fight, 0..1 (the unit card's morale): its companies' health (hit points over their type's
-// full, as menOf counts them), the lower the hungrier it is (supply under hosts.json supply.hungry halves it at worst).
-function moraleOf(meta, units) {
+// --- morale: the one formula (duplication audit M7) ------------------------------------------------------------------
+// A host's heart for the fight, from data/hosts.json morale. Before, the card read 0..1 here (health x supply) while
+// the realm's field fought at its own 0.5..2 (size ratio x purse x army x record): a starving, bloodied host that
+// outnumbered its foe read "wavering" and fought at full heart. Now both read this one number.
+//   condition = health (its companies' hit points over their type's full) x (0.5 + 0.5 x supply/supply.hungry, at most 1)
+//   odds      = (men / foe men)^power x (purse / foe purse)^purse x (companies / foe companies)^army x record x leader,
+//               record = 1 + record x (battles won - lost among meta.battles), held recordLeast..recordMost;
+//               leader = 1 + leader.perBattle x the host's most-fought named man's battles (captains.js), up to leader.most;
+//               1 with no foe in sight (foeReach tiles).
+//   morale    = condition x odds, held 0..1: the card's number, its word (morale.words) and the rout rule's.
+//   heart     = condition x odds, held least..most: what the field multiplies each blow by (army_combat.gd blow).
+// host: {owner, units: [/world units]}; foe: the same, or null.
+export function morale(ctx, host, foe = null) {
+  const M = HOSTS.morale;
+  const { world, meta } = ctx ?? {};
+  const units = host?.units ?? [];
   const health = units.reduce((t, u) => t + Math.max(0, Math.min(1, u.hp == null ? 1 : Number(u.hp) / (HITPOINTS[u.type] ?? 10))), 0) / Math.max(1, units.length);
   const { supply } = supplyOf(meta, units);
-  return Math.round(health * (0.5 + 0.5 * Math.min(1, supply / HOSTS.supply.hungry)) * 100) / 100;
+  const condition = health * (0.5 + 0.5 * Math.min(1, supply / HOSTS.supply.hungry));
+  let odds = 1;
+  if (foe?.units?.length) {
+    const men = (us) => us.reduce((n, u) => n + menOf(u), 0);
+    const player = (pid) => (world?.players ?? []).find((p) => p.id === pid) ?? {};
+    const companies = (pid, us) => soldiersOf(world, pid).length || us.length;
+    const ratio = (a, b) => Math.max(a, 1) / Math.max(b, 1);
+    const net = (meta?.battles ?? []).filter((b) => (b.sides ?? []).some((x) => x.house === host.owner)).reduce((t, b) => t + (b.victor === host.owner ? 1 : -1), 0);
+    const record = Math.max(M.recordLeast, Math.min(M.recordMost, 1 + M.record * net));
+    const fought = Math.max(0, ...units.flatMap((u) => (meta?.captains?.[u.id]?.men ?? []).map((m) => Number(m.fought) || 0)));
+    const leader = 1 + M.leader.perBattle * Math.min(M.leader.most, fought);
+    odds = ratio(men(units), men(foe.units)) ** M.power * ratio(Number(player(host.owner).gold) || 0, Number(player(foe.owner).gold) || 0) ** M.purse
+      * ratio(companies(host.owner, units), companies(foe.owner, foe.units)) ** M.army * record * leader;
+  }
+  const v = condition * odds;
+  const r2 = (x) => Math.round(x * 100) / 100;
+  return { morale: r2(Math.max(0, Math.min(1, v))), heart: r2(Math.max(M.least, Math.min(M.most, v))), condition: r2(condition), odds: r2(odds) };
+}
+
+// The card's word for a morale (data/hosts.json morale.words, [at least, word] from highest).
+export function moraleWord(m) {
+  return (HOSTS.morale.words.find(([at]) => m >= at) ?? HOSTS.morale.words.at(-1))[1];
+}
+
+// The one rout rule (data/hosts.json morale.rout): a side breaks when its morale falls under rout.morale, or when it
+// has lost rout.share of its men or more. side: {morale, men?, lost?}. The bridge's panic (battles.js) and the realm's
+// field read this same rule and its thresholds (sent with each battle as routAt).
+export function routs(side) {
+  const R = HOSTS.morale.rout;
+  return Number(side?.morale ?? 1) < R.morale || (Number(side?.men) > 0 && Number(side?.lost ?? 0) / Number(side.men) >= R.share);
+}
+export const routAt = () => ({ morale: HOSTS.morale.rout.morale, share: HOSTS.morale.rout.share });
+
+// The foe a host faces: the soldiers within morale.foeReach tiles of any of its companies, of the houses it is at
+// war with (stance.js) and of the wild; the most numerous house among them is its owner. null when none is near.
+export function foeOf(ctx, units, owner) {
+  const reach = HOSTS.morale.foeReach;
+  const wild = (pid) => houseFor((ctx?.world?.players ?? []).find((p) => p.id === pid) ?? {}).wild;
+  const near = (ctx?.world?.units ?? []).filter((u) => u.owner !== owner && !CIVILIAN.has(u.type) && !SHIPS.has(u.type)
+    && units.some((v) => cheb(u, v) <= reach) && (wild(u.owner) || Stance.atWar(ctx, owner, u.owner)));
+  if (!near.length) return null;
+  const by = near.reduce((m, u) => m.set(u.owner, (m.get(u.owner) ?? 0) + 1), new Map());
+  return { owner: [...by].sort((a, b) => b[1] - a[1])[0][0], units: near };
+}
+
+// What a host's card carries: morale, heart, moraleWord, routing (the rout rule on its morale), foeMen (null: none near).
+function moraleCard(ctx, units, owner) {
+  const foe = foeOf(ctx, units, owner);
+  const m = morale(ctx, { owner, units }, foe);
+  return { morale: m.morale, heart: m.heart, moraleWord: moraleWord(m.morale), routing: routs({ morale: m.morale }), foeMen: foe ? foe.units.reduce((n, u) => n + menOf(u), 0) : null };
 }
 
 function supplyOf(meta, units) {
@@ -735,7 +803,7 @@ function stepOrder(ctx, o, turn, units, byId, shut) {
 function metOnRoad(ctx, o, units, byId, only = null) {
   const { world } = ctx;
   const crown = crownOf(world);
-  const reach = HOSTS.advance?.reach ?? 2;
+  const reach = HOSTS.advance.reach;
   const lead = byId.get(Math.min(...units));
   const steps = stepsTo(o);
   const ahead = [...units.map((id) => byId.get(id)), ...(steps && lead ? wayOn(steps, lead, HOSTS.speed).map(([x, y]) => ({ x, y })) : [])];

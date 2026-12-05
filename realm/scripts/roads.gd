@@ -198,6 +198,7 @@ func _kept_painting(key: String, owner: String, width: float, route: PackedVecto
 const PAINT_V := "painted-1"  # how a kept painting is made: bumped when _paint_run, _segment or the verges change
 const Chunks := preload("res://scripts/realm_chunks.gd")  # a kept painting packed and read back (pack_kept)
 const Loader := preload("res://scripts/jobs.gd")  # kept files read on Jobs' loader threads
+const Assets := preload("res://scripts/assets.gd")  # the one way to read a model (a ticket)
 const SNUG := 0.01  # a kept stretch already trimmed at a town's setts ends this close to its disc: left as it is
 var _done: Array = []  # [kept path, its painting's node]: each road painted here, for keep_painted (tools/bake.gd)
 var _reads := 0  # kept paintings on their way in
@@ -207,6 +208,7 @@ var _reads := 0  # kept paintings on their way in
 var _taking := false
 var _planting := 0  # great roads planting their verges
 var _bush: Mesh
+var _bush_ticket: RefCounted  # the verge bush's model asked of the pipeline (assets.gd), held while the bush is made
 static var fresh := false  # route and paint every road afresh, kept or not, as the bake does (tools/roads_order_probe.gd)
 static var keeping := false  # note every painting for keep_painted outside the bake too (tools/roads_kept_probe.gd)
 static var painted_read := 0  # roads' paintings read back whole (tools/roads_kept_probe.gd)
@@ -336,6 +338,7 @@ func keep_painted() -> int:
 ## share one file, each taking the loader's copy in turn (the re-ask below).
 func _read_painted(job: Array) -> void:
 	_reads += 1
+	_ask_bush()  # its verges' bush read ahead while the painting is read
 	var path := String(job[7])
 	Loader.request(path, "PackedScene")
 	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
@@ -418,8 +421,9 @@ func _read_painted(job: Array) -> void:
 		PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
 	var verges: Array = own.get_meta("verges", [])
 	if not verges.is_empty():
-		if _bush == null:
-			_bush = preload("res://scripts/house_builder.gd").new().bake_path(BUSH)
+		await _bush_made(&"roads:verges")
+		if not is_instance_valid(own) or not own.is_inside_tree() or not is_instance_valid(road):
+			verges = []  # the road went meanwhile
 		for xf in verges:
 			if not ViewTier.spend_ok(&"roads"):
 				await PerfTools.next_frame(&"roads:verges")
@@ -451,6 +455,7 @@ func _take_apart(scene: PackedScene, made: Dictionary) -> void:
 	var parts: Array = own.get_children()
 	for c in parts:
 		own.remove_child(c)
+		c.owner = null  # put back under `own` one by one: an owner kept from the file warned each add (roads.gd read_back, 2026-12-05 gate log)
 	made["own"] = own
 	made["parts"] = parts
 	made["beds"] = own.get_meta("beds", [])
@@ -667,6 +672,7 @@ func _waystone(at: Vector3, rng: RandomNumberGenerator, key: String, own: Node3D
 ## frame, a whole road's verge laid as its last stretch was painted).
 ## Each bush's place noted on the road's painting (`own`, meta verges): the bake keeps them, a launch hands them back.
 func _plant_verges(route: PackedVector3Array, key: String, road: Node3D, own: Node3D) -> void:
+	_ask_bush()
 	var spots: Array = await _roadside(route, key, own)
 	if spots.is_empty() or not is_instance_valid(road):
 		return
@@ -691,9 +697,8 @@ func _plant_verges(route: PackedVector3Array, key: String, road: Node3D, own: No
 			town = town or Vector2(q.x, q.z).distance_to(pl[0]) < pl[1]
 		if not town and not on_path(q, 0.05):
 			kept.append(Vector3(q.x, terrain.height_at(q.x, q.z), q.z))
-	if _bush == null:
-		_bush = preload("res://scripts/house_builder.gd").new().bake_path(BUSH)  # the nature set's bush (data/forest.json cover.bush)
-	if not is_instance_valid(own):
+	await _bush_made(&"roads:verges")  # the nature set's bush (data/forest.json cover.bush)
+	if not is_instance_valid(own) or not is_instance_valid(road) or not road.is_inside_tree():
 		return
 	var verges: Array = []
 	own.set_meta("verges", verges)
@@ -710,6 +715,37 @@ func _plant_verges(route: PackedVector3Array, key: String, road: Node3D, own: No
 		var xf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(k, k * rng.randf_range(0.8, 1.3), k)), p - Vector3(0, 0.02, 0))
 		verges.append(xf)
 		Bulk.add(_bush, xf, road, 60.0)  # go with the road's node
+
+
+## The verge bush's model asked of the pipeline (an Assets ticket, assets.gd): read on Jobs' loader threads while the
+## road's painting or route comes in, never on the main thread when the first verge is planted (2026-12-05 gate: the
+## bush's glTF and its textures read cold in _read_painted's verges, a sync load and a wait on its detail levels).
+func _ask_bush() -> void:
+	if _bush == null and _bush_ticket == null:
+		_bush_ticket = Assets.want(PackedStringArray([BUSH]))
+
+
+## The verge bush made once: its ticket waited on frame by frame, its pieces gathered from what the ticket read
+## (house_builder.gd bake_ahead; its load() finds the model read) and its detail levels made on a worker, waited on
+## frame by frame; bake_path then only takes the finished bake. The same bake as before, never a wait on the main thread.
+func _bush_made(who: StringName) -> void:
+	if _bush != null:
+		return
+	_ask_bush()
+	var ticket: RefCounted = _bush_ticket  # held here: another road may let the field go once the bush is made
+	while not ticket.done():
+		await PerfTools.next_frame(who)
+	if _bush != null:
+		return  # made by another road meanwhile
+	var HouseBuilder := preload("res://scripts/house_builder.gd")
+	var builder = HouseBuilder.new()
+	builder.bake_ahead(BUSH)
+	var ahead: Dictionary = HouseBuilder._ahead
+	while ahead.has(BUSH) and not WorkerThreadPool.is_task_completed(int(ahead[BUSH][0])):
+		await PerfTools.next_frame(who)
+	if _bush == null:
+		_bush = builder.bake_path(BUSH)
+	_bush_ticket = null  # the bake holds its own arrays now (house_builder.gd _baked)
 
 
 ## A road or track along the land between two points. Tracks have a layer of

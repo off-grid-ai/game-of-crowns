@@ -8,7 +8,9 @@ extends Node
 ## weeders and hoers in summer, reapers and binders in the gold with the stooks rising in rows behind
 ## them, gleaners in the stubble, the cabbages lifted; a shepherd moving his flock from one fallow
 ## field to the next. What each does next is their mind's (npc_mind.gd posts); the plough team and
-## the flock are walked here (movement only). Numbers: realm/data/fieldwork.json (--fieldwork=off).
+## the flock are walked here (movement only). Danger (danger.gd) near them: the hands run by their minds' one Flee,
+## the plough team and the flock bolt as one (Danger.bolt) and come back to their work. Numbers:
+## realm/data/fieldwork.json (--fieldwork=off).
 
 const Awareness := preload("res://scripts/awareness.gd")
 const Data := preload("res://scripts/data.gd")
@@ -17,6 +19,7 @@ const Animals := preload("res://scripts/animals.gd")
 const Mind := preload("res://scripts/npc_mind.gd")
 const TownLife := preload("res://scripts/town_life.gd")
 const Countryside := preload("res://scripts/countryside.gd")
+const Danger := preload("res://scripts/danger.gd")  # danger near a field: the hands run by their minds' Flee, the team and the flock bolt
 
 var land: Node3D  # countryside.gd: its fields, its season, its terrain
 var _people = null
@@ -317,6 +320,7 @@ func _plough(w: Dictionary, spec: Dictionary, rng: RandomNumberGenerator) -> voi
 		lines.append(_in(f, ends[1], z))
 	team.global_position = lines[0]
 	w["team"] = team
+	Danger.watch(team, func(t: Node3D, f: Dictionary) -> void: Danger.bolt(t, f, Callable(), "beast"))  # oxen and man bolt as one, then back to the furrow
 	w["path"] = lines
 	w["leg"] = 1
 	w["pace"] = float(spec.get("pace", 0.05))
@@ -328,6 +332,8 @@ func _walk_teams(delta: float) -> void:
 		if not w.has("team") or not is_instance_valid(w["team"]):
 			continue
 		var team: Node3D = w["team"]
+		if Danger.fleeing(team):
+			continue  # bolting from danger (Danger.bolt walks it, and back)
 		var path: Array = w["path"]
 		var to: Vector3 = path[int(w["leg"]) % path.size()]
 		var flat := Vector2(to.x - team.global_position.x, to.z - team.global_position.z)
@@ -388,7 +394,7 @@ func _hungry(at: Vector3) -> bool:
 	if aw == null:
 		return false
 	var best := INF
-	var mood := ""
+	var near: Blackboard = null
 	for id in aw.realm.get_var(&"towns", [], false):
 		var bb: Blackboard = aw.town(int(id))
 		var tile: Vector2i = bb.get_var(&"tile", Vector2i(-1, -1))
@@ -398,8 +404,8 @@ func _hungry(at: Vector3) -> bool:
 		var d := Vector2(p.x - at.x, p.z - at.z).length()
 		if d < best:
 			best = d
-			mood = String(bb.get_var(&"mood", "", false))
-	return mood == "hunger"
+			near = bb
+	return Awareness.town_in(near, "hunger")  # the nearest town's hunger as the bridge decided it (view.js states)
 
 
 # --- flocks -------------------------------------------------------------------------------------
@@ -451,7 +457,31 @@ func _flock(f: Array, F: Dictionary) -> void:
 	if not TownLife.minds_on(-1) or not Mind.give(shepherd, String(F.get("post", "shepherd")), ground, rng.randi()):
 		People.play(shepherd, "Idle")
 	var span: Array = F.get("move_every", [25.0, 50.0])
-	_flocks.append({"node": node, "sheep": sheep, "shepherd": shepherd, "field": f, "rest": rng.randf_range(float(span[0]), float(span[1])), "goal": null, "offs": []})
+	var fl := {"node": node, "sheep": sheep, "shepherd": shepherd, "field": f, "rest": rng.randf_range(float(span[0]), float(span[1])), "goal": null, "offs": []}
+	_flocks.append(fl)
+	Danger.watch(shepherd, _flock_fright.bind(fl))  # the shepherd frightened, the flock with him
+
+
+## Danger near a flock (the watcher found its shepherd within a threat's reach): he runs by his mind's Flee while
+## his mind has him (or bolts, while he leads them and it rests), and every sheep bolts too; all come back.
+func _flock_fright(sh: Node3D, f: Dictionary, fl: Dictionary) -> void:
+	var mind := sh.get_node_or_null("Mind") as BTPlayer
+	if mind and mind.active:
+		Danger.mind_react(sh, f)
+	else:
+		Danger.bolt(sh, f, func() -> void: People.play(sh, "Walk" if fl["goal"] != null else "Idle"))
+	for s in fl["sheep"]:
+		Danger.bolt(s, f, Callable(), "beast")
+
+
+## Any of a flock still bolting: it isn't walked on until all are back.
+static func _scattered(fl: Dictionary) -> bool:
+	if Danger.fleeing(fl["shepherd"]):
+		return true
+	for s in fl["sheep"]:
+		if is_instance_valid(s) and Danger.fleeing(s):
+			return true
+	return false
 
 
 func _walk_flocks(delta: float) -> void:
@@ -459,6 +489,8 @@ func _walk_flocks(delta: float) -> void:
 	for fl in _flocks:
 		if not is_instance_valid(fl["node"]):
 			continue
+		if _scattered(fl):
+			continue  # bolting from danger: walked on once all are back
 		if fl["goal"] == null:
 			fl["rest"] = float(fl["rest"]) - delta
 			if float(fl["rest"]) > 0.0:

@@ -20,6 +20,7 @@ const Horse := preload("res://scripts/horse.gd")
 const Scenes := preload("res://scripts/scenes.gd")
 const Countryside := preload("res://scripts/countryside.gd")
 const Mind := preload("res://scripts/npc_mind.gd")  # the people's one decider (LimboAI)
+const Danger := preload("res://scripts/danger.gd")  # danger near a site: its folk and beasts run (minds' Flee, or bolt) and come back
 const TownLife := preload("res://scripts/town_life.gd")  # minds_on: the --limbo switch
 const Rivers := preload("res://scripts/rivers.gd")  # the realm's rivers, read once by their owner
 const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated small things: the sites' small props
@@ -862,7 +863,7 @@ func _life(delta: float) -> void:
 	for s in _alive:
 		for m in s["life"]:
 			m["left"] -= _life_wait
-			if m["left"] <= 0.0 and m.has("clips"):
+			if m["left"] <= 0.0 and m.has("clips") and not Danger.fleeing(m["node"]):
 				_next_clip(m)
 
 
@@ -916,6 +917,9 @@ func _people(s: Dictionary) -> void:
 			m["clips"] = spec.get("clips", ["Idle"])
 			m["last"] = ""
 			_next_clip(m)
+			Danger.watch(n, func(b: Node3D, f: Dictionary) -> void: Danger.bolt(b, f, _next_clip.bind(m)))  # no mind: the same run, then back to their clips
+		else:
+			Danger.watch(n, func(b: Node3D, f: Dictionary) -> void: Danger.bolt(b, f, Callable(), "horse" if who == "horse" else "beast"))
 		life.append(m)
 	s["life"] = life
 	s["holder"] = holder

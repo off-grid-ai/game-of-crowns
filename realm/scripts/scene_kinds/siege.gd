@@ -7,6 +7,7 @@ extends "res://scripts/scene_kind.gd"
 const ArmyAssault := preload("res://scripts/army_assault.gd")
 const Later := preload("res://scripts/later.gd")
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
+const Happen := preload("res://scripts/happen.gd")  # the realm's one event stream: the siege and its storm posted there
 const Awareness := preload("res://scripts/awareness.gd")
 const Data := preload("res://scripts/data.gd")
 const Heraldry := preload("res://scripts/heraldry.gd")
@@ -71,12 +72,10 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	alarm.wait_time = 8.0
 	root.add_child(alarm)
 	alarm.timeout.connect(func() -> void:
-		var store: Node = Awareness.store()
-		if store:
-			store.emit("storm" if sieges.get(id, {}).get("stormed", false) else "siege", at))
+		var k := "storm" if sieges.get(id, {}).get("stormed", false) else "siege"
+		Happen.post(k, at, "", -1.0, "%s:%d" % [k, id]))  # the realm's one event stream; one Danger entry a town's siege (the news' key too)
 	alarm.start()
-	if Awareness.store():
-		Awareness.store().emit("siege", at)
+	Happen.post("siege", at, "", -1.0, "siege:%d" % id)
 	# The siege's dead are carried off after a minute, so the living never fight on them.
 	var sweep := Timer.new()
 	sweep.wait_time = 10.0

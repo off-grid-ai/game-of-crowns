@@ -15,7 +15,6 @@
   "figureFloor": 2,
   "follow": {"_": "army.gd _follow: each man walks to his place in the block (Total War / 0 A.D. formation slots). pace: times his regiment's pace; vary: how much quicker or slower each man is (share); snap: further than this (world units) he is set on his place at once; turn: how fast he turns to his way (per second).", "sway": [0.006, 0.006], "sway_hz": 0.35, "pace": 1.6, "vary": 0.15, "snap": 1.5, "turn": 7.0},
   "figureBudget": 300,
-  "_morale": "Panic spreads (army_morale.gd; the casebook's War and sieges, Bannerlord's morale after Towton): a regiment's nerve on its mind's blackboard, 1 steady .. 0 gone. start: its nerve at the start. own: how hard its own fallen shake it, by the share of it they were (losing a quarter takes 0.35). Every reach is open ground (game units) between regiments' edges, their widths along the line, so it holds however wide a battle's regiments stand. near: men of its side falling within reach shake it per_man each, less with distance. rout: a regiment of its side breaking within seen shakes it by shock, less with distance. flight: each running regiment of its side within near.reach shakes it this much a second. steady: with its side's commander within reach every shake reaches it less by share (it breaks later, never never); with nothing shaking it for after seconds it calms by rally a second. spent: once the day is spent (battle.json field.longest) the beaten side's nerve drains this much a second, so the most shaken breaks first and its break carries the rest. break: below this a regiment of the beaten side breaks. floor_victor: the victors' nerve never falls below it (Freeciv decided the day). waver_from: its banner starts to waver below this.",
   "hpFull": 10,
   "meshes": {
     "armies/meshy_knight": {
@@ -116,10 +115,11 @@
         "volley": { "enter": "_ready_in", "tick": "_volley" },
         "advance": { "enter": "_walk_in", "tick": "_advance" },
         "fight": { "enter": "_fight_in", "tick": "_fight", "exit": "_fight_out" },
-        "hold": { "enter": "_hold", "tick": "_hold_walk", "guard": "_may_hold" }
+        "hold": { "enter": "_hold", "tick": "_hold_walk", "guard": "_may_hold" },
+        "flee": { "enter": "_rout_in", "tick": "_flee" }
       },
       "go": [["stand", "volley", "volley"], ["stand", "advance", "advance"], ["advance", "fight", "engage"], ["volley", "fight", "engage"], ["stand", "fight", "engage"], ["fight", "advance", "advance"], ["advance", "volley", "volley"], ["volley", "advance", "advance"]],
-      "any": { "won": "hold" }
+      "any": { "won": "hold", "rout": "flee" }
     },
     "storm_regiment": {
       "start": "stand",

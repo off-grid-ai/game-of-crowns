@@ -21,20 +21,22 @@ import * as Coalition from "./coalition.js";
 import * as chron from "./chronicles.js";
 import * as kingDeeds from "./ledger.js";
 import * as Warden from "./warden.js";
+import * as Stance from "./stance.js";
 
 export const WAR = JSON.parse(fs.readFileSync(new URL("./data/war.json", import.meta.url), "utf8"));
 
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const short = (p) => houseFor(p ?? {}).name?.replace(/^House /, "") ?? "the house";
 const soldiersAt = (world, pid, at) => (world.units ?? []).filter((u) => u.owner === pid && !CIVILIAN.has(u.type) && u.x === at.x && u.y === at.y).length;
-const atWarInFreeciv = (ctx, a, b) => !!ctx.detail?.()?.players?.find((p) => p.slot === a)?.atWarWith?.includes(b);
-// At war with the crown in truth: a war the King declared, or Freeciv's war with a house not warm to him (a house at
-// steady favour or more is not waging war on the King; the engine's state between them is old diplomacy: the same
-// reading view.js gives the houses' wars). What upkeep and the houses' sides count.
+// Freeciv's own record of a war, for the diplomacy writes below only (stance.js engineWar): whether Freeciv still
+// needs telling. Whether two houses ARE at war is the one stance (stance.js atWar), never this.
+const atWarInFreeciv = (ctx, a, b) => Stance.engineWar(ctx, a, b);
+// At war with the crown in truth (stance.js: a war the King declared, or Freeciv's war with a house not warm to him,
+// a truce never). What upkeep and the houses' sides count.
 export const crownFoe = (ctx, pid) => {
   const crown = crownOf(ctx.world);
   if (!crown || pid === crown.id) return false;
-  return warOn(ctx.meta, pid) != null || (atWarInFreeciv(ctx, crown.id, pid) && (ctx.favourOf?.(pid) ?? 50) < BANDS.steady);
+  return Stance.atWar(ctx, crown.id, pid);
 };
 
 // The King's wars now (several at once, each its own plan, sides and upkeep), and the one on a house, or null.
@@ -81,7 +83,7 @@ export function joinChance(ctx, pid, w = askable(ctx.meta, pid)) {
   if (liking >= J.friendly) return { chance: 0, warns: true, why: `a friend of ${short(foe)}` };
   if (swornOf(ctx, pid)) return { chance: J.sworn, warns: false, why: "sworn to the crown" };
   const f = ctx.favourOf?.(pid) ?? 50;
-  let chance = (f - J.floor) / J.span + (atWarInFreeciv(ctx, pid, w.house) ? J.atWar : 0) - Math.max(0, liking) * J.likingWeight;
+  let chance = (f - J.floor) / J.span + (Stance.atWar(ctx, pid, w.house) ? J.atWar : 0) - Math.max(0, liking) * J.likingWeight;
   chance = Math.max(0, Math.min(J.most, chance));
   return { chance, warns: false, why: f >= BANDS.sworn ? "trusts the crown" : f >= BANDS.steady ? "is wary" : "is cold to the crown" };
 }
@@ -109,7 +111,7 @@ export function sides(ctx, house) {
     if (crownFoe(ctx, p.id)) return { pid: p.id, side: "foe", chance: 0.9, commit: S.commit.eager, why: "already at war with the crown" };
     if (swornOf(ctx, p.id)) return { pid: p.id, side: "crown", chance: J.sworn, commit: S.commit.sworn, why: "sworn to the crown" };
     const f = ctx.favourOf?.(p.id) ?? 50;
-    const withKing = Math.max(0, Math.min(J.most, (f - J.floor) / J.span + (atWarInFreeciv(ctx, p.id, house) ? J.atWar : 0) - Math.max(0, liking) * J.likingWeight + S.bandwagon * (win - 0.5)));
+    const withKing = Math.max(0, Math.min(J.most, (f - J.floor) / J.span + (Stance.atWar(ctx, p.id, house) ? J.atWar : 0) - Math.max(0, liking) * J.likingWeight + S.bandwagon * (win - 0.5)));
     const against = f < BANDS.cooling ? Math.max(0, Math.min(J.most, S.against + S.bandwagon * (0.5 - win) + (meta?.alarm ?? 0) * S.alarmWeight)) : 0;
     if (against > withKing) return { pid: p.id, side: "foe", chance: against, commit: S.commit.grudging, why: "cold to the crown" };
     return { pid: p.id, side: withKing >= 0.2 ? "crown" : "wait", chance: withKing, commit: withKing >= S.likely ? S.commit.eager : S.commit.grudging, why: f >= BANDS.sworn ? "trusts the crown" : f >= BANDS.steady ? "is wary" : "is cold to the crown" };
@@ -156,6 +158,7 @@ export function declare(ctx, house) {
   if (warOn(meta, house)) return;
   const war = { house, seat, since: turn, plan: order, target: null, ordered: null, fallen: [], passed: [], allies: [], commit: {}, asked: {}, warned: [], struck: null, waits: null, atWarSeen: false };
   meta.wars = [...wars(meta), war];
+  Stance.endTruce(ctx, crown.id, house);  // a truce with the house is broken by the declaration (stance.js)
   if (!atWarInFreeciv(ctx, crown.id, house)) ctx.diplomacy?.([crown.id, house, 0, "War"]);
   ctx.court?.answerWar?.(house, crown.id, world, turn);  // the foe's lord remembers it
   // Every other great house takes its side now (sides): with the King under oath for the war, with the foe at war

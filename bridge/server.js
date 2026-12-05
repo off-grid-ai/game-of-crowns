@@ -36,6 +36,8 @@ import * as Weather from "./weather.js";
 import * as Realm from "./realm.js";
 import * as Freeciv from "./freeciv.js";
 import * as View from "./view.js";
+import * as Stance from "./stance.js";
+import * as Happen from "./happen.js";
 import * as Camp from "./campaigns.js";
 import * as Risings from "./risings.js";
 import * as Diplomacy from "./diplomacy.js";
@@ -148,8 +150,24 @@ function picture(e) {
 let sceneSeq = 0;
 function scene(kind, fields) {
   const crownId = Realm.crownOf(world)?.id;
-  scenes.push({ id: `${meta?.id ?? ""}:${++sceneSeq}:${Date.now()}`, kind, turn: world?.turn ?? 0, at: Date.now(), ...fields, royal: fields?.owner != null && fields.owner === crownId });
+  const s = { id: `${meta?.id ?? ""}:${++sceneSeq}:${Date.now()}`, kind, turn: world?.turn ?? 0, at: Date.now(), ...fields, royal: fields?.owner != null && fields.owner === crownId };
+  scenes.push(s);
   if (scenes.length > 120) scenes = scenes.slice(-120);
+  // Every scene is a happening too (happen.js, the one stream): its kind, where, and the houses it is between (by: the
+  // doer, on: the done-to) so house-to-house regard moves. A chronicle line of the same kind, town and season is the
+  // same happening (happen.js twin), so a scene and its line are not told twice.
+  const town = s.city ?? null;
+  Happen.happen({ kind, city: town, at: town == null && Number.isFinite(s.x) ? { x: s.x, y: s.y } : undefined, turn: s.turn, source: "scene",
+    ...sceneHouses(s) });
+}
+
+// The houses a scene is between, {by: the doer, on: the done-to} (null when it names none): a battle's victor on the
+// beaten (owner), a town taken by its new holder (to) from the old (from), a siege's host (owner) on its defender.
+function sceneHouses(s) {
+  const id = (v) => (v == null || v < 0 ? null : Number(v));
+  if (s.kind === "battle") return { by: id(s.victor), on: id(s.owner) };
+  if (s.from != null || s.to != null) return { by: id(s.to), on: id(s.from) };
+  return { by: id(s.by ?? s.owner), on: id(s.on ?? s.defender) };
 }
 
 function load(id) {
@@ -205,6 +223,10 @@ function load(id) {
   rememberNames(world);
   Households.open(P.state);  // the reign's common folk, the last reign's written first (households.js)
   if (minds?.timer) minds.flush();  // the last realm's minds, written before the next is opened
+  // The one event stream (happen.js) opens on this realm's state, after the last realm's word in flight was written:
+  // what perception reads, the realm and its trade roads (a road between houses at war carries no word: stance.js).
+  Happen.open(P.state);
+  Happen.use({ world: () => world, roads: () => (world?.cities ? Trade.list(world.cities, world.turn ?? 0, (a, b) => Stance.atWar(realmCtx(), a, b)) : []) });
   minds = new Minds(P.state, {
     world: () => world, court: () => court, tithe: () => meta.tithe,
     town: (id) => {
@@ -212,7 +234,7 @@ function load(id) {
       return c ? { famine: c.famine, plague: c.plague, mood: c.mood, besieged: c.besieged } : {};
     },
   });
-  minds.catchUp(chronicle);
+  Happen.catchUp(chronicle);  // the chronicle since the stream last took a line: one mark, happen.js's (no replay on restart)
 }
 
 // Diplomacy is written by diplomacy.js, the one writer; these are the bridge's two entry points into it.
@@ -288,7 +310,7 @@ function writeRecord(entry) {
   }
   chronicle.push(entry);
   fs.appendFileSync(path.join(P.state, "chronicle.jsonl"), JSON.stringify(entry) + "\n");
-  minds?.perceive(entry);
+  Happen.happen({ ...entry, source: "chronicle" });  // the chronicle's line into the one stream (happen.js): whoever perceives it remembers it
   // A wedding is a feast in the bride's town.
   if (entry.kind === "marriage" && entry.city != null) {
     const town = world?.cities?.find((c) => c.id === entry.city);
@@ -382,7 +404,7 @@ function applyStartOptions() {
     // The reign's mood sets the level; each house's own history with the crown
     // (the world bible) sets where it stands within it, so the table starts
     // with friends, doubters and an obvious problem, not seven equal numbers.
-    favour[p.id] = restingFavour(p);
+    shiftFavour({ [p.id]: restingFavour(p) - favourOf(p.id) });  // the one favour writer (favourbook.js); no why: not a deed
     favourWhy[p.id] = [];
     deeds[p.id] = [];
     noteFavour(p.id, ({ loyal: 19, wary: 0, resentful: -21 }[o.trust] ?? 0), "the realm's mood at your crowning");
@@ -401,7 +423,7 @@ function applyStartOptions() {
       const want = i < cold ? START.floor + Math.floor(r() * 8) : favourOf(id) + Math.floor(r() * 21) - 10;
       const d = clampFavour(want) - favourOf(id);
       if (!d) return;
-      favour[id] = favourOf(id) + d;  // their history, not the King's deed: no deed is recorded
+      shiftFavour({ [id]: d });  // their history, not the King's deed: no why, so no deed is recorded (favourbook.js)
       (favourWhy[id] ??= []).push({ d, why: d < 0 ? "an old quarrel with the crown" : "an old kindness from the crown" });
     });
   }
@@ -418,16 +440,16 @@ function applyStartOptions() {
   if (meta.dynasty?.king) record({ turn: world.turn, kind: "succession", text: `${meta.dynasty.king.name}, child of ${meta.dynasty.of}, is crowned in Kingsmere. The blood goes on.` });
   // No great house begins under the floor (a resentful realm's floor is just above the rising line).
   const floor = o.trust === "resentful" ? START.resentful : START.floor;
-  for (const p of world.players.filter((x) => !houseFor(x).wild && !houseFor(x).crown)) if (favourOf(p.id) < floor) favour[p.id] = floor;
+  for (const p of world.players.filter((x) => !houseFor(x).wild && !houseFor(x).crown)) if (favourOf(p.id) < floor) shiftFavour({ [p.id]: floor - favourOf(p.id) });
   // A new King has no friends yet (Mac 2026-11-17, GAME_DESIGN "The game"): no great house starts sworn (data/favour.json
   // startCap), and the house the opening put at war with the crown (fresh.js) starts its foe (startFoe), under cooling.
-  for (const p of world.players.filter((x) => !houseFor(x).wild && !houseFor(x).crown)) if (favourOf(p.id) > START.cap) favour[p.id] = START.cap;
+  for (const p of world.players.filter((x) => !houseFor(x).wild && !houseFor(x).crown)) if (favourOf(p.id) > START.cap) shiftFavour({ [p.id]: START.cap - favourOf(p.id) });
   const crownId = Realm.crownOf(world)?.id;
   const foePair = (meta.opening ?? []).find((t) => t.crown && t.state === "War");
   const foeId = foePair ? (foePair.a === crownId ? foePair.b : foePair.a) : null;
   const foe = foeId != null && world.players.find((p) => p.id === foeId);
   if (foe) {
-    favour[foe.id] = START.foe;
+    shiftFavour({ [foe.id]: START.foe - favourOf(foe.id) });
     (favourWhy[foe.id] ??= []).push({ d: 0, why: "they never bent the knee to the new King" });
     const seat = world.cities?.find((c) => c.owner === foe.id && c.capital);
     record({ turn: world.turn, kind: "revenge", city: seat?.id, text: `${houseFor(foe).name} will not kneel to the new King. Their banners are up, and their host is mustering.` });
@@ -456,7 +478,7 @@ function applyStartOptions() {
 // The realm as the view sees it (GET /world): built in view.js.
 function worldView() {
   const v = View.worldView(realmCtx()), d = detail();
-  return { ...v, trade: Trade.list(v.cities, world?.turn ?? 0, (a, b) => (d?.players?.[a]?.atWarWith ?? []).includes(b)), hosts: Hosts.list({ world, meta }), banners: Hosts.banners({ world, meta }), warhosts: Hosts.warHosts({ world, meta }), battles: Battles.cards(meta, world?.turn), raids: Raids.list(meta, world), works: Treasury.worksOf(meta, world, crownNow()?.id), harvest: Harvest.view(meta, world?.turn ?? 0), royals: Royals.view(meta, world?.turn ?? 0), captains: Captains.list(meta, world), soldiers: Captains.soldiers(meta, world), promises: Promises.view(meta), trust: Promises.trust(meta), sieges: Siegecraft.list(meta), rival: Rivals.view(meta, world), rebels: Rebels.view(meta, world), wars: Peace.view(meta, world), coalition: Coalition.view(meta), warUpkeep: War.upkeepNow(realmCtx()), harsh: Math.round(Harsh.harsh(meta, world?.turn ?? 0) * 100) / 100, vassals: court?.vassals(world) ?? [], contagion: Contagion.view(meta), plague: Contagion.history(meta), prices: Prices.view(meta), fate: Battles.fateOdds(), soil: Soil.view(meta) };  // the King's hosts and their orders, and how many more orders this season (hosts.js)
+  return { ...v, trade: Trade.list(v.cities, world?.turn ?? 0, (a, b) => Stance.atWar(realmCtx(), a, b)), hosts: Hosts.list(realmCtx()), banners: Hosts.banners({ world, meta }), warhosts: Hosts.warHosts({ world, meta }), battles: Battles.cards(meta, world?.turn), raids: Raids.list(meta, world), works: Treasury.worksOf(meta, world, crownNow()?.id), harvest: Harvest.view(meta, world?.turn ?? 0), royals: Royals.view(meta, world?.turn ?? 0), captains: Captains.list(meta, world), soldiers: Captains.soldiers(meta, world), promises: Promises.view(meta), trust: Promises.trust(meta), sieges: Siegecraft.list(meta), rival: Rivals.view(meta, world), rebels: Rebels.view(meta, world), wars: Peace.view(meta, world), coalition: Coalition.view(meta), warUpkeep: War.upkeepNow(realmCtx()), harsh: Math.round(Harsh.harsh(meta, world?.turn ?? 0) * 100) / 100, vassals: court?.vassals(world) ?? [], contagion: Contagion.view(meta), plague: Contagion.history(meta), prices: Prices.view(meta), fate: Battles.fateOdds(), soil: Soil.view(meta) };  // the King's hosts and their orders, and how many more orders this season (hosts.js)
 }
 
 // The Hand's matters, read from the realm as it stands now.
@@ -472,13 +494,14 @@ function refreshCounsel() {
 // reports (snapshot): nothing to set yet (tools/switch_probe.mjs).
 function townStates() {
   if (!world) return;
-  View.townStates({ world, meta, scenes, detail, besiegers, favourOf, marksNow, thoughtsOf: (id) => chatter?.thoughtsOf(id) ?? [], damageOf: (c) => Damage.view(meta, c), garrisonOf: (c) => Garrison.view(meta, c, world?.turn ?? 0), rulingOf: (c) => Rulings.view(meta, c, world?.turn ?? 0), heardOf: (c) => Rulings.heardOf(meta, c, world?.turn ?? 0) });
+  View.townStates({ world, meta, scenes, detail, besiegers, favourOf, court, stakes, mourningOf: minds ? (id) => minds.mourning(id) : null, griefOf: (id) => minds?.townGrief(id) ?? null, marksNow, thoughtsOf: (id) => chatter?.thoughtsOf(id) ?? [], damageOf: (c) => Damage.view(meta, c), garrisonOf: (c) => Garrison.view(meta, c, world?.turn ?? 0), rulingOf: (c) => Rulings.view(meta, c, world?.turn ?? 0), heardOf: (c) => Rulings.heardOf(meta, c, world?.turn ?? 0) });
   world.intrigue = intrigueNow({ world, court });  // the houses' schemes, for the map (intrigue.js)
 }
 
-// A town falling into disorder is news, told once as it starts (view.js).
+// A town falling into riot, hunger, feast, siege or levy is a happening, told once as it starts (happen.js watchTowns,
+// the one detector; view.js uproar is gone).
 function uproar() {
-  View.uproar({ world, record });
+  Happen.watchTowns(world);
 }
 
 function snapshot() {
@@ -597,7 +620,7 @@ function onEvent(line) {
   if (ev.kind === "unit_killed") {
     const loser = world?.players?.find((p) => p.id === Number(ev.owner));
     // Who fought, how many and who won (battles.js); one battle per tile a season.
-    const f = Battles.fields(world, ev);
+    const f = Battles.fields(world, ev, meta);
     if (!Battles.merge(scenes, f, world?.turn ?? 0)) scene("battle", { ...f, ...(loser ? { house: houseFor(loser).name } : {}) });  // an unknown loser: no house field, never null (the view read it as "<null>")
     const card = Battles.card(meta, world, f, world?.turn ?? 0, crownNow()?.id);  // the King's battles as result cards (battles.js)
     Siegecraft.killed(meta, ev);  // a besieger's storm that failed (siegecraft.js)
@@ -726,7 +749,7 @@ function arcCtx() {
   const d = detail();
   return {
     world, minds, favour: favourOf, shift: shiftFavour, send: (l) => send(`lua cmd ${l}`), scene,
-    atWar: (a, b) => (d?.players?.[a]?.atWarWith ?? []).includes(b),
+    atWar: (a, b) => Stance.atWar(realmCtx(), a, b),  // the one stance (stance.js): a truce is not war
     town: (id) => {
       const c = world.cities.find((t) => t.id === id);
       return c ? { food: c.food, famine: c.famine, plague: c.plague, granaryLow: c.granaryLow, besieged: c.besieged, mood: c.mood } : {};
@@ -885,10 +908,9 @@ function ledger() {
     pop += size;
     soulsAll += souls;
     food += grain;
-    // A war the King has stilled (a truce, a match) is peace in the realm's eyes,
-    // though the engine still counts the two houses at war.
-    const calm = (o) => { const a = court?.lordOfHouse(p.id), b = court?.lordOfHouse(o); return !!(a && b && court.truce(a.id, b.id)); };
-    wars += (d?.players[p.id]?.atWarWith ?? []).filter((o) => ids.has(o) && !calm(o)).length;
+    // The wars between the houses by the one stance (stance.js): a war the King has stilled (a truce, a match) is
+    // peace in the realm's eyes, though the engine still counts the two houses at war.
+    wars += [...ids].filter((o) => o !== p.id && Stance.atWar(realmCtx(), p.id, o)).length;
   }
   const n = ids.size;
   const pairs = (n * (n - 1)) / 2 || 1;

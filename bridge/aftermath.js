@@ -10,6 +10,7 @@ import { cityName, houseFor } from "./narrator.js";
 import { favourWord } from "./favourbook.js";
 import * as Reckoning from "./reckoning.js";
 import * as chron from "./chronicles.js";
+import * as Stance from "./stance.js";
 
 const A = JSON.parse(fs.readFileSync(new URL("./data/aftermath.json", import.meta.url), "utf8"));
 const short = (world, pid) => houseFor(world.players.find((p) => p.id === pid) ?? {}).name?.replace(/^House /, "") ?? "";
@@ -67,7 +68,7 @@ function judge(ctx, x) {
     good = town.owner === x.house;  // the town the crown built in is still held by the house it was built for
     v.holder = short(world, town.owner);
   } else if (spec.test === "peace") {
-    const atWar = ctx.detail?.()?.players?.[x.house]?.atWarWith?.includes(x.other);
+    const atWar = Stance.atWar(ctx, x.house, x.other);  // the one stance (stance.js): a truce kept is peace
     good = !atWar;
   } else return null;
   return { text: fill(good ? spec.good : spec.bad, v), rows: Reckoning.of({ favour: rows }) };

@@ -137,7 +137,7 @@ func _stance(p: Dictionary) -> String:
 		return String(w.get("war", "At war"))
 	if p.get("sworn") != null or String(p.get("band", "")) == "sworn":
 		return String(w.get("sworn", "Sworn"))
-	return ui.mood(int(p["favour"]))
+	return Awareness.word_of(p)  # the bridge's word (/world players[].word)
 
 
 ## Its power over the last year: up, down, or holding (houses_strip.rise: the percent that counts as a move).

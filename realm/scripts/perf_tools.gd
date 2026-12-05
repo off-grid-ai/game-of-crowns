@@ -621,9 +621,7 @@ func _write_perf() -> void:
 		if _walks % 6 == 1:
 			_walk_jobs.append(func() -> String: return "    engine " + _engine_counts())  # every node in the tree: once a minute with the other walks
 		if _walks % 6 == 1 and main.terrain and main.terrain.forest and main.get_viewport().get_camera_3d():
-			_walk_jobs.append(func() -> String:  # forest.gd: tiers in range and on screen
-				var cam := main.get_viewport().get_camera_3d()
-				return "    woods " + main.terrain.forest.census(cam) if cam and main.terrain and main.terrain.forest else "")
+			_walk_jobs.append(_woods_walk.bind({}))  # forest.gd: tiers in range and on screen, a step a frame
 	if probing and not ring_clips.is_empty():
 		var by := ring_clips.keys()
 		by.sort_custom(func(x, y): return int(ring_clips[x]) > int(ring_clips[y]))
@@ -634,6 +632,22 @@ func _write_perf() -> void:
 		ring_clips.clear()
 		tally.clear()
 	log_lines(out)
+
+
+## The woods' census (forest.gd census_step), one step a frame: the step puts itself back at the front of the walks until
+## every batch is counted, then gives the line (2026-12-05 pan gate: the whole census in one frame was 1864 ms,
+## perf.walk.woods). `c`: the census under way ({} before its first step).
+func _woods_walk(c: Dictionary) -> String:
+	var forest: Node = main.terrain.forest if main.terrain else null
+	var cam := main.get_viewport().get_camera_3d()
+	if forest == null or not is_instance_valid(forest) or cam == null:
+		return ""
+	if c.is_empty():
+		c.merge(forest.census_begin())
+	if not forest.census_step(c, cam):
+		_walk_jobs.push_front(_woods_walk.bind(c))
+		return ""
+	return "    woods " + forest.census_line(c)
 
 
 ## One of the minute's node walks, in this frame (they must read the tree, so they stay on the main thread, but never
@@ -648,7 +662,7 @@ func _walk_one() -> void:
 	# tell which); the name is the line's first word (textures, TORN, engine, every, people, woods).
 	var words := line.strip_edges().split(" ", false)
 	add("perf.walk", Time.get_ticks_usec() - t0)
-	add("perf.walk." + (words[0] if words.size() > 0 else "empty"), Time.get_ticks_usec() - t0)
+	add("perf.walk." + (words[0] if words.size() > 0 else ("woods" if job.get_method() == &"_woods_walk" else "empty")), Time.get_ticks_usec() - t0)  # a woods census step gives no line till its last
 	if line != "":
 		log_lines([line])
 

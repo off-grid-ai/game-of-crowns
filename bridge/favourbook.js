@@ -3,7 +3,9 @@
 // house will not forget and the grievance the chronicle names as the cause
 // (DEED_WORDS, recordDeed, causeOf, theirs), kindness wearing thin (temper),
 // and where a house's favour settles when left be (LEAN, restingFavour).
-// favour.js keeps the bands (BANDS); this is the book they are read against.
+// favour.js keeps the bands (BANDS); this is the book they are read against. The favour table is the house-to-crown
+// warmth of the one relation store (regard.js bindFavour): favour 50 is warmth 0, and a lord's loyalty to the King
+// bends to it. shiftFavour is its one writer.
 // Nothing here reads server.js: the favour, its reasons, the deeds, the effects
 // and the realm come in as one context argument, built fresh by server.js on
 // each call (getters for what it reassigns, nextEffect for the effects'
@@ -15,6 +17,8 @@ import path from "node:path";
 import { houseFor } from "./narrator.js";
 import { clampFavour } from "./crown.js";
 import { calendar } from "./calendar.js";
+import { UNSET, RESTING } from "./favour.js";
+import * as Regard from "./regard.js";
 
 export function saveFavour(ctx) {
   const { P, favour, favourWhy, deeds, favourPast, lastSeason } = ctx;
@@ -25,7 +29,8 @@ export function saveFavour(ctx) {
 }
 
 export function favourOf(ctx, id) {
-  return ctx.favour[id] ?? 60;
+  Regard.bindFavour(ctx.favour);  // the table is the store's house-to-crown warmth (regard.js)
+  return ctx.favour[id] ?? UNSET;
 }
 
 // Why each house feels as it does: the last few things that moved its favour,
@@ -143,6 +148,7 @@ export function shiftAndTell(ctx, changes, why, cost = 0) {
 
 export function shiftFavour(ctx, changes, why = "", told = false) {
   const { world, favour, effects, P } = ctx;
+  Regard.bindFavour(favour);
   const moves = [];
   for (const [id, delta] of Object.entries(changes)) {
     const was = Math.round(favourOf(ctx, Number(id)));
@@ -170,5 +176,5 @@ export const LEAN = { "House Stormhold": 12, "House Goldcrest": 8, "House Wolfho
 // the crown, so the table keeps friends and doubters rather than one number.
 export function restingFavour(ctx, p) {
   const { meta } = ctx;
-  return clampFavour(({ loyal: 74, wary: 55, resentful: 34 }[meta.options?.trust] ?? 55) + (LEAN[houseFor(p).name] ?? 0));
+  return clampFavour((RESTING[meta.options?.trust] ?? RESTING.wary) + (LEAN[houseFor(p).name] ?? 0));
 }

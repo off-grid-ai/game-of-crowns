@@ -325,8 +325,9 @@ func show_town(c: Dictionary, house: Dictionary, _player: Dictionary) -> void:
 	var cap: Variant = c.get("granary")
 	if (food is float or food is int) and (cap is float or cap is int) and float(cap) > 0.0:
 		# How full the granary is, as a steward would say it, not tonnes of a capacity.
-		var full := clampf(float(food) / maxf(float(cap), 1.0), 0.0, 1.0)
-		var stores := "starving" if c.get("famine", false) else ("granary empty" if full < 0.05 else ("granary %s" % ("low" if full < 0.34 else ("half full" if full < 0.67 else "full"))))
+		# The bridge's one cut (/world cities[].granaryWord, view.js granaryWord: the same "low" as the minimap's granaryLow).
+		var gw := String(c.get("granaryWord", "")) if c.get("granaryWord") != null else ""
+		var stores := "starving" if c.get("famine", false) else ("granary empty" if gw == "empty" else ("granary %s" % ({"low": "low", "half": "half full", "full": "full"}.get(gw, "half full"))))
 		# Said once: the first line (what has befallen it) may already say it.
 		if not (befallen is String and (befallen as String).to_lower().contains(stores.get_slice(" ", 0))):
 			parts.append(stores)

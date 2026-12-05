@@ -443,7 +443,7 @@ func _house(h: Dictionary, editing := false) -> void:
 	if not baseline:
 		facts.append("%d towns" % int(h.get("towns", 0)))
 	if h.get("favour") != null and not baseline:
-		var fw := String(preload("res://scripts/ui.gd").mood(int(h["favour"]))).to_lower()
+		var fw := String(preload("res://scripts/awareness.gd").word_of(h)).to_lower()  # the bridge's word (/world players[].word), else its bands
 		if fw != "":
 			facts.append(fw + " toward the crown")
 	_page.add_child(T.label("  ·  ".join(facts)))
@@ -947,12 +947,14 @@ func _toward_king(p: Dictionary, h: Dictionary) -> void:
 	var Aw := preload("res://scripts/awareness.gd")
 	var st: Node = Aw.store()
 	var f = null
+	var who := {}
 	for pl in (st.rec("players", []) if st else []):
 		if int(pl.get("id", -2)) == int(h.get("id", -1)):
 			f = pl.get("favour")
+			who = pl
 	if f == null:
 		return
-	_fact("Toward the King", Aw.mood_of(float(f)))
+	_fact("Toward the King", Aw.word_of(who))  # the bridge's word (/world players[].word)
 	for w in p.get("why", []):
 		var d := int((w as Dictionary).get("d", 0))
 		_page.add_child(_text("%s  %s" % ["▲" if d > 0 else "▼", String(w.get("what", ""))], Color("#7fb069") if d > 0 else Color("#e86b5c")))

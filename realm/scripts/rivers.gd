@@ -24,6 +24,7 @@ static func lines() -> Array:
 
 const PerfTools := preload("res://scripts/perf_tools.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")
+const Assets := preload("res://scripts/assets.gd")  # the one way to read (a ticket)
 
 var _terrain: Node3D
 ## Each river laid: {mesh: MeshInstance3D, arrays: its surface as made (kept on the CPU: never read back from the
@@ -32,15 +33,46 @@ var _laid: Array[Dictionary] = []
 var _todo: Array = []  # [river, area to lay on the land again (an empty Rect2: all of it)], oldest first
 
 
-## The rivers made one at a time on the frame's one budget (ViewTier.spend_ok), and laid on the land after, a stretch
-## of rims at a time (supervisor fps 2026-11-15: the 32 rivers made and draped in one frame held the load 9.9 s;
-## before the drape, 3-4 s). Awaited by terrain.gd.
+## The rivers made in three steps, so no frame holds more than one river's node work (2026-12-05 battle gate: 2001 ms
+## at stage rivers, resume.terrain:53 1427, rivers.make 1349: every course fitted, hashed and made on the main thread
+## in one resume, under a loading pot that a slow frame before had grown; supervisor fps 2026-11-15: before the
+## frame budget, 9.9 s). 1. Every course fitted to the land (its ends, its widths) and named by its kept water, on a
+## worker (PerfTools.task). 2. Their kept water asked of the pipeline (an Assets ticket, with Waterways' own files a
+## river reads as it is made), read on Jobs' loader threads and waited on frame by frame; each one's surface arrays
+## and bank-side vertices taken off it on a worker. 3. Each river stood in the tree on the frame's one budget
+## (ViewTier.spend_ok), and laid on the land after, a stretch of rims at a time (_process). The same courses, the
+## same kept meshes, the same water. Awaited by terrain.gd.
 func build(terrain: Node3D) -> void:
 	_terrain = terrain
 	set_process(false)
-	for r in lines():
+	var all := lines()
+	var knobs := {"sea": float(terrain.SEA_LEVEL) if terrain else 0.0, "under": Data.num("ground", "rivers.mouthUnder", 0.03),
+		"ease": int(Data.num("ground", "rivers.mouthEase", 6)), "taper": int(Data.num("ground", "rivers.taper", 5)),
+		"thin": Data.num("ground", "rivers.thin", 0.25), "divs": maxi(1, int(Data.num("ground", "rivers.lengthDivs", 4)))}
+	var plans: Array = []
+	var planned := PerfTools.task("rivers", func() -> void:
+		for r in all:
+			plans.append(_plan(terrain, r["points"], knobs)), false, "rivers plan")
+	while not WorkerThreadPool.is_task_completed(planned):
+		await PerfTools.next_frame(&"rivers")
+	WorkerThreadPool.wait_for_task_completion(planned)
+	var paths := _waterways_files()
+	for p: Dictionary in plans:
+		if p["kept"] != "":
+			paths.append(p["kept"])
+	var ticket: RefCounted = Assets.want(paths)
+	while not ticket.done():
+		await PerfTools.next_frame(&"rivers")
+	var surfs: Array = []
+	var taken := PerfTools.task("rivers", func() -> void:
+		for p: Dictionary in plans:
+			surfs.append(_surface(ticket.of(p["kept"]) if p["kept"] != "" else null)), false, "rivers surfaces")
+	while not WorkerThreadPool.is_task_completed(taken):
+		await PerfTools.next_frame(&"rivers")
+	WorkerThreadPool.wait_for_task_completion(taken)
+	for i in plans.size():
 		var t0 := Time.get_ticks_usec()
-		_river(terrain, r["points"])
+		_lay(plans[i], surfs[i])
 		PerfTools.add("rivers.make", Time.get_ticks_usec() - t0)
 		if not ViewTier.spend_ok(&"rivers"):
 			await PerfTools.next_frame(&"rivers")
@@ -48,6 +80,17 @@ func build(terrain: Node3D) -> void:
 	# only their rims inside the graded ground, on the frame's budget.
 	if terrain and terrain.has_signal("ground_changed"):
 		terrain.ground_changed.connect(_on_ground_changed)
+
+
+## The files Waterways reads as each river is made (river_manager.gd _init and _enter_tree: its filter scene, its
+## water's and debug view's textures, its foam noise), asked on the rivers' ticket so those load() calls find them read.
+static func _waterways_files() -> PackedStringArray:
+	var out := PackedStringArray([RiverManager.FILTER_RENDERER_PATH, RiverManager.FOAM_NOISE_PATH])
+	for t: Dictionary in RiverManager.BUILTIN_SHADERS[RiverManager.SHADER_TYPES.WATER]["texture_paths"]:
+		out.append(String(t["path"]))
+	for t: Dictionary in RiverManager.DEBUG_SHADER["texture_paths"]:
+		out.append(String(t["path"]))
+	return out
 
 
 func _on_ground_changed(area: Rect2) -> void:
@@ -77,8 +120,10 @@ func _process(_dt: float) -> void:
 
 ## Each stretch is already fitted to the land (bridge/tools/azgaar_rivers.py):
 ## [x, water level, z, width] every half unit, source to mouth, its valley
-## already shaped into the heightmap.
-func _river(terrain: Node3D, line: Array) -> void:
+## already shaped into the heightmap. On a worker (build): plain data and the land's heights only (height_at is asked
+## on workers too). Returns {pts, widths, curve, divs, kept: the kept water's path ("" when none is kept), path: where
+## it would be kept}.
+static func _plan(terrain: Node3D, line: Array, knobs: Dictionary) -> Dictionary:
 	var pts: Array[Vector3] = []
 	var widths: Array[float] = []
 	for p in line:
@@ -89,8 +134,24 @@ func _river(terrain: Node3D, line: Array) -> void:
 		# flat sheets over the land falling away beside a lowland river.
 		widths.append(float(p[3]) * 0.5)
 	if pts.size() >= 6 and terrain:
-		_ends(terrain, pts, widths)
-	_lay(pts, widths)
+		_ends(terrain, pts, widths, knobs)
+	var out := {"pts": pts, "widths": widths, "curve": null, "divs": int(knobs["divs"]), "kept": "", "path": ""}
+	if pts.size() < 6:
+		return out
+	var curve := Curve3D.new()
+	curve.bake_interval = 0.05
+	for i in pts.size():
+		var along := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]) * 0.25
+		curve.add_point(pts[i], -along, along)
+	out["curve"] = curve
+	# Its water's mesh made once and kept (kept.gd): the same course, widths and cross-sections make the same mesh, and
+	# Waterways' making took 7.7 s for the 32 rivers at every start (Mac's game 2026-11-15, rivers.make). A kept one
+	# is laid in as the river's own mesh, so Waterways takes it rather than making it (river_manager.gd _enter_tree).
+	var kept := Kept.path("rivers", str([pts, widths, int(knobs["divs"])]).md5_text(), "res")
+	out["path"] = kept
+	if Kept.has(kept):
+		out["kept"] = kept
+	return out
 
 
 ## A river never ends on a square cut. Where it meets the sea or a lake, its
@@ -98,13 +159,13 @@ func _river(terrain: Node3D, line: Array) -> void:
 ## it, so the end lies drowned (its course held its level just above the sea's,
 ## and the cut stood over the water as a step). Where it rises (a spring) or
 ## runs into another river, it narrows to a trickle over its first or last
-## stretch. realm/data/ground.json rivers.*.
-func _ends(terrain: Node3D, pts: Array[Vector3], widths: Array[float]) -> void:
-	var sea: float = terrain.SEA_LEVEL
-	var under := Data.num("ground", "rivers.mouthUnder", 0.03)
-	var ease := int(Data.num("ground", "rivers.mouthEase", 6))
-	var taper := int(Data.num("ground", "rivers.taper", 5))
-	var thin := Data.num("ground", "rivers.thin", 0.25)
+## stretch. realm/data/ground.json rivers.* (read on the main thread: `knobs`).
+static func _ends(terrain: Node3D, pts: Array[Vector3], widths: Array[float], knobs: Dictionary) -> void:
+	var sea: float = knobs["sea"]
+	var under: float = knobs["under"]
+	var ease: int = knobs["ease"]
+	var taper: int = knobs["taper"]
+	var thin: float = knobs["thin"]
 	var n := pts.size()
 	var last := pts[n - 1]
 	var into_water: bool = terrain.height_at(last.x, last.z) < sea + 0.04
@@ -126,38 +187,51 @@ func _ends(terrain: Node3D, pts: Array[Vector3], widths: Array[float]) -> void:
 			widths[i] *= lerpf(thin, 1.0, float(i) / float(taper))
 
 
-func _lay(pts: Array[Vector3], widths: Array[float]) -> void:
-	if pts.size() < 6:
+## A kept water's surface taken apart on a worker (build): its arrays, its vertices at their own level (every later
+## drape works on these copies, never read back from the renderer) and the indices of its bank-side vertices. null
+## when nothing is kept.
+static func _surface(plain: Resource) -> Variant:
+	var im := plain as ImporterMesh
+	if im == null or im.get_surface_count() <= 0:
+		return null
+	var arrays := im.get_surface_arrays(0)
+	return [arrays, (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate(), _rims(arrays)]
+
+
+## The indices of a surface's bank-side vertices: only the rims meet the banks.
+static func _rims(arrays: Array) -> PackedInt32Array:
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var rims := PackedInt32Array()
+	for i in uv.size():
+		if uv[i].x <= 0.001 or uv[i].x >= 0.999:
+			rims.append(i)
+	return rims
+
+
+## One river stood in the tree from its plan (_plan) and its kept surface (_surface; null: Waterways makes it, the
+## bake only). The main thread's part: its nodes, its material, its mesh handed to the renderer.
+func _lay(plan: Dictionary, surf: Variant) -> void:
+	var curve: Curve3D = plan["curve"]
+	if curve == null:
 		return
-	var curve := Curve3D.new()
-	curve.bake_interval = 0.05
-	for i in pts.size():
-		var along := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]) * 0.25
-		curve.add_point(pts[i], -along, along)
 	var river: Node3D = RiverManager.new()
 	river.curve = curve
-	river.widths = widths
+	river.widths = plan["widths"]
 	# Cross-sections every share of a Waterways step (a step is about the river's width): at one, the ribbon's straight
 	# sides cut each bend and lay the water as flat sheets over the banks (Mac 2026-11-15: a flat slab on a hillside).
-	river.shape_step_length_divs = maxi(1, int(Data.num("ground", "rivers.lengthDivs", 4)))
-	# Its water's mesh made once and kept (kept.gd): the same course, widths and cross-sections make the same mesh, and
-	# Waterways' making took 7.7 s for the 32 rivers at every start (Mac's game 2026-11-15, rivers.make). A kept one
-	# is laid in as the river's own mesh, so Waterways takes it rather than making it (river_manager.gd _enter_tree).
-	var kept := Kept.path("rivers", str([pts, widths, river.shape_step_length_divs]).md5_text(), "res")
+	river.shape_step_length_divs = int(plan["divs"])
 	var arrays: Array = []
-	if Kept.has(kept):
-		var plain := load(kept) as ImporterMesh
-		if plain and plain.get_surface_count() > 0:
-			arrays = plain.get_surface_arrays(0)
-			var made := ArrayMesh.new()
-			made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			made.surface_set_material(0, river._material)
-			var own := MeshInstance3D.new()
-			own.name = "RiverMeshInstance"
-			own.mesh = made
-			river.add_child(own)
-			preload("res://scripts/perf_tools.gd").read("rivers", river)  # the load inventory
-	if arrays.is_empty() and preload("res://scripts/world_store.gd").missing("rivers", kept.get_file()):  # the bake's water is missing: no river made in play
+	if surf is Array:
+		arrays = surf[0]
+		var made := ArrayMesh.new()
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		made.surface_set_material(0, river._material)
+		var own := MeshInstance3D.new()
+		own.name = "RiverMeshInstance"
+		own.mesh = made
+		river.add_child(own)
+		preload("res://scripts/perf_tools.gd").read("rivers", river)  # the load inventory
+	if arrays.is_empty() and preload("res://scripts/world_store.gd").missing("rivers", String(plan["path"]).get_file()):  # the bake's water is missing: no river made in play
 		river.free()
 		return
 	add_child(river)
@@ -178,18 +252,20 @@ func _lay(pts: Array[Vector3], widths: Array[float]) -> void:
 	river.set_materials("i_lod0_distance", 6.0)
 	river.mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mi: MeshInstance3D = river.mesh_instance
-	if arrays.is_empty():
-		# Made now: its arrays read once, as it is made (every later drape works on this copy), and kept on a worker.
+	var level: PackedVector3Array
+	var rims: PackedInt32Array
+	if surf is Array:
+		level = surf[1]
+		rims = surf[2]
+	else:
+		# Made now (the bake): its arrays read once, as it is made (every later drape works on this copy), and kept on
+		# a worker.
 		arrays = (mi.mesh as ArrayMesh).surface_get_arrays(0)
 		var plain := ImporterMesh.new()
 		plain.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		Kept.keep(plain, kept)
-	var level: PackedVector3Array = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
-	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-	var rims := PackedInt32Array()
-	for i in uv.size():
-		if uv[i].x <= 0.001 or uv[i].x >= 0.999:  # a bank-side vertex: only the rims meet the banks
-			rims.append(i)
+		Kept.keep(plain, String(plan["path"]))
+		level = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).duplicate()
+		rims = _rims(arrays)
 	var box := mi.get_aabb()
 	var r := {"mesh": mi, "arrays": arrays, "level": level, "rims": rims,
 		"area": Rect2(box.position.x, box.position.z, box.size.x, box.size.z)}

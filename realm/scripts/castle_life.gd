@@ -18,6 +18,7 @@ const Real := preload("res://scripts/realistic.gd")
 const Fire := preload("res://scripts/fire.gd")
 const Works := preload("res://scripts/works.gd")
 const Heraldry := preload("res://scripts/heraldry.gd")
+const Danger := preload("res://scripts/danger.gd")  # danger near a castle: its common folk bolt and come back to their round
 const S := Units.M  # world units a metre
 
 var main: Node
@@ -558,6 +559,8 @@ func _walker(path: Array, colour: Color, k: Dictionary, scale: float, i: int) ->
 	add_child(f)
 	if guard:
 		main.scenes.arm(f, "spear")
+	else:
+		f.set_meta(&"skittish", true)  # common folk run from danger (rounds); the guards hold
 	var through: Vector3 = (path[path.size() - 1] - path[0]) * Vector3(1, 0, 1)
 	var side := Vector3(-through.z, 0, through.x).normalized() * (float(k.get("abreast", 0.4)) * (i - 1)) * scale  # across the gate
 	var pts: Array = path.map(func(p): return p + side)
@@ -578,10 +581,18 @@ func _walker(path: Array, colour: Color, k: Dictionary, scale: float, i: int) ->
 ## next; the first start held back `first` seconds so nobody keeps step with anyone. `led`: a beast led at the
 ## walker's side (a groom's horse), walking each leg beside him at his pace with its own Mover. The castle's folk
 ## (castle_folk.gd) walk their rounds here too: one round for the bailey.
+## Common folk (meta skittish: a gate walker who is no guard, a servant's shuttle) are watched for danger: frightened,
+## they bolt (Danger.bolt: the one run's distance and pace), the led beast with them, and take the round up again at
+## the same leg once back where they were.
 func rounds(f: Node3D, legs: Array, waits: Array, first: float, at := 0, rest: Array = REST, led: Node3D = null) -> void:
+	if f.has_meta(&"skittish"):
+		Danger.watch(f, func(b: Node3D, fl: Dictionary) -> void:
+			if led and is_instance_valid(led):
+				Danger.bolt(led, fl, Callable(), "horse")
+			Danger.bolt(b, fl, func() -> void: rounds(f, legs, waits, 0.5, at, rest, led)))
 	Later.after(f, first, func():
-		if not is_instance_valid(f):
-			return
+		if not is_instance_valid(f) or Danger.fleeing(f):
+			return  # gone, or bolting: the bolt's return takes the round up again
 		var leg: PackedVector3Array = legs[at % legs.size()]
 		if led and is_instance_valid(led) and not leg.is_empty():
 			var way := leg[leg.size() - 1] - f.global_position
@@ -591,7 +602,7 @@ func rounds(f: Node3D, legs: Array, waits: Array, first: float, at := 0, rest: A
 			lm.clip = ""  # a beast animates itself
 			lm.walk(PackedVector3Array(Array(leg).map(func(p: Vector3): return p + side)))
 		Mover.of(f).walk(leg, func():
-			if not is_instance_valid(f):
+			if not is_instance_valid(f) or Danger.fleeing(f):
 				return
 			main.scenes.people.play(f, String(rest[_rng.randi() % rest.size()]), 1.0)
 			var w: Variant = waits[at % waits.size()]

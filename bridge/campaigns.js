@@ -19,6 +19,8 @@ import * as Lua from "./lua.js";
 import { view as damageOf } from "./damage.js";
 import { HITPOINTS } from "./rules.js";
 import { wardenLand } from "./warden.js";
+import * as Stance from "./stance.js";
+import { load } from "./data.js";
 
 // A town is besieged while an enemy host stands at its walls: three or more
 // fighting units of another house on the tiles around it. One scene per turn.
@@ -59,7 +61,7 @@ export function sieges(ctx) {
     const last = ctx.scenes.find((x) => x.kind === "siege" && x.city === c.id && x.turn === world.turn - 1);
     scene("siege", { x: c.x, y: c.y, city: c.id, owner, defender: c.owner, size: near.length, engines: engines(near), ax: near[0].x, ay: near[0].y, since: last?.since ?? world.turn });
     const first = !last;
-    if (first) record({ turn: world.turn, kind: "battle", text: say("event.siege", { house: houseFor(world.players.find((p) => p.id === owner)).name, town: cityName(c.id), n: near.length }), city: c.id });
+    if (first) record({ turn: world.turn, kind: "battle", by: owner, on: c.owner, text: say("event.siege", { house: houseFor(world.players.find((p) => p.id === owner)).name, town: cityName(c.id), n: near.length }), city: c.id });
   }
 }
 
@@ -111,8 +113,9 @@ export function startCampaign(ctx, { city, house }) {
   // In Freeciv the crown is at war with the house (the bridge's one diplomacy writer), so Freeciv fights
   // every blow of the assault (resolveCampaigns, realm_assault).
   const crown = crownOf(world);
-  const atWar = ctx.detail?.()?.players?.find((p) => p.slot === crown?.id)?.atWarWith?.includes(house);
-  if (crown && !atWar) ctx.diplomacy?.([crown.id, house, 0, "War"]);
+  // A siege laid on a house under a truce breaks it (stance.js endTruce: the King broke his word), and Freeciv is told
+  // of the war unless it already counts one (stance.js engineWar).
+  if (crown) { Stance.endTruce(ctx, crown.id, house); if (!Stance.engineWar(ctx, crown.id, house)) ctx.diplomacy?.([crown.id, house, 0, "War"]); }
   scene("siege", { x: at.x, y: at.y, city, owner: crownOf(world)?.id, defender: house });
 }
 
@@ -136,7 +139,7 @@ export function marchOdds(ctx, house, allies = [], { extra = 0, turn = ctx.world
 // the King chooses: press the assault (gold, and better odds), take tribute and
 // go home, or starve them out (a season longer, better odds again).
 // Assaults the royal host makes on a town before its captains lift the siege (one a season, data/hosts.json).
-export const SIEGE_ASSAULTS = JSON.parse(fs.readFileSync(new URL("./data/hosts.json", import.meta.url), "utf8")).siegeAssaults ?? 4;
+export const SIEGE_ASSAULTS = load("hosts", ["siegeAssaults"]).siegeAssaults;  // data/hosts.json, the one source
 export function siegeTerms(ctx, c, turn) {
   const { world, meta, court } = ctx;
   if (c.asked || !court) return;
@@ -193,12 +196,12 @@ function starve(ctx, c, turn) {
   for (const u of world.units ?? []) {
     if (u.owner !== c.house || u.x !== town.x || u.y !== town.y || CIVILIAN.has(u.type)) continue;
     const full = HITPOINTS[u.type] ?? 10;
-    const loss = Math.min(Math.max(1, Math.round(full * (SIEGE.starve ?? 0.3))), Number(u.hp ?? full) - 1);
+    const loss = Math.min(Math.max(1, Math.round(full * SIEGE.starve)), Number(u.hp ?? full) - 1);
     if (loss > 0) { send(`lua cmd ${Lua.hurt(u.id, -loss)}`); hurt++; }
   }
   if (hurt && !c.hungry) {
     c.hungry = true;
-    record({ turn, kind: "battle", text: `Hunger comes to ${cityName(c.city)}: no cart has gone in for a season, and ${houseFor(world.players.find((p) => p.id === c.house) ?? {}).name}'s men inside grow weak.`, city: c.city });
+    record({ turn, kind: "battle", by: crownOf(world)?.id ?? null, on: c.house, text: `Hunger comes to ${cityName(c.city)}: no cart has gone in for a season, and ${houseFor(world.players.find((p) => p.id === c.house) ?? {}).name}'s men inside grow weak.`, city: c.city });
   }
 }
 
@@ -231,7 +234,7 @@ export function resolveCampaigns(ctx, turn) {
       // Never a town of a beaten house's land, or of a house the King wars on: that goes to a warden (warden.js).
       if (town && (c.allies ?? []).length && !wardenLand(meta, c.city, c.house)) meta.spoils = [...(meta.spoils ?? []).filter((s) => turn - s.turn < 8), { city: c.city, allies: c.allies, turn, settled: false }];
       deed(kingDeeds.tagsFor("realm", "sack"), { act: false, place: cityName(c.city) });
-      record({ turn, kind: "sack", text: `${cityName(c.city)} falls to the royal host: ${why} ${houseFor(foe).name} has learned what the crown's anger costs.`, city: c.city });
+      record({ turn, kind: "sack", by: crown?.id ?? null, on: foe.id, text: `${cityName(c.city)} falls to the royal host: ${why} ${houseFor(foe).name} has learned what the crown's anger costs.`, city: c.city });
       continue;
     }
     // The town changed hands under the siege (a rising, another house's war): the siege goes on against whoever
@@ -246,8 +249,8 @@ export function resolveCampaigns(ctx, turn) {
       }
       record({ turn, kind: "decree", text: `${cityName(c.city)} has passed from ${houseFor(foe).name} to ${houseFor(holder).name}; the royal host keeps the siege.`, city: c.city });
       c.house = holder.id;
-      const atWar = ctx.detail?.()?.players?.find((p) => p.slot === crown.id)?.atWarWith?.includes(holder.id);
-      if (!atWar) ctx.diplomacy?.([crown.id, holder.id, 0, "War"]);
+      Stance.endTruce(ctx, crown.id, holder.id);
+      if (!Stance.engineWar(ctx, crown.id, holder.id)) ctx.diplomacy?.([crown.id, holder.id, 0, "War"]);
       continue;  // the next assault is on them, next season
     }
     const men = (world.units ?? []).filter((u) => u.owner === crown.id && SOLDIER(u) && Math.max(Math.abs(u.x - town.x), Math.abs(u.y - town.y)) === 1).length;
@@ -255,7 +258,7 @@ export function resolveCampaigns(ctx, turn) {
       end();
       shiftFavour(Object.fromEntries(greatHouses().filter((p) => p.id !== c.house).map((p) => [p.id, -3])), "the royal host");
       shiftFavour({ [c.house]: -10 }, "the royal host");
-      record({ turn, kind: "battle", text: `The royal host breaks against the walls of ${cityName(c.city)}: ${why} ${houseFor(foe).name} holds, and the realm sees a King who can be refused.`, city: c.city });
+      record({ turn, kind: "battle", by: foe.id, on: crown?.id ?? null, text: `The royal host breaks against the walls of ${cityName(c.city)}: ${why} ${houseFor(foe).name} holds, and the realm sees a King who can be refused.`, city: c.city });
       continue;
     }
     if (men === 0) continue;  // still on the road to the walls

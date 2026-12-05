@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { cityName } from "./narrator.js";
 import { SEASONS_PER_YEAR, calendar } from "./calendar.js";
+import * as Happen from "./happen.js";
 
 const H = JSON.parse(fs.readFileSync(new URL("./data/households.json", import.meta.url), "utf8"));
 
@@ -62,6 +63,7 @@ function trade() {
 const asSex = (t, woman) => (woman ? AS_WOMAN[t] ?? t : AS_MAN[t] ?? t);
 const plainTrade = (t) => Object.entries({ ...AS_MAN, ...AS_WOMAN }).find(([, v]) => v === t)?.[0] ?? t;
 
+let mourners = [];  // this season's burials, told to the one stream once the season's step is done (season)
 let S = null;     // { seq, towns: {cityId: {size, turn}}, homes: {hid: {id, town, surname}}, people: {pid: person} }
 let FILE = null;
 let timer = null;
@@ -149,6 +151,9 @@ function die(p, turn, why) {
   const spouse = S.people[p.spouse];
   if (spouse && !spouse.died) { spouse.widowed = turn; spouse.spouse = null; note(spouse, turn, `buried ${spouse.woman ? "her husband" : "his wife"} ${p.first}${why ? `, taken by ${why}` : ""}`); }
   for (const pid of p.parents) { const q = S.people[pid]; if (q && !q.died) note(q, turn, `buried ${p.woman ? "a daughter" : "a son"}, ${p.first}`); }
+  // Those who bury them grieve (their minds, by their place in the crowd: minds.js folk:<town>:<i>).
+  const kin = [spouse, ...p.parents.map((pid) => S.people[pid])].filter((q) => q && !q.died && !q.gone && q.i != null);
+  if (kin.length) mourners.push({ town: p.town, turn, kin: kin.map((q) => q.id), text: `We buried ${p.first}${why ? `, taken by ${why}` : ""}.` });
 }
 
 // A town's season: deaths, children grown to a trade, weddings, births, and newcomers or leavers to its size.
@@ -244,12 +249,19 @@ function townSeason(c, turn, world = null) {
 // the map lose their folk with them.
 export function season(world, turn) {
   if (!S || !world?.cities) return;
+  mourners = [];
   for (const c of world.cities) townSeason(c, turn, world);
   const here = new Set(world.cities.map((c) => c.id));
   for (const p of Object.values(S.people)) if (!here.has(p.town) && !p.died && !p.gone) p.gone = turn;
   // The long dead are let go (their names stay in the living's memories): the store keeps to the reign's folk.
   for (const [id, p] of Object.entries(S.people)) if ((p.died ?? p.gone) != null && turn - (p.died ?? p.gone) > H.forgetAfter) delete S.people[id];
   save();
+  // Each burial is a happening for the kin who stood at the grave (happen.js: bereaved, their town only). Told after
+  // the places close up, so each mourner's place in the crowd is the one their mind now holds.
+  for (const b of mourners.splice(0)) {
+    const who = b.kin.map((id) => S.people[id]).filter((q) => q && !q.died && !q.gone && q.i != null && q.town === b.town).map((q) => `folk:${b.town}:${q.i}`);
+    if (who.length) Happen.happen({ kind: "bereaved", city: b.town, turn: b.turn, who, text: b.text, spread: false, source: "households" });
+  }
   return (S.left ?? []).filter((l) => l.turn === turn && l.why);
 }
 

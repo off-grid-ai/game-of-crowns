@@ -1115,12 +1115,15 @@ func _makeup(h: Dictionary) -> String:
 	for t in count:
 		var n := int(count[t])
 		parts.append(String((k.get("company", ["{n} company of {kind}", "{n} companies of {kind}"]) as Array)[0 if n == 1 else 1]).format({"n": n, "kind": String(names.get(t, t))}))
+	# The bridge's word for its one morale (/world hosts[].moraleWord, hosts.js moraleWord); the bands here only for a
+	# bridge too old to send it.
+	var word := String(h.get("moraleWord", "")) if h.get("moraleWord") != null else ""
 	var m: float = float(h.get("morale", 1.0)) if h.get("morale") != null else -1.0
-	var word := ""
-	for band in k.get("morale", []):
-		if m >= float(band[0]):
-			word = String(band[1])
-			break
+	if word == "":
+		for band in k.get("morale", []):
+			if m >= float(band[0]):
+				word = String(band[1])
+				break
 	return " · ".join(parts) + ("  —  %s" % word if word != "" else "")
 
 

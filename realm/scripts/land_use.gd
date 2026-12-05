@@ -42,7 +42,7 @@ var _queue: Array[Vector2i] = []  # tiles still to draw
 static func plan(terrain_name: String, till: String, town: Dictionary) -> String:
 	var burnt := float((town.get("damage", {}) as Dictionary).get("burnt", 0.0)) if town.get("damage") is Dictionary else 0.0
 	var k: Dictionary = Data.value("land_use", "fallow", {})
-	var starving := bool(town.get("famine", false)) or String(town.get("mood", "")) == "hunger"
+	var starving := "hunger" in (town.get("states", []) as Array) if town.get("states") is Array else (bool(town.get("famine", false)) or String(town.get("mood", "")) == "hunger")  # the bridge's one decision (view.js states)
 	var sacked := burnt >= float(k.get("burnt", 0.5))
 	match terrain_name:
 		"Grassland", "Plains":
@@ -71,7 +71,7 @@ func sync() -> void:
 	var said := {}  # what plan reads of each town: its place, hunger, mood and burning
 	for c in st.rec("cities", []):
 		cities[int(c["id"])] = c
-		said[int(c["id"])] = [c.get("x"), c.get("y"), c.get("famine"), c.get("mood"), (c.get("damage", {}) as Dictionary).get("burnt") if c.get("damage") is Dictionary else null]
+		said[int(c["id"])] = [c.get("x"), c.get("y"), c.get("famine"), c.get("mood"), str(c.get("states", [])), (c.get("damage", {}) as Dictionary).get("burnt") if c.get("damage") is Dictionary else null]
 	# Nothing the fields are read from has changed (most world syncs): nothing to walk (every sync walked the whole map,
 	# 200-245 ms frames in the live probe, 2026-11-16).
 	var sig := hash([worked, tilled, said, terrain.width, terrain.height])

@@ -8,12 +8,16 @@
 // The crown is judged by its deeds too (alarm): every war it declares, town it marches on or takes, war it judges
 // away, raises the realm's alarm (meta.alarm, 0-100), and quiet seasons ease it; at the line the great houses not
 // sworn to the King swear a league and go to war on the crown (EU4's aggressive expansion). /world coalition, alarm.
-import fs from "node:fs";
 import { BANDS } from "./favour.js";
 import { crownOf, greatHouses } from "./realm.js";
 import { houseFor } from "./narrator.js";
+import * as Stance from "./stance.js";
+import { load } from "./data.js";
 
-const C = JSON.parse(fs.readFileSync(new URL("./data/coalition.json", import.meta.url), "utf8"));
+const C = load("coalition", ["share", "release", "members", "crown.share", "crown.fear", "alarm.raise", "alarm.ease", "alarm.at", "alarm.min", "alarm.after", "alarm.release"]);
+// A house may join a league against `foe` only if it is free to make war on it: not under a truce with it, not its
+// ally (the one stance, stance.js). A truce holds against a league as it does everywhere.
+const freeToFight = (ctx, pid, foe) => !["truce", "allied"].includes(Stance.stance(ctx, pid, foe));
 const cheb = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 export function season(ctx, turn) {
@@ -42,7 +46,7 @@ export function season(ctx, turn) {
   }
   // The crown's deeds alarm the realm past bearing: the great houses not sworn to it swear a league and make war.
   if (!meta.coalition && crown && meta.alarm >= C.alarm.at) {
-    const members = great.filter((p) => (ctx.favourOf?.(p.id) ?? 50) < BANDS.sworn && seat(p.id));
+    const members = great.filter((p) => (ctx.favourOf?.(p.id) ?? 50) < BANDS.sworn && seat(p.id) && freeToFight(ctx, p.id, crown.id));
     if (members.length >= C.alarm.min) {
       for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++)
         court.scheme({ kind: "pact", from: members[i].id, to: members[j].id, line: "sworn together against the crown", turn });
@@ -56,7 +60,7 @@ export function season(ctx, turn) {
     const blob = great.filter((p) => share(p.id) >= C.share).sort((a, b) => share(b.id) - share(a.id))[0];
     const at = blob && seat(blob.id);
     if (blob && at) {
-      const members = great.filter((p) => p.id !== blob.id && seat(p.id)).sort((a, b) => cheb(seat(a.id), at) - cheb(seat(b.id), at)).slice(0, C.members);
+      const members = great.filter((p) => p.id !== blob.id && seat(p.id) && freeToFight(ctx, p.id, blob.id)).sort((a, b) => cheb(seat(a.id), at) - cheb(seat(b.id), at)).slice(0, C.members);
       if (members.length >= 2) {
         const name = houseFor(blob).name;
         for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++)

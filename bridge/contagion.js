@@ -10,6 +10,7 @@ import * as Opening from "./opening.js";
 import * as Trade from "./trade.js";
 import { cityName } from "./narrator.js";
 import { harsh } from "./harsh.js";
+import * as Happen from "./happen.js";
 
 export const CONTAGION = JSON.parse(fs.readFileSync(new URL("./data/contagion.json", import.meta.url), "utf8"));
 const C = CONTAGION;
@@ -46,13 +47,13 @@ export function season(ctx, turn) {
     const now = world.cities.find((c) => c.id === Number(id));
     const lost = now ? Math.max(0, (t.size ?? 0) - (now.size ?? 0)) : 0;
     if (s.wave) s.wave.lost += lost;
-    ctx.record({ turn, kind: "plague", text: `The sickness leaves ${cityName(Number(id))}. The living count the empty houses${lost ? `: ${lost} ${lost === 1 ? "street" : "streets"} of them` : ""}.`, city: Number(id) });
+    ctx.record({ turn, kind: "plague", ends: true, text: `The sickness leaves ${cityName(Number(id))}. The living count the empty houses${lost ? `: ${lost} ${lost === 1 ? "street" : "streets"} of them` : ""}.`, city: Number(id) });
   }
   for (const [id, until] of Object.entries(s.immune)) if (until <= turn) delete s.immune[id];
   // The last sick town well: the plague has burned out, and the chronicle tells what it took.
   if (!Object.keys(s.towns).length && s.wave) {
     const n = s.wave.towns.length;
-    ctx.record({ turn, kind: "plague", text: `The plague has burned itself out. It walked through ${n} ${n === 1 ? "town" : "towns"} in ${Math.max(1, turn - s.wave.since)} seasons${s.wave.lost ? ` and emptied ${s.wave.lost} ${s.wave.lost === 1 ? "street" : "streets"}` : ""}. The bells ring for the living.` });
+    ctx.record({ turn, kind: "plague", ends: true, text: `The plague has burned itself out. It walked through ${n} ${n === 1 ? "town" : "towns"} in ${Math.max(1, turn - s.wave.since)} seasons${s.wave.lost ? ` and emptied ${s.wave.lost} ${s.wave.lost === 1 ? "street" : "streets"}` : ""}. The bells ring for the living.` });
     (s.past ??= []).push({ since: s.wave.since, ended: turn, towns: s.wave.towns, lost: s.wave.lost });
     s.past = s.past.slice(-5);
     s.wave = null;
@@ -65,7 +66,10 @@ export function season(ctx, turn) {
     if (big) { fall(ctx, big, turn, null); Opening.began(meta, "hunger", "plague"); }
   }
   // It walks the roads: from each sick town with its roads open, to the towns it trades with.
-  const routes = Trade.list(world.cities, turn, (a, b) => (ctx.detail?.()?.players?.[a]?.atWarWith ?? []).includes(b));
+  const atWar = (a, b) => (ctx.detail?.()?.players?.[a]?.atWarWith ?? []).includes(b);
+  const routes = Trade.list(world.cities, turn, atWar);
+  // Word of what happens travels the same roads as the carts and the sickness (happen.js perception).
+  Happen.use({ roads: () => (ctx.world?.cities ? Trade.list(ctx.world.cities, ctx.world.turn ?? turn, atWar) : routes) });
   for (const [id, t] of Object.entries(s.towns)) {
     if (t.closed || t.since === turn) continue;
     for (const r of routes.filter((x) => x.from === Number(id) || x.to === Number(id))) {

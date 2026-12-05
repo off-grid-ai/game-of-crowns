@@ -234,28 +234,91 @@ func batches() -> Array:
 
 
 ## What the woods draw now, by tier (perf_tools.gd's probe line, GOC_PERF_PROBE): the batches in their distance band
-## and on screen, their trees, and the vertices of a tree's finest level.
-func census(cam: Camera3D) -> String:
-	var by := {}
-	for mmi in batches():
+## and on screen, their trees, and the vertices of a tree's finest level. Taken in steps (census_begin, then
+## census_step a frame at a time until it is done, then census_line): the woods stand in thousands of batches (6.5k at
+## Kingsmere), too many for one frame. A mesh's vertices counted once a census from its surface lengths
+## (ArrayMesh.surface_get_array_len, held on the CPU) or a primitive's own arrays, and a batch's box from where its
+## copies stand (batch.gd xfs): never a surface read back from the renderer nor a MultiMesh's box asked of it
+## (2026-12-05 pan gate: perf.walk.woods 1864 ms in one frame, every batch asking get_aabb and every one on screen
+## surface_get_arrays, each a sync with the render thread).
+const CENSUS_STEP := 800  # batches a census step looks at
+
+
+## A census begun: every batch standing now, and the tally so far.
+func census_begin() -> Dictionary:
+	return {"list": batches(), "at": 0, "by": {}, "verts": {}}
+
+
+## The census's next CENSUS_STEP batches seen from `cam`; true once every batch is counted.
+func census_step(c: Dictionary, cam: Camera3D) -> bool:
+	var list: Array = c["list"]
+	var by: Dictionary = c["by"]
+	var verts: Dictionary = c["verts"]
+	var to := mini(int(c["at"]) + CENSUS_STEP, list.size())
+	for i in range(int(c["at"]), to):
+		var o: Variant = list[i]
+		if not is_instance_valid(o) or not (o as Node).is_inside_tree():
+			continue  # its chunk streamed out meanwhile
+		var mmi: MultiMeshInstance3D = o
 		var tier := String(mmi.get_meta("tier", "?"))
 		var row: Array = by.get(tier, [0, 0, 0, 0])
 		row[0] += 1
-		var box: AABB = mmi.global_transform * mmi.get_aabb()
+		var box: AABB = mmi.global_transform * _box_of(mmi)
 		var d := cam.global_position.distance_to(box.get_center())
 		if d >= mmi.visibility_range_begin and (mmi.visibility_range_end <= 0.0 or d <= mmi.visibility_range_end) and cam.is_position_in_frustum(box.get_center()):
 			var mm: MultiMesh = mmi.multimesh
 			row[1] += 1
 			row[2] += mm.instance_count
-			var v := 0
-			for si in mm.mesh.get_surface_count():
-				v += (mm.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()  # an ArrayMesh or an impostor's QuadMesh
-			row[3] = maxi(row[3], v)
+			if mm.mesh and not verts.has(mm.mesh):
+				verts[mm.mesh] = _verts_of(mm.mesh)
+			row[3] = maxi(row[3], int(verts.get(mm.mesh, 0)))
 		by[tier] = row
+	c["at"] = to
+	return to >= list.size()
+
+
+## The census's line, once census_step is done.
+static func census_line(c: Dictionary) -> String:
+	var by: Dictionary = c["by"]
 	var out := PackedStringArray()
 	for t in by:
 		out.append("%s: %d/%d batches, %d trees, <=%d verts a tree" % [t, by[t][1], by[t][0], by[t][2], by[t][3]])
 	return ", ".join(out)
+
+
+## A batch's box in its own frame from its copies' places (batch.gd xfs) and its mesh's box (held on the CPU), with no
+## question to the renderer (census). A felled copy (a zero basis) stands nowhere.
+static func _box_of(mmi: MultiMeshInstance3D) -> AABB:
+	var mesh: Mesh = mmi.multimesh.mesh if mmi.multimesh else null
+	var m := mesh.get_aabb() if mesh else AABB()
+	var xfs: Variant = mmi.get("xfs")
+	if not xfs is Array or (xfs as Array).is_empty():
+		return m
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	var s := 0.0
+	for t: Transform3D in xfs:
+		if t.basis.x == Vector3.ZERO:
+			continue
+		lo = lo.min(t.origin)
+		hi = hi.max(t.origin)
+		s = maxf(s, t.basis.y.length())
+	if lo == Vector3.INF:
+		return m
+	return AABB(lo + m.position * s, hi - lo + m.size * s)
+
+
+## A mesh's vertices over its surfaces (census): an ArrayMesh's from its surface lengths, an impostor's QuadMesh from
+## its own arrays (made on the CPU).
+static func _verts_of(mesh: Mesh) -> int:
+	var v := 0
+	if mesh is ArrayMesh:
+		for si in mesh.get_surface_count():
+			v += (mesh as ArrayMesh).surface_get_array_len(si)
+	elif mesh is PrimitiveMesh:
+		var a := (mesh as PrimitiveMesh).get_mesh_arrays()
+		v = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() if a.size() > Mesh.ARRAY_VERTEX and a[Mesh.ARRAY_VERTEX] != null else 0
+	return v
 
 
 static var DEAD_SHARE: float = Data.num("assets", "woods.kit.dead.share", 0.1)
@@ -284,27 +347,57 @@ static func shade_at(p: Vector3, light: float, warm: float) -> Color:
 	return Color(1.0 + l + w, 1.0 + l + w * 0.4, 1.0 + l - w)
 
 
-## Each kind's mesh, once.
+## Each kind's mesh, once, all in one go: for tools (tools/bake.gd's make(), tools/impostor_bake.gd). Play asks
+## prepare() first (terrain.gd _plant), so this finds them made.
 func _load() -> void:
 	if not _full.is_empty() or not available():
 		return
-	_load_kit()
+	var builder = preload("res://scripts/house_builder.gd").new()
+	var baked := {}
+	for kd in _kit:
+		_kit_add(builder, baked, kd)
+	_kinds(baked)
 
 
-## The kit's kinds: each file baked to one mesh (house_builder's bake), drawn at
-## every distance; Godot's import-made detail levels lighten it with distance,
-## each block of woods on its own. Leaves cut out, a crown at the lens dissolves.
-func _load_kit() -> void:
-	var baked := kit_meshes()
-	var far_ones := {}  # path -> its impostor, one a model
+## Each kind's mesh, once, a model at a time on the frame's one budget (ViewTier.spend_ok): each kit model's kept mesh
+## taken from Jobs (read ahead: terrain.gd _read_woods), its far copy made from the plain arrays it was read with
+## (never read back from the renderer), its materials marked and its far card made. Made in one resume they were a
+## 1.8 s frame (2026-12-05 gate, battle and pan: resume.terrain:woods 1803 at stage vegetation). Awaited by terrain.gd.
+func prepare() -> void:
+	if not _full.is_empty() or not available():
+		return
+	var builder = preload("res://scripts/house_builder.gd").new()
+	var baked := {}
+	for kd in _kit:
+		if baked.has(String(kd[0])):
+			continue
+		var t0 := Time.get_ticks_usec()
+		_kit_add(builder, baked, kd)
+		PerfTools.add("woods.kit", Time.get_ticks_usec() - t0)
+		if not ViewTier.spend_ok(&"woods"):
+			await PerfTools.next_frame(&"woods")
+	if _full.is_empty():
+		_kinds(baked)
+
+
+## One kit model's [near, far, card] into `baked` (by its path), once.
+func _kit_add(builder: Object, baked: Dictionary, kd: Array) -> void:
+	var path := String(kd[0])
+	if baked.has(path):
+		return
+	var pair := _kit_pair(builder, kd)
+	pair.append(impostor(path, pair[1]) if pair[0] else null)  # past MID: one quad a tree (tools/impostor_bake.gd)
+	baked[path] = pair
+
+
+## Each kind's tiers and size from the made models (path -> [near, far, card]).
+func _kinds(baked: Dictionary) -> void:
 	for kd in _kit:
 		var path := String(kd[0])
 		var mesh: Mesh = baked[path][0]
-		if mesh and not far_ones.has(path):
-			far_ones[path] = impostor(path, baked[path][1])
 		_full.append(mesh)
 		_mid.append(baked[path][1])
-		_card.append(far_ones.get(path))  # past MID: one quad a tree (tools/impostor_bake.gd)
+		_card.append(baked[path][2])
 		var h := mesh.get_aabb().size.y if mesh else 0.0
 		_height.append(h)
 		_kscale.append(float(kd[1]) / h if h > 0.0 else 1.0)
@@ -380,21 +473,42 @@ func kit_meshes() -> Dictionary:
 	for kd in _kit:
 		var path := String(kd[0])
 		if not baked.has(path):
-			var mesh: Mesh = kept_model(builder, path) if ResourceLoader.exists(path) else null
-			# Two copies: the near tier's materials dissolve a crown at the lens (a per-pixel dither, realistic.gd
-			# fade_near); the mid and card tiers', past NEAR, never need it. On Apple's tile GPU a material that may
-			# discard turns off its hidden-surface removal, so every tree was shaded in the depth prepass and again
-			# in colour, however far (supervisor, fps P0: the woods half of every frame at Kingsmere).
-			var far: Mesh = mesh.duplicate() if mesh else null
-			if mesh:
-				var kind := "pine" if kd[2] == "pine" else "leaves"
-				for si in mesh.get_surface_count():
-					var src := mesh.surface_get_material(si)
-					if src:
-						mesh.surface_set_material(si, leaves(_cutout(src), path, kind))  # a crown at the lens dissolves; its leaves turn with the season
-						far.surface_set_material(si, leaves(_cutout(src, false), path, kind))
-			baked[path] = [mesh, far]
+			baked[path] = _kit_pair(builder, kd)
 	return baked
+
+
+## One kit model as [near, far] (kit_meshes).
+func _kit_pair(builder: Object, kd: Array) -> Array:
+	var path := String(kd[0])
+	var mesh: Mesh = kept_model(builder, path) if ResourceLoader.exists(path) else null
+	# Two copies: the near tier's materials dissolve a crown at the lens (a per-pixel dither, realistic.gd
+	# fade_near); the mid and card tiers', past NEAR, never need it. On Apple's tile GPU a material that may
+	# discard turns off its hidden-surface removal, so every tree was shaded in the depth prepass and again
+	# in colour, however far (supervisor, fps P0: the woods half of every frame at Kingsmere).
+	var far: Mesh = _copy(mesh) if mesh else null
+	if mesh:
+		var kind := "pine" if kd[2] == "pine" else "leaves"
+		for si in mesh.get_surface_count():
+			var src := mesh.surface_get_material(si)
+			if src:
+				mesh.surface_set_material(si, leaves(_cutout(src), path, kind))  # a crown at the lens dissolves; its leaves turn with the season
+				far.surface_set_material(si, leaves(_cutout(src, false), path, kind))
+	return [mesh, far]
+
+
+## A second copy of a kit model, made from the plain arrays it was made from (mesh_cpu.gd: its ImporterMesh, the same
+## surfaces, detail levels and materials): an ArrayMesh's duplicate() reads every surface back from the GPU (a render
+## thread sync each; house_builder.gd _once). A mesh with no plain arrays kept is duplicated as before.
+static func _copy(mesh: Mesh) -> Mesh:
+	var MeshCpu := preload("res://scripts/mesh_cpu.gd")
+	var plain: ImporterMesh = MeshCpu.plain(mesh)
+	if plain == null:
+		return mesh.duplicate()
+	var out := (plain.duplicate() as ImporterMesh).get_mesh()
+	MeshCpu.keep(out, plain)
+	for k in mesh.get_meta_list():
+		out.set_meta(k, mesh.get_meta(k))
+	return out
 
 
 ## The far tiers' tree (card and map, past MID): godot-imposter's octahedral impostor of the kit model (addons/Imposter,

@@ -34,10 +34,8 @@
   "build": "timber"
  },
  "market": {
-  "_": "A town's market on /world cities[].market {food, goods} (prices.js market): ratios to normal. food: the realm's grain price over its base, times fullFood when the granary is past full (a share), lowFood under low, famine, siege, closed (roads shut). goods: the realm's cloth price over its base, less perSize a size point past 1 (never under bigMost), times cutOff when besieged or shut. Held between least and most.",
-  "full": 0.75,
+  "_": "A town's market on /world cities[].market {food, goods} (prices.js market): ratios to normal. food: the realm's grain price over its base, times fullFood when the granary's word is full, lowFood when it is low or empty (view.js granaryWord: the one cut, data/townstate.json granary), famine, siege, closed (roads shut). goods: the realm's cloth price over its base, less perSize a size point past 1 (never under bigMost), times cutOff when besieged or shut. Held between least and most.",
   "fullFood": 0.8,
-  "low": 0.25,
   "lowFood": 1.3,
   "famine": 1.5,
   "siege": 1.6,

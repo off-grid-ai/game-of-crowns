@@ -9,6 +9,7 @@ import * as Lua from "./lua.js";
 import { crownOf } from "./realm.js";
 import { cityName, houseFor } from "./narrator.js";
 import * as War from "./war.js";
+import * as Stance from "./stance.js";
 
 const P = JSON.parse(fs.readFileSync(new URL("./data/peace.json", import.meta.url), "utf8"));
 const signed = (d) => `${d > 0 ? "+" : "−"}${Math.abs(d)}`;
@@ -20,7 +21,7 @@ export function season(ctx, turn) {
   const { meta, world, court } = ctx;
   const crown = crownOf(world);
   if (!crown || !court?.arcPetition) return;
-  const foes = new Set(ctx.detail?.()?.players?.[crown.id]?.atWarWith ?? []);
+  const foes = new Set(Stance.foesOf(ctx, crown.id));  // the one stance (stance.js): a truce is never war
   const wars = (meta.crownWars ??= {});
   for (const k of Object.keys(wars)) if (!foes.has(Number(k))) delete wars[k];
   for (const pid of foes) {
@@ -137,10 +138,11 @@ export function seal(ctx, pid) {
   War.ended(ctx, pid);
 }
 
-// Whether the crown is at war with the house now (Freeciv's diplomacy, or the King's own war).
+// Whether the crown is at war with the house now: the one stance (stance.js: the King's own war, Freeciv's, a
+// pretender's march; a truce is never war).
 export function atWar(ctx, pid) {
   const crown = crownOf(ctx.world);
-  return !!crown && ((ctx.detail?.()?.players?.[crown.id]?.atWarWith ?? []).includes(pid) || War.warOn(ctx.meta, pid) != null);
+  return !!crown && Stance.atWar(ctx, crown.id, Number(pid));
 }
 
 // For /world wars: the crown's wars with the great houses, since when and the towns each side has lost.

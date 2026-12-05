@@ -225,9 +225,11 @@ func _activity() -> void:
 					_bursts.append([at, CROWN, Time.get_ticks_msec()])
 	for c in st.rec("cities", []):
 		var at := Vector2(float(c["x"]) + 0.5, float(c["y"]) + 0.5)
-		if c.get("disorder", false):
+		# The bridge's one decision (/world cities[].state, states; granaryLow its one cut): no precedence worked out here.
+		var state := String(c.get("state", ""))
+		if state == "riot" or state == "sacked":
 			_pings.append([at, WAR, "disorder"])
-		elif c.get("famine", false) or c.get("granaryLow", false):  # the bridge's one definition
+		elif "hunger" in (c.get("states", []) as Array) or c.get("granaryLow", false):
 			_pings.append([at, TROUBLE, "hunger"])
 
 

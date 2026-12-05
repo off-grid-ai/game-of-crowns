@@ -8,16 +8,28 @@ extends RefCounted
 
 static var _files := {}  # name -> its parsed Dictionary, read once
 static var _found := {}  # "file:path" -> the value there (null: none), found once (value)
+## Both caches are asked from every thread: the main thread and Godot's workers (nav_world.gd's bakes, people.gd
+## _measure on a Jobs group, a script's static vars first read off the main thread). A Dictionary is not safe to
+## write on one thread while another reads or writes it: an insert that grows it frees the table a worker is
+## walking (2026-12-05: unlocked, a headless test of 12 workers and the main thread asking new keys at once,
+## tools/data_threads_probe.gd, segfaulted in its first round; the play tree died loading with "double free or
+## corruption" and the probe tree hung loading Mac's save, main thread asleep, three workers at 100%). Every touch of
+## either is under _lock.
+static var _lock := Mutex.new()
 const _UNSEEN := &"__data_unseen__"
 
 
 ## The whole file, parsed once ({} when it's missing or malformed).
 static func read(name: String) -> Dictionary:
-	if not _files.has(name):
+	_lock.lock()
+	var d: Variant = _files.get(name)
+	if d == null:
 		var f := FileAccess.open("res://data/%s.json" % name, FileAccess.READ)
-		var d = JSON.parse_string(f.get_as_text()) if f else null
-		_files[name] = d if d is Dictionary else {}
-	return _files[name]
+		var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else null
+		d = parsed if parsed is Dictionary else {}
+		_files[name] = d
+	_lock.unlock()
+	return d
 
 
 ## A value by its dotted path in a file ("hit.victors"), or the fallback.
@@ -26,12 +38,16 @@ static func value(name: String, path: String, fallback: Variant) -> Variant:
 	# its path and walked the file again). The files are read once and never changed, so a found value stands; what
 	# is not there is kept as not there, and each ask gets its own fallback.
 	var key := name + ":" + path
+	_lock.lock()
 	var v: Variant = _found.get(key, _UNSEEN)
+	_lock.unlock()
 	if is_same(v, _UNSEEN):
-		v = read(name)
+		v = read(name)  # the parsed file is never changed after it is read: walked outside the lock
 		for k in path.split("."):
 			v = (v as Dictionary).get(k) if v is Dictionary else null
+		_lock.lock()
 		_found[key] = v
+		_lock.unlock()
 	return fallback if v == null else v
 
 

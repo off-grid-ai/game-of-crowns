@@ -4,6 +4,11 @@
 // named keep their Court record and gain mood, beliefs, bonds and a plan here.
 // The chronicle and what the 3D town shows become their memories; attention
 // decides who thinks with the model and who goes by rules.
+//
+// One owner each (duplication REPORT M2, M3, M4, M9): what happens reaches a mind only through happen.js (perceive:
+// who saw it, who heard and when; the moves are realm/data/happenings.json's); how a mind regards anyone is
+// regard.js (bonds are a view of it); a named person's memory is here and nowhere else (characters.js reads it:
+// note, recall); a town's grief is the mean of its folk's (townGrief, mourning: view.js reads them).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -12,21 +17,13 @@ import { cityName, houseFor } from "./narrator.js";
 import { calendar } from "./calendar.js";
 import { readJson } from "./chronicles.js";
 import { modelQueue } from "./claude.js";
+import * as Happen from "./happen.js";
+import * as Regard from "./regard.js";
 
 const FEELINGS = ["fear", "anger", "joy", "grief", "faith", "hunger"];
 const CALM = { fear: 0.2, anger: 0.15, joy: 0.4, grief: 0.1, faith: 0.4, hunger: 0.2 };
-// Each nature leans the resting mood its own way.
-const NATURE_MOOD = {
-  pious: { faith: 0.75 }, "secretly a drunkard": { joy: 0.5, faith: 0.5 }, "a drunkard": { joy: 0.5, hunger: 0.3 },
-  quarrelsome: { anger: 0.4 }, "sharp-tongued": { anger: 0.3 }, jealous: { anger: 0.3, grief: 0.15 }, proud: { anger: 0.25, joy: 0.45 },
-  superstitious: { fear: 0.4, faith: 0.55 }, shy: { fear: 0.35, joy: 0.3 }, "a miser": { fear: 0.3, joy: 0.3 },
-  cheerful: { joy: 0.65 }, "kind-hearted": { joy: 0.5, faith: 0.5 }, gentle: { joy: 0.5, anger: 0.05 }, generous: { joy: 0.5 },
-  boastful: { joy: 0.55 }, lazy: { joy: 0.45, hunger: 0.25 }, sly: { anger: 0.2 },
-  "a gossip": { joy: 0.5 }, "a busybody": { anger: 0.2 }, "a hard worker": { joy: 0.4 },
-  // The named, by their traits.
-  vengeful: { anger: 0.4 }, wrathful: { anger: 0.45 }, paranoid: { fear: 0.45 }, craven: { fear: 0.45 }, brave: { fear: 0.08 },
-  content: { joy: 0.55 }, ambitious: { anger: 0.25 }, greedy: { hunger: 0.3 }, honourable: { faith: 0.5 }, just: { faith: 0.5 },
-};
+// Each nature (a commoner's) or trait (the named's) leans the resting mood its own way (data/nature.json feelings).
+const NATURE_MOOD = JSON.parse(fs.readFileSync(new URL("./data/nature.json", import.meta.url), "utf8")).feelings;
 const WHY = {
   "a good harvest": "a thin harvest means a hungry winter",
   "to pay off the debt": "the miller's man comes every quarter day",
@@ -68,24 +65,10 @@ const BELIEFS = {
   "a gossip": "the reeve's wife is not as faithful as she looks", "a miser": "a penny spent is a penny the bailiff can't take",
 };
 
-// How much a kind of happening matters to common folk, and how it moves them.
-const WEIGHT = {
-  plague: 0.95, famine: 0.85, razed: 1, sack: 0.9, city_transferred: 0.8, city_destroyed: 1, battle: 0.55, unit_killed: 0.4,
-  tithe: 0.7, rebellion: 0.6, rebel: 0.6, unrest: 0.35, raid: 0.6, outlaws: 0.45, death: 0.35, succession: 0.35, marriage: 0.3,
-  feast: 0.45, bounty: 0.6, arc: 0.5, grain: 0.5, faith: 0.4, decree: 0.3, justice: 0.3, dread: 0.5, war: 0.6, peace: 0.5, talk: 0.65, visit: 0.6, rider: 0.25,
-};
-const MOVES = {
-  plague: { fear: 0.4, grief: 0.3, faith: 0.1 }, famine: { hunger: 0.45, fear: 0.2 }, razed: { fear: 0.5, grief: 0.4, anger: 0.2 },
-  sack: { fear: 0.45, grief: 0.25, anger: 0.2 }, city_transferred: { fear: 0.3, anger: 0.15 }, battle: { fear: 0.3, grief: 0.1 },
-  unit_killed: { fear: 0.15 }, tithe: { anger: 0.3, fear: 0.15, hunger: 0.15 }, rebellion: { fear: 0.2, anger: 0.15 },
-  unrest: { anger: 0.15 }, raid: { fear: 0.35, anger: 0.2 }, outlaws: { fear: 0.25 }, death: { grief: 0.15 }, marriage: { joy: 0.2 },
-  feast: { joy: 0.35 }, bounty: { joy: 0.35, faith: 0.15, hunger: -0.3 }, grain: { hunger: -0.3, joy: 0.15 }, faith: { faith: 0.25 },
-  peace: { joy: 0.2, fear: -0.15 }, war: { fear: 0.3 }, visit: { joy: 0.15 }, dread: { fear: 0.3, anger: 0.15 },
-  promise_kept: { joy: 0.25, anger: -0.15 }, promise_broken: { anger: 0.4, fear: 0.1 },  // the King's word to their lord (promises.js)
-};
-
-const NEAR = { here: 1, lands: 0.5, realm: 0.22 };
+// How much a kind of happening matters and how it moves a mind: realm/data/happenings.json (happen.js spec), the
+// one vocabulary both sides read. Named people's court memories last like talk (characters.js note).
 const CAP = 16;
+const { court_weight: COURT_WEIGHT, court_keep: COURT_KEEP } = Happen.H.memory;
 const HOT_MS = 60000;
 const SPOKEN_MS = 5 * 60000;
 
@@ -118,6 +101,25 @@ function mine(past) {
 // Without an hour from the town, a day of the 3D town's length (240 s) on the clock.
 const clockHour = () => ((Date.now() / 1000) % 240) / 240 * 24;
 
+const NOT_IDS = new Set(["toJSON", "then", "constructor", "toString", "valueOf", "inspect", "length"]);
+// m.bonds as a view of regard.js: bonds[other] -> {trust, warmth, note}, live; assigning one sets the edge.
+function bondsView(m) {
+  if (Object.getOwnPropertyDescriptor(m, "bonds")?.get) return;
+  const edge = (b) => {
+    const o = {};
+    for (const k of ["trust", "warmth", "note"]) Object.defineProperty(o, k, { enumerable: true, get: () => (Regard.has(m.id, b) ? Regard.of(m.id, b)[k] : k === "note" ? "" : 0), set: (v) => { Regard.set(m.id, b, { [k]: v }); } });
+    return o;
+  };
+  Object.defineProperty(m, "bonds", { enumerable: false, configurable: true, get: () => new Proxy({}, {
+    // Any id gives its edge (0, 0 for a stranger), so `m.bonds[x] ??= {...}` then writing to it moves regard.
+    get: (_, b) => (typeof b === "string" && !NOT_IDS.has(b) ? edge(b) : undefined),
+    set: (_, b, v) => { Regard.set(m.id, b, { trust: v?.trust ?? 0, warmth: v?.warmth ?? 0, note: v?.note }); return true; },
+    has: (_, b) => Regard.has(m.id, b),
+    ownKeys: () => Object.keys(Regard.ties(m.id)),
+    getOwnPropertyDescriptor: (_, b) => (Regard.has(m.id, b) ? { value: edge(b), enumerable: true, configurable: true, writable: true } : undefined),
+  }) });
+}
+
 export class Minds {
   // `realm` gives the live realm: world(), court(), chronicle(), tithe(), town(id) -> { plague, famine }.
   constructor(stateDir, realm) {
@@ -126,11 +128,29 @@ export class Minds {
     this.realm = realm;
     const saved = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, "utf8")) : {};
     this.minds = saved.minds ?? {};
-    this.seen = saved.seen ?? { seq: null, tithe: null, turn: 0 };
+    this.seen = saved.seen ?? { tithe: null, turn: 0 };
     this.hot = {};      // id -> until (ms)
     this.warm = {};     // city -> until (ms)
     this.hours = {};    // city -> { hour, at } as the town last told us
     this.timer = null;
+    this.index = { n: -1, byTown: new Map() };
+    // Bonds kept in each mind (an older minds.json) move into the one relation store (regard.js), once; every mind
+    // then carries `bonds` as a view of it (unsaved), so whoever reads or writes m.bonds (arcs.js) moves regard.
+    for (const m of Object.values(this.minds)) {
+      for (const [other, b] of Object.entries(m.bonds ?? {})) if (!Regard.has(m.id, other)) Regard.set(m.id, other, { trust: b.trust ?? 0, warmth: b.warmth ?? 0, note: b.note });
+      delete m.bonds;
+      bondsView(m);
+    }
+    this.minds = new Proxy(this.minds, { set: (t, k, v) => { if (v && typeof v === "object") { delete v.bonds; bondsView(v); } t[k] = v; return true; } });
+    // What happens reaches minds only as it is perceived (happen.js): its word on the roads is this realm's.
+    Happen.open(stateDir);
+    Happen.use({ world: () => this.realm.world() });
+    // The chronicle's high-water mark is happen.js's alone (catchUp): an older minds.json's seen.seq is handed over once.
+    if (this.seen.seq != null) Happen.adoptChronicleMark(this.seen.seq);
+    delete this.seen.seq;
+    Happen.onPerceive("minds", (ev, list) => this.perceived(ev, list));
+    // The court's named people remember here (characters.js note/recall): one memory for court and street.
+    this.realm.court?.()?.useMinds?.(this);
   }
 
   // Everyone's minds run to many megabytes: written at most every half minute
@@ -144,6 +164,8 @@ export class Minds {
     clearTimeout(this.timer);
     this.timer = null;
     fs.writeFileSync(this.file, JSON.stringify({ minds: this.minds, seen: this.seen }));
+    Happen.flush();
+    Regard.flush();
   }
 
   now() {
@@ -185,17 +207,17 @@ export class Minds {
     const tradeWant = TRADE_WANT[p.trade];
     const wants = [{ text: p.wants, why: WHY[p.wants] ?? "it's all I've ever asked for" }];
     if (tradeWant && tradeWant[0] !== p.wants) wants.push({ text: tradeWant[0], why: tradeWant[1] });
-    // Two or three people in town they are bound to, for better or worse.
-    const bonds = {};
+    // Two or three people in town they are bound to, for better or worse (regard.js, the one relation store).
     for (let k = 0; k < 2 + (r % 2); k++) {
       // (folk is by place in town, which outlives the dead: a bond is to the one standing that many along)
       const q = folk[(folk.indexOf(p) + 1 + ((r >>> (k * 5)) % Math.max(1, folk.length - 1))) % folk.length];
       const [note, trust, warmth] = BONDS[(r >>> (k * 3 + 1)) % BONDS.length];
-      if (q && q.i !== p.i) bonds[`folk:${city.id}:${q.i}`] = { trust, warmth, note };
+      const other = q ? `folk:${city.id}:${q.i}` : null;
+      if (q && q.i !== p.i && !Regard.has(id, other)) Regard.set(id, other, { trust, warmth, note });
     }
     const m = {
       id, pid: p.id, name: p.name, town: city.id, station: p.trade, sex: p.woman ? "female" : "male", age: p.age, i: p.i,
-      nature: [p.nature], wants, base, mood: { ...base }, memories: [], life: "", bonds,
+      nature: [p.nature], wants, base, mood: { ...base }, memories: [], life: "",
       beliefs: BELIEFS[p.nature] ? [BELIEFS[p.nature]] : [], plan: null, reverie: 0, born: this.now(),
     };
     m.memories.push({ turn: 0, text: `I ${mine(p.past)}.`, about: [], weight: 0.6, kind: "past" });
@@ -231,8 +253,10 @@ export class Minds {
       this.minds[courtId] = {
         id: courtId, name: c.name, town: c.seat ?? null, station: c.rank, sex: c.gender, age: c.age, nature: c.traits ?? [],
         wants: (c.goals ?? []).slice(0, 3).map((g) => ({ text: g.text, why: g.why ?? "" })), base, mood: { ...base },
-        memories: [], life: "", bonds: {}, beliefs: [], plan: null, reverie: 0, born: this.now(),
+        memories: [], life: "", beliefs: [], plan: null, reverie: 0, born: this.now(),
       };
+      // What the Court kept of them before (characters.js's memories) becomes their memory here, once.
+      for (const text of this.realm.court()?.storedMemories?.(courtId) ?? []) this.minds[courtId].memories.push({ turn: this.now(), text, about: [], weight: COURT_WEIGHT, kind: "court" });
       this.save();
     }
     return this.minds[courtId];
@@ -249,22 +273,64 @@ export class Minds {
   // --- memory and mood ---------------------------------------------------------
 
   // A memory, weighted; the faintest old ones fold into their life so far.
-  remember(m, text, { about = [], weight = 0.5, kind = "", moves = null, turn = this.now() } = {}) {
+  // hid: the happening it is of (happen.js): seen after being heard of, the memory grows stronger, never doubles.
+  remember(m, text, { about = [], weight = 0.5, kind = "", moves = null, turn = this.now(), hid = null } = {}) {
     if (typeof m === "string") m = this.get(m);
-    if (!m || m.memories.some((x) => x.text === text)) return;
-    m.memories.push({ turn, text, about, weight: Math.round(clamp(weight) * 100) / 100, kind });
+    if (!m) return false;
+    const had = hid ? m.memories.find((x) => x.hid === hid) : null;
+    if (had) {
+      if (weight <= had.weight) return false;
+      if (moves) this.feel(m, moves, weight - had.weight);
+      Object.assign(had, { text, weight: Math.round(clamp(weight) * 100) / 100 });
+      this.save();
+      return true;
+    }
+    if (m.memories.some((x) => x.text === text)) return false;
+    m.memories.push({ turn, text, about, weight: Math.round(clamp(weight) * 100) / 100, kind, ...(hid ? { hid } : {}) });
     if (moves) this.feel(m, moves, weight);
     // Something terrible leaves a mark: they rest a little more afraid, or grieving, ever after.
     if (moves && weight >= 0.5) for (const [k, v] of Object.entries(moves)) if (v > 0 && ["fear", "grief", "anger"].includes(k)) m.base[k] = clamp(m.base[k] + v * weight * 0.25, 0, 0.6);
     m.reverie = clamp(m.reverie + weight * 0.01);
     while (m.memories.length > CAP) this.fold(m);
     this.save();
+    return true;
   }
 
-  // Strength now: weight fading with the seasons, talk with you fading slowest.
+  // Strength now: weight fading with the seasons, talk with you (and the court's own record) fading slowest.
   strength(x, turn) {
     const age = Math.max(0, turn - x.turn);
-    return x.weight * Math.pow(x.kind === "talk" || x.kind === "past" ? 0.995 : 0.97, age);
+    return x.weight * Math.pow(x.kind === "talk" || x.kind === "past" || x.kind === "court" ? 0.995 : 0.97, age);
+  }
+
+  // --- the court's memory (characters.js reads and writes a named person's memories here) ---------------------
+
+  // Something a named person will bring up at court: the same thing again moves to the newest, never doubles.
+  note(id, text, { about = [] } = {}) {
+    const m = this.get(id);
+    if (!m || !text) return false;
+    m.memories = m.memories.filter((x) => x.text !== text);
+    m.memories.push({ turn: this.now(), text: String(text), about, weight: COURT_WEIGHT, kind: "court" });
+    while (m.memories.length > CAP) this.fold(m);
+    this.save();
+    return true;
+  }
+
+  // What they remember, oldest first, as plain words (the court's prompts, its petitions, arcs' remembers).
+  recall(id, n = COURT_KEEP) {
+    const m = this.minds[String(id)] ?? this.get(id);
+    return m ? m.memories.map((x) => x.text).slice(-n) : [];
+  }
+
+  // The court's memories given whole (the King rewrites a man; a fresh realm's old quarrel): what is new is
+  // remembered, what is gone is forgotten.
+  setRecall(id, texts) {
+    const m = this.get(id);
+    if (!m) return;
+    const want = (texts ?? []).map(String);
+    m.memories = m.memories.filter((x) => want.includes(x.text));
+    for (const t of want) if (!m.memories.some((x) => x.text === t)) m.memories.push({ turn: this.now(), text: t, about: [], weight: COURT_WEIGHT, kind: "court" });
+    while (m.memories.length > CAP) this.fold(m);
+    this.save();
   }
 
   fold(m) {
@@ -303,14 +369,16 @@ export class Minds {
   }
 
   tick(turn) {
+    Happen.watchTowns(this.realm.world());
+    Happen.pump();
     if (turn === this.seen.turn) return;
     this.everyone();
     // A change in the King's tithe is felt in every house in the realm.
     const tithe = this.realm.tithe();
     if (this.seen.tithe !== null && tithe > this.seen.tithe + 0.001) {
-      this.hearRealm({ kind: "tithe", text: `The crown has raised the tithe to ${Math.round(tithe * 100)} in the hundred.` }, NEAR.here);
+      this.hearRealm({ kind: "tithe", text: `The crown has raised the tithe to ${Math.round(tithe * 100)} in the hundred.` }, "here");
     } else if (this.seen.tithe !== null && tithe < this.seen.tithe - 0.001) {
-      this.hearRealm({ kind: "peace", text: `The crown has eased the tithe to ${Math.round(tithe * 100)} in the hundred.` }, NEAR.lands);
+      this.hearRealm({ kind: "peace", text: `The crown has eased the tithe to ${Math.round(tithe * 100)} in the hundred.` }, "lands");
     }
     this.seen.tithe = tithe;
     const steps = this.seen.turn ? Math.min(8, Math.max(1, turn - this.seen.turn)) : 1;
@@ -319,65 +387,78 @@ export class Minds {
     this.save();
   }
 
-  // --- perception --------------------------------------------------------------
+  // --- perception --------------------------------------------------------------------------------------------
 
-  // On opening a realm: what happened since the minds last looked. A realm new
-  // to minds starts them with its last few seasons' news.
-  catchUp(chronicle) {
-    const last = chronicle[chronicle.length - 1]?.seq ?? 0;
-    if (this.seen.seq === null) this.seen.seq = Math.max(0, last - 30);
-    for (const e of chronicle.filter((x) => x.seq > this.seen.seq)) this.perceive(e);
-    this.seen.seq = last;
-    this.save();
-  }
+  // The chronicle reaches minds only through happen.js (server.js writeRecord, Happen.catchUp on opening a realm),
+  // which keeps the one high-water mark against replay; minds keep no mark of their own.
 
-  // A chronicle entry becomes memory for whoever was there or would hear of it.
-  perceive(entry) {
-    if (!entry?.text || entry.kind === "year") return;
-    if (this.seen.seq !== null && entry.seq <= this.seen.seq) return;
-    this.seen.seq = entry.seq;
-    const world = this.realm.world();
-    if (!world) return;
-    const kind = /plague/i.test(entry.text) ? "plague" : /famine|drought|starv/i.test(entry.text) ? "famine" : /tithe/i.test(entry.text) && entry.kind !== "crown" ? "tithe"
-      : entry.kind === "city_transferred" ? "sack" : entry.kind === "city_destroyed" ? "razed" : entry.kind;
-    const base = WEIGHT[kind] ?? 0.25;
-    // Where it happened: the entry's town, or a town named in it.
-    const at = entry.city ?? world.cities.find((c) => entry.text.includes(cityName(c.id) ?? "\u0000"))?.id;
-    const town = world.cities.find((c) => c.id === at);
-    const house = town ? houseFor(world.players.find((p) => p.id === town.owner))?.name : world.players.map((p) => houseFor(p)?.name).find((h) => h && entry.text.includes(h.replace("House ", "")));
-    this.everyone();
-    // Those cast in a story's beat already remember it in their own words (arcs.js).
-    const cast = new Set((entry.cast ?? []).map(String));
-    for (const m of Object.values(this.minds)) {
-      if (m.gone || cast.has(String(m.id))) continue;
-      if (!String(m.id).startsWith("folk:") && !this.realm.court()?.people?.[m.id]?.alive) continue;
-      const home = world.cities.find((c) => c.id === m.town);
-      const mine = home ? houseFor(world.players.find((p) => p.id === home.owner))?.name : null;
-      const near = town && m.town === town.id ? "here" : house && mine === house ? "lands" : "realm";
-      const weight = base * NEAR[near];
-      // Common folk hear little of the far realm: only the great happenings reach them.
-      if (weight < 0.15) continue;
-      const said = firstSentence(entry.text);
-      const text = near === "here" ? `I was in ${cityName(town.id)} when it happened. ${entry.text}` : near === "lands" ? `Word came from ${town ? cityName(town.id) : "our lord's lands"}: ${said}` : `They say in the market: ${said}`;
-      this.remember(m, text, { weight, kind, moves: MOVES[kind], turn: Number(entry.turn) || this.now() });
-      this.believeOf(m, kind, near);
+  // Minds by the town they live in, built once per change in who has a mind.
+  byTown(city) {
+    const n = Object.keys(this.minds).length;
+    if (this.index.n !== n) {
+      const byTown = new Map();
+      for (const m of Object.values(this.minds)) (byTown.get(m.town) ?? byTown.set(m.town, []).get(m.town)).push(m.id);
+      this.index = { n, byTown };
     }
+    return (this.index.byTown.get(city) ?? []).map((id) => this.minds[id]).filter(Boolean);
   }
 
-  // What one town hears (rulings.js echo: a harsh ruling given nearby): its folk remember the word, and it moves them.
+  // Word of a happening reaches people (happen.js perception): [{city, near, strength, who?}]. near: "saw" (with
+  // their own eyes: only `who`), "here" (their own town), "lands" (their lord's other towns), "realm" (anywhere
+  // else); city null: everyone at once. Returns how many it reached.
+  perceived(ev, list) {
+    const sp = Happen.spec(ev.kind);
+    const cast = new Set((ev.cast ?? []).map(String));
+    const court = this.realm.court?.();
+    const turn = Number(ev.turn) || this.now();
+    const said = firstSentence(ev.text);
+    const where = ev.city != null ? cityName(ev.city) : null;
+    let reached = 0;
+    for (const a of list) {
+      let folk;
+      if (a.near === "saw") folk = (a.who ?? []).map((id) => this.get(id)).filter(Boolean);
+      else if (a.city == null) { this.everyone(); folk = Object.values(this.minds); }
+      else { this.town(a.city); folk = this.byTown(a.city); }
+      const text = a.near === "saw" ? `I saw it myself: ${ev.text}`
+        : ev.everywhere || a.city == null ? (a.near === "here" && ev.hereSuffix ? `${ev.text} ${ev.hereSuffix}` : ev.text)
+        : a.near === "here" ? `I was in ${where ?? "town"} when it happened. ${ev.text}`
+        : a.near === "lands" ? `Word came from ${where ?? "our lord's lands"}: ${said}` : `They say in the market: ${said}`;
+      for (const m of folk) {
+        if (!m || m.gone || cast.has(String(m.id))) continue;
+        const folkMind = String(m.id).startsWith("folk:");
+        if (!folkMind && (ev.folkOnly || !court?.people?.[m.id]?.alive)) continue;
+        if (sp.remember === false) this.feel(m, sp.moves ?? {}, a.strength);
+        else if (!this.remember(m, text, { weight: a.strength, kind: ev.kind, moves: sp.moves, turn, hid: ev.id })) continue;
+        this.believeOf(m, ev.kind, a.near === "saw" ? "here" : a.near);
+        reached++;
+      }
+    }
+    if (reached) this.save();
+    return reached;
+  }
+
+  // What one town hears (rulings.js echo, promises.js): its folk, and word of it stays in the town.
   hearTown(cityId, text, kind) {
-    const t = this.town(cityId);
-    for (const m of t?.minds ?? []) this.remember(m, text, { weight: WEIGHT[kind] ?? 0.5, kind, moves: MOVES[kind] });
-    this.save();
+    Happen.happen({ kind, city: Number(cityId), text, spread: false, folkOnly: true, source: "word" });
   }
 
-  // What the realm as a whole hears, at one closeness for everyone.
+  // What the realm as a whole hears at once, at one closeness ("here", "lands", "realm") for every commoner.
   hearRealm(ev, near) {
-    for (const m of Object.values(this.minds)) {
-      if (!String(m.id).startsWith("folk:") || m.gone) continue;
-      this.remember(m, near === NEAR.here ? `${ev.text} We can scarce feed ourselves as it is.` : ev.text, { weight: (WEIGHT[ev.kind] ?? 0.4) * near, kind: ev.kind, moves: MOVES[ev.kind] });
-      this.believeOf(m, ev.kind, "here");
-    }
+    Happen.happen({ ...ev, everywhere: near, folkOnly: true, hereSuffix: ev.kind === "tithe" ? "We can scarce feed ourselves as it is." : null, source: "crown" });
+  }
+
+  // --- grief: a town's is its folk's ----------------------------------------------------------------------------
+
+  // The mean grief of a town's folk (0..1), from the minds it already has (none made for asking); null if none.
+  townGrief(cityId) {
+    const folk = this.byTown(Number(cityId)).filter((m) => !m.gone && String(m.id).startsWith("folk:"));
+    return folk.length ? Math.round(folk.reduce((n, m) => n + m.mood.grief, 0) / folk.length * 100) / 100 : null;
+  }
+
+  // Whether the town mourns (view.js c.grief): its folk's grief at or over happenings.json grief.town_mourns.
+  mourning(cityId) {
+    const g = this.townGrief(cityId);
+    return g != null && g >= Happen.H.grief.town_mourns;
   }
 
   believeOf(m, kind, near) {
@@ -388,27 +469,26 @@ export class Minds {
     if (b && !m.beliefs.includes(b)) m.beliefs = [...m.beliefs, b].slice(-5);
   }
 
-  // What the 3D world showed them: a battle outside the walls, a rider, a feast, your visit.
+  // What the 3D world showed them (POST /minds/witness; realm happen.gd seen): a riot, a man struck down, a feast.
+  // Those who saw it remember it at once; the rest of the town and the country hear of it later (happen.js).
   witness({ city, kind = "", text = "", who = [], at } = {}) {
     if (!text) return { error: "nothing to remember" };
     const t = this.town(city);
     if (!t) return { error: "no such town" };
     const ids = (who ?? []).map((x) => (typeof x === "number" || /^\d+$/.test(x) ? `folk:${t.city.id}:${x}` : String(x)));
-    const saw = (ids.length ? ids.map((id) => this.get(id)).filter(Boolean) : t.minds).filter((m) => !m.gone);
-    const weight = (WEIGHT[kind] ?? 0.4) * (ids.length ? 1 : 0.75);
-    for (const m of saw) this.remember(m, `I saw it myself: ${text}`, { weight, kind, moves: MOVES[kind] });
-    return { remembered: saw.length, at: at ?? this.now() };
+    const ev = Happen.happen({ kind, city: t.city.id, text, who: ids, source: "realm" });
+    return { remembered: ev?.reached ?? 0, at: at ?? this.now(), happening: ev?.id ?? null };
   }
 
-  // What others change in a mind (chatter.js, arcs): a bond nudged, a belief taken up.
+  // What others change in a mind (chatter.js, arcs): a bond nudged (regard.js, the one relation store).
   bond(id, other, { trust = 0, warmth = 0, note } = {}) {
-    const m = this.get(id);
-    if (!m) return;
-    const b = (m.bonds[other] ??= { trust: 0, warmth: 0, note: note ?? "" });
-    b.trust = clamp(b.trust + trust, -1, 1);
-    b.warmth = clamp(b.warmth + warmth, -1, 1);
-    if (note) b.note = note;
-    this.save();
+    if (!this.get(id)) return;
+    Regard.shift(id, other, { trust, warmth, note });
+  }
+
+  // Their bonds: who they are tied to and how (a view of regard.js).
+  bonds(id) {
+    return Regard.ties(id);
   }
 
   believe(id, { text, from } = {}) {
@@ -426,7 +506,7 @@ export class Minds {
     const m = this.get(id);
     if (!m) return "";
     const of = m.memories.filter((x) => x.about.includes(you.id ?? you.name) || x.about.includes(you.name));
-    const bond = m.bonds[you.id ?? you.name];
+    const bond = Regard.has(m.id, you.id ?? you.name) ? Regard.of(m.id, you.id ?? you.name) : null;
     const feel = this.feeling(m);
     const ago = of.length ? Math.max(0, this.now() - of[of.length - 1].turn) : null;
     return [
@@ -444,11 +524,9 @@ export class Minds {
     if (!m) return;
     const key = you.id ?? you.name;
     const kind = /thank|bless|friend|help|gift|coin|bread|safe|kind|good/i.test(said) ? 1 : /hang|burn|kill|whip|fool|liar|thief|tax|curse|traitor/i.test(said) ? -1 : 0;
-    const b = (m.bonds[key] ??= { trust: 0, warmth: 0, note: `spoke with them in ${cityName(m.town) ?? "town"}` });
-    b.trust = clamp(b.trust + 0.08 + kind * 0.1, -1, 1);
-    b.warmth = clamp(b.warmth + 0.05 + kind * 0.15, -1, 1);
+    Regard.shift(m.id, key, { trust: 0.08 + kind * 0.1, warmth: 0.05 + kind * 0.15, note: Regard.has(m.id, key) ? undefined : `spoke with them in ${cityName(m.town) ?? "town"}` });
     this.feel(m, kind > 0 ? { joy: 0.15, fear: -0.05 } : kind < 0 ? { fear: 0.2, anger: 0.15 } : { joy: 0.05 });
-    this.remember(m, `${you.name} spoke with me in ${cityName(m.town) ?? "town"}: "${String(said).slice(0, 100)}" I answered: "${String(reply).slice(0, 80)}"`, { about: [key, you.name], weight: WEIGHT.talk, kind: "talk" });
+    this.remember(m, `${you.name} spoke with me in ${cityName(m.town) ?? "town"}: "${String(said).slice(0, 100)}" I answered: "${String(reply).slice(0, 80)}"`, { about: [key, you.name], weight: Happen.spec("talk").weight, kind: "talk" });
     this.spoken(id);
   }
 
@@ -484,7 +562,7 @@ export class Minds {
     if (m && (this.warm[m.town] ?? 0) > now) return "warm";
     // Tied to a hot mind: warm.
     if (tied) return tied.has(id) ? "warm" : "cold";
-    for (const h of Object.keys(this.hot)) if (this.hot[h] > now && this.minds[h]?.bonds?.[id]) return "warm";
+    for (const h of Object.keys(this.hot)) if (this.hot[h] > now && Regard.has(h, id)) return "warm";
     return "cold";
   }
 
@@ -493,7 +571,7 @@ export class Minds {
     // Who is tied to a hot mind, worked out once rather than once per mind.
     const now = Date.now();
     const tied = new Set();
-    for (const h of Object.keys(this.hot)) if (this.hot[h] > now) for (const b of Object.keys(this.minds[h]?.bonds ?? {})) tied.add(b);
+    for (const h of Object.keys(this.hot)) if (this.hot[h] > now) for (const b of Object.keys(Regard.ties(h))) tied.add(b);
     for (const id of Object.keys(this.minds)) {
       const t = this.tier(id, tied);
       if (t === "cold") out.cold++;
@@ -514,6 +592,7 @@ export class Minds {
   plans(cityId, askedHour) {
     const t = this.town(cityId);
     if (!t) return null;
+    Happen.pump();  // word that has reached the town by now
     const hour = this.hour(t.city.id, askedHour);
     const [part, until] = block(hour);
     const season = calendar(this.now()).season;
@@ -522,7 +601,7 @@ export class Minds {
       // Someone a story took (dead, left, gone into a lord's service) walks no more.
       if (m.gone) return { i: m.i, id: m.id, doing: m.gone, where: "gone", with: [], until: until % 24, mood: round(m.mood), feeling: this.feeling(m), tier: "cold", by: "story", bonds: {} };
       const p = { ...this.rulePlan(m, part, season, place, hour), by: "rules" };
-      return { i: m.i, id: m.id, doing: p.doing, where: p.where, with: [], until: until % 24, mood: round(m.mood), feeling: this.feeling(m), tier: this.tier(m.id), by: p.by, bonds: m.bonds };
+      return { i: m.i, id: m.id, doing: p.doing, where: p.where, with: [], until: until % 24, mood: round(m.mood), feeling: this.feeling(m), tier: this.tier(m.id), by: p.by, bonds: Regard.ties(m.id) };
     });
     // Who they're with: those they're bound to at the same place, else whoever stands nearest.
     for (const p of out) {
@@ -586,10 +665,10 @@ export class Minds {
     if (!m) return null;
     const c = this.realm.court()?.people?.[m.id];
     const turn = this.now();
-    const memories = [...m.memories, ...(c?.memories ?? []).map((text) => ({ turn: null, text, about: [], weight: 0.5, kind: "court" }))]
-      .map((x) => (x.turn === null ? x : { ...x, now: Math.round(this.strength(x, turn) * 100) / 100 }));
+    // One memory: the court's record is in it (note), not added beside it.
+    const memories = m.memories.map((x) => ({ ...x, now: Math.round(this.strength(x, turn) * 100) / 100 }));
     return {
-      ...m, mood: round(m.mood), base: round(m.base), feeling: this.feeling(m), tier: this.tier(m.id), memories,
+      ...m, bonds: Regard.ties(m.id), mood: round(m.mood), base: round(m.base), feeling: this.feeling(m), tier: this.tier(m.id), memories,
       ...(c ? { name: c.name, house: c.house, rank: c.rank, seat: c.seat, alive: c.alive } : { townName: cityName(m.town) }),
     };
   }

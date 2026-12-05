@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget (spend_ok)
 const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 ## Builds the 3D land from Freeciv's tile map: a smooth heightfield coloured by
 ## terrain, a sea plane, the wild plants and woods (vegetation.gd, forest.gd), the realm map
@@ -71,7 +72,7 @@ func build(map: Dictionary) -> void:
 	await PerfTools.next_frame(&"terrain:59")
 	Engine.set_meta("stage", "vegetation")
 	var held := await _read_woods()
-	_plant()
+	await _plant()
 	_read_woods_done(held)
 	preload("res://scripts/perf_tools.gd").mark("woods")
 	await PerfTools.next_frame(&"terrain:63")
@@ -1070,6 +1071,8 @@ var forest: Node3D
 
 ## The wild plants and the woods: read back from the realm's kept chunks (realm_chunks.gd), streamed in by the lens. A
 ## land never kept (tools/bake.gd keeps every realm it bakes) is laid out once here and kept in the player's copy.
+## Over frames, never in one resume (2026-12-05 gate: resume.terrain:woods 1803 ms): the kit's models made a model at
+## a time on the frame's budget (forest.gd prepare), the cover's and the woods' streaming started in frames of their own.
 func _plant() -> void:
 	vegetation = Vegetation.new()
 	vegetation.name = "Vegetation"
@@ -1080,6 +1083,7 @@ func _plant() -> void:
 		forest = preload("res://scripts/forest.gd").new()
 		forest.name = "Forest"
 		add_child(forest)
+		await forest.prepare()
 	var key := land_key()
 	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))) and not WorldStore.missing("vegetation", key):  # laid out only by the bake
 		var t0 := Time.get_ticks_msec()
@@ -1091,8 +1095,12 @@ func _plant() -> void:
 			Chunks.keep("woods", key, woods["near"])
 			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)
 		print_verbose("WOODS laid out and kept for this land, %d ms" % (Time.get_ticks_msec() - t0))
+	if not ViewTier.spend_ok(&"woods"):
+		await PerfTools.next_frame(&"terrain:woods")
 	vegetation.start(key)
 	if forest:
+		if not ViewTier.spend_ok(&"woods"):
+			await PerfTools.next_frame(&"terrain:woods")
 		forest.start(key, self)
 
 

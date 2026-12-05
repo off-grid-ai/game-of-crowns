@@ -353,7 +353,10 @@ func politics(p: Dictionary, st: Node) -> Control:
 		b.mouse_entered.connect(func(): b.modulate = Color.WHITE)
 		b.mouse_exited.connect(func(): b.modulate = Color(1, 1, 1, 0.75))
 		row.add_child(b)
-	var at_war := (p.get("wars", []) as Array).has("the Crown")
+	# At war with the crown by the one stance (bridge stance.js: /world players[].stance, wars and truces), never
+	# Freeciv's raw atWarWith: a house under the King's truce is not at war with him.
+	var crown := Awareness._crown_id(Awareness._players({"players": st.rec("players", [])}))
+	var at_war := Awareness.stance_of(p, crown) == "war" if crown >= 0 and p.get("stance") is Dictionary else (p.get("wars", []) as Array).has("the Crown")
 	var sworn := p.get("sworn") != null
 	add.call("gift", "Gift", "Gift crowns to %s  %s" % [lord, tc._price("gift", 6000)])
 	add.call("feast", "Feast", "Feast in %s's honour  %s" % [lord, tc._price("feast", 10000)])

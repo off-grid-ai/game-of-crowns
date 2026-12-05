@@ -31,13 +31,13 @@ static var _model_path := ""
 const SEAT := "res://assets/anims/mixamo/Ride_Grasp.fbx"
 static var LANCE := preload("res://scripts/realistic.gd").path_of("lance")
 
-## Speeds, in world units a second (people walk at 0.17, run at 0.42), each
+## Speeds, in world units a second (data/gait.json horse; a person's are gait.json person), each
 ## the pace its loop is made for: the legs keep to the ground at 1x.
-const WALK := 0.2
-const TROT := 0.42
-const CANTER := 0.62
-const GALLOP := 0.9
-const GAITS := [["idle", 0.0], ["walk", WALK], ["trot", TROT], ["canter", CANTER], ["gallop", GALLOP]]
+static var WALK: float = preload("res://scripts/data.gd").num("gait", "horse.walk", 0.2)
+static var TROT: float = preload("res://scripts/data.gd").num("gait", "horse.trot", 0.42)
+static var CANTER: float = preload("res://scripts/data.gd").num("gait", "horse.canter", 0.62)
+static var GALLOP: float = preload("res://scripts/data.gd").num("gait", "horse.gallop", 0.9)
+static var GAITS: Array = [["idle", 0.0], ["walk", WALK], ["trot", TROT], ["canter", CANTER], ["gallop", GALLOP]]
 
 ## Coats: the texture is a bay; these shift it.
 ## (The first is the bay as painted; the rest are dyed onto its undyed coat: realm/data/animals.json

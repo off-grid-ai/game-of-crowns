@@ -1,8 +1,139 @@
 {
   "_": "How the King's nature weighs on his answers (matters/nature.js; Mac 2026-11-16: 'the personality I've chosen should have some weightage'; CK3's stress from acting against your traits). Each focus (data/royals.json focus) and trait leans hard or soft. hard: the orders that make a lord fear the crown; soft: the ones that buy his love. A King who leans one way sees those answers first on every matter, and the other kind is marked 'against your nature' and adds to his stress when given (royals.js ruled).",
-  "hard": ["march", "war", "side", "ward", "grant", "back", "behead", "unseat"],
-  "soft": ["feast", "gift", "buyoff", "cede", "promise", "spare", "regrant"],
-  "leans": { "war": "hard", "court": "soft", "faith": "soft" },
-  "traits": { "wrathful": "hard", "vengeful": "hard", "brave": "hard", "generous": "soft", "patient": "soft", "just": "soft" },
-  "against": "against your nature"
+  "hard": [
+    "march",
+    "war",
+    "side",
+    "ward",
+    "grant",
+    "back",
+    "behead",
+    "unseat"
+  ],
+  "soft": [
+    "feast",
+    "gift",
+    "buyoff",
+    "cede",
+    "promise",
+    "spare",
+    "regrant"
+  ],
+  "leans": {
+    "war": "hard",
+    "court": "soft",
+    "faith": "soft"
+  },
+  "traits": {
+    "wrathful": "hard",
+    "vengeful": "hard",
+    "brave": "hard",
+    "generous": "soft",
+    "patient": "soft",
+    "just": "soft"
+  },
+  "against": "against your nature",
+  "feelings": {
+    "_": "How each nature or trait leans a person's resting mood (minds.js: commoners by their nature, the named by their traits); one table for every person, 0..1 per feeling over the calm (fear 0.2, anger 0.15, joy 0.4, grief 0.1, faith 0.4, hunger 0.2).",
+    "pious": {
+      "faith": 0.75
+    },
+    "secretly a drunkard": {
+      "joy": 0.5,
+      "faith": 0.5
+    },
+    "a drunkard": {
+      "joy": 0.5,
+      "hunger": 0.3
+    },
+    "quarrelsome": {
+      "anger": 0.4
+    },
+    "sharp-tongued": {
+      "anger": 0.3
+    },
+    "jealous": {
+      "anger": 0.3,
+      "grief": 0.15
+    },
+    "proud": {
+      "anger": 0.25,
+      "joy": 0.45
+    },
+    "superstitious": {
+      "fear": 0.4,
+      "faith": 0.55
+    },
+    "shy": {
+      "fear": 0.35,
+      "joy": 0.3
+    },
+    "a miser": {
+      "fear": 0.3,
+      "joy": 0.3
+    },
+    "cheerful": {
+      "joy": 0.65
+    },
+    "kind-hearted": {
+      "joy": 0.5,
+      "faith": 0.5
+    },
+    "gentle": {
+      "joy": 0.5,
+      "anger": 0.05
+    },
+    "generous": {
+      "joy": 0.5
+    },
+    "boastful": {
+      "joy": 0.55
+    },
+    "lazy": {
+      "joy": 0.45,
+      "hunger": 0.25
+    },
+    "sly": {
+      "anger": 0.2
+    },
+    "a gossip": {
+      "joy": 0.5
+    },
+    "a busybody": {
+      "anger": 0.2
+    },
+    "a hard worker": {
+      "joy": 0.4
+    },
+    "vengeful": {
+      "anger": 0.4
+    },
+    "wrathful": {
+      "anger": 0.45
+    },
+    "paranoid": {
+      "fear": 0.45
+    },
+    "craven": {
+      "fear": 0.45
+    },
+    "brave": {
+      "fear": 0.08
+    },
+    "content": {
+      "joy": 0.55
+    },
+    "ambitious": {
+      "anger": 0.25
+    },
+    "greedy": {
+      "hunger": 0.3
+    },
+    "honourable": {
+      "faith": 0.5
+    },
+    "just": {
+      "faith": 0.5
+    }
+  }
 }

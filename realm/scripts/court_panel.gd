@@ -210,7 +210,8 @@ func _mark(petitions: Array) -> void:
 		# What is wrong at the place, in a word under the face: the town's own state.
 		var pl = p.get("place")
 		var town: Dictionary = ui.town_of.call(int(pl.get("city", -1))) if pl is Dictionary and pl.get("city") != null else {}
-		var trouble := "starving" if town.get("famine", false) else ("rioting" if town.get("disorder", false) else ("besieged" if town.get("besieged", false) or town.get("siege", false) else ""))
+		# The town's state, the bridge's one decision (/world cities[].state): its word, for the troubles worth a word.
+		var trouble := String({"sacked": "sacked", "riot": "rioting", "hunger": "starving", "plague": "sick", "siege": "besieged"}.get(String(town.get("state", "")), ""))
 		if trouble != "":
 			var word := T.label(trouble.to_upper(), T.DANGER)
 			word.position = Vector2(-8, m.custom_minimum_size.y + 2)

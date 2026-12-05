@@ -23,7 +23,9 @@ const SP = JSON.parse(fs.readFileSync(new URL("./data/spoils.json", import.meta.
 // How many lords bring petitions and how many moves the lords make a season (data/court.json lords).
 const LORDS = JSON.parse(fs.readFileSync(new URL("./data/court.json", import.meta.url), "utf8")).lords;
 import { heir as royalHeir, MATCH as RM, REGENCY, isRegency } from "./royals.js";
-import { BANDS, REBEL } from "./favour.js";
+import { BANDS, REBEL, UNSET, isSworn, isSteady } from "./favour.js";
+import * as Regard from "./regard.js";
+import * as Stance from "./stance.js";
 import * as names from "./names.js";
 
 
@@ -44,6 +46,9 @@ import { AMB, AIMS, aimWords, dealt, isPlain } from "./aims.js";
 function loadDeck() {
   try { return JSON.parse(fs.readFileSync(DECK_FILE, "utf8")); } catch { return []; }
 }
+
+// A person's loyalty and opinions, as their file keeps them, in one string (Court.adopt: was the file edited?).
+const sigOf = (o) => JSON.stringify([o?.loyalty ?? null, Object.entries(o?.relationships ?? {}).map(([k, r]) => [k, r?.opinion ?? 0]).sort()]);
 
 const NO_MOOD = { aggression: 0, loyalty: 0, ambition: 0, caution: 0, cunning: 0, piety: 0, greed: 0 };
 
@@ -112,13 +117,22 @@ export class Court {
     this.courtFile = path.join(dir, "court.json");
     this.record = record; // (entry) => void, writes to the chronicle
     fs.mkdirSync(this.dir, { recursive: true });
-    this.people = {};
+    // How anyone feels about anyone is regard.js (one store); a person's loyalty, opinions and memories are views
+    // of it and of their mind (minds.js), installed on every person who joins the court (adopt).
+    Regard.open(dir);
+    Regard.resolver((id) => this.speaksFor(id));
+    this.minds = null;
+    const raw = {};
     for (const f of fs.readdirSync(this.dir).filter((x) => x.endsWith(".json"))) {
       try {
         const c = JSON.parse(fs.readFileSync(path.join(this.dir, f), "utf8"));
-        this.people[c.id] = c;
+        raw[c.id] = c;
       } catch { /* a hand-edited file with a typo is skipped, not fatal */ }
     }
+    // Anyone put into the court (here, newPerson, arcs.js) is adopted; the files' people only once all are in, so a
+    // lord's opinion of another lord lands on their houses.
+    this.people = new Proxy(raw, { set: (t, k, v) => { t[k] = v; this.adopt(v); return true; } });
+    for (const c of Object.values(raw)) this.adopt(c);
     const saved = fs.existsSync(this.courtFile) ? JSON.parse(fs.readFileSync(this.courtFile, "utf8")) : {};
     this.petitions = Array.isArray(saved) ? saved : saved.petitions ?? [];
     this.claims = saved.claims ?? [];
@@ -134,7 +148,85 @@ export class Court {
 
   save(c) {
     this._alive = null;  // whoever changed may have changed rank, seat or life
-    fs.writeFileSync(path.join(this.dir, `${c.id}.json`), JSON.stringify(c, null, 2));
+    const json = JSON.stringify(c, null, 2);
+    fs.writeFileSync(path.join(this.dir, `${c.id}.json`), json);
+    const o = JSON.parse(json);
+    Regard.markAdopted(c.id, { s: sigOf(o), m: JSON.stringify(o.memories ?? []) });
+  }
+
+  // --- one store: a person's regard and memory are views (duplication REPORT M3, M4) --------------------------
+
+  // Who a person speaks for in the relation store: a living great lord speaks for his house.
+  speaksFor(id) {
+    const c = this.people?.[id];
+    return c && c.alive !== false && c.rank === "lord" && c.playerId != null ? Regard.houseKey(c.playerId) : id;
+  }
+
+  // Whom a person's loyalty is owed to: their liege, else the King.
+  liegeOf(c) {
+    return c.liege && this.people[c.liege] ? c.liege : Regard.KING;
+  }
+
+  // A person joins the court: loyalty, relationships and memories become views (regard.js; minds.js once attached),
+  // and what their own file says is read in when it differs from what was last written there (a hand edit, a fresh
+  // realm's grudges, an older save).
+  adopt(c) {
+    if (!c || typeof c !== "object" || c.__court) return;
+    const own = (k) => Object.getOwnPropertyDescriptor(c, k)?.value;
+    const was = { loyalty: own("loyalty"), relationships: own("relationships") ?? {}, memories: own("memories") ?? [] };
+    Object.defineProperty(c, "__court", { value: true });
+    Object.defineProperty(c, "_mem", { value: Array.isArray(was.memories) ? [...was.memories] : [], writable: true });
+    const court = this;
+    Object.defineProperty(c, "loyalty", { enumerable: true, configurable: true,
+      get: () => Regard.loyalty(c.id, court.liegeOf(c)), set: (v) => { Regard.setLoyalty(c.id, court.liegeOf(c), v); } });
+    Object.defineProperty(c, "relationships", { enumerable: true, configurable: true,
+      get: () => court.relationsOf(c), set: (v) => { for (const [b, r] of Object.entries(v ?? {})) Regard.setOpinion(c.id, b, r?.opinion ?? 0); } });
+    Object.defineProperty(c, "memories", { enumerable: true, configurable: true,
+      get: () => (court.minds ? court.minds.recall(c.id) : c._mem.slice(-12)),
+      set: (v) => { if (court.minds) court.minds.setRecall(c.id, v); else c._mem = [...(v ?? [])].map(String).slice(-12); } });
+    const seen = Regard.adopted(c.id);
+    if (seen?.s !== sigOf(was)) {
+      if (typeof was.loyalty === "number") Regard.setLoyalty(c.id, this.liegeOf(c), was.loyalty);
+      for (const [b, r] of Object.entries(was.relationships)) Regard.setOpinion(c.id, b, r?.opinion ?? 0);
+      Regard.markAdopted(c.id, { s: sigOf(was) });
+    }
+  }
+
+  // relationships[b].opinion, as a view of regard.js (reads, writes, Object.entries, JSON all work).
+  relationsOf(c) {
+    const court = this;
+    const view = (b) => {
+      const o = {};
+      Object.defineProperty(o, "opinion", { enumerable: true, get: () => Regard.opinion(c.id, b), set: (v) => { Regard.setOpinion(c.id, b, v); } });
+      return o;
+    };
+    const keys = () => Object.keys(court.people).filter((b) => b !== c.id && Regard.opinion(c.id, b) !== 0);
+    const known = (b) => typeof b === "string" && (court.people[b] || Regard.has(c.id, b));
+    return new Proxy({}, {
+      get: (_, b) => (known(b) ? view(b) : undefined),
+      set: (_, b, v) => { Regard.setOpinion(c.id, b, v?.opinion ?? 0); return true; },
+      has: (_, b) => keys().includes(b),
+      deleteProperty: (_, b) => { Regard.setOpinion(c.id, b, 0); return true; },
+      ownKeys: () => keys(),
+      getOwnPropertyDescriptor: (_, b) => (keys().includes(b) ? { value: view(b), enumerable: true, configurable: true, writable: true } : undefined),
+    });
+  }
+
+  // The minds (minds.js) hold every named person's memory: what their files kept is read in where it is new.
+  useMinds(minds) {
+    this.minds = minds;
+    for (const c of Object.values(this.people)) {
+      if (!c._mem?.length) continue;
+      const m = JSON.stringify(c._mem);
+      if (Regard.adopted(c.id)?.m === m) continue;
+      for (const t of c._mem) if (!minds.recall(c.id, 99).includes(t)) minds.note(c.id, t);
+      Regard.markAdopted(c.id, { m });
+    }
+  }
+
+  // What a person's own file remembered (minds.js named: a new mind starts with it).
+  storedMemories(id) {
+    return this.people[id]?._mem ?? [];
   }
 
   // Decrees about people: each has a scope (all, houses, characters, a group)
@@ -446,7 +538,7 @@ export class Court {
   }
 
   opinion(a, b) {
-    return this.people[a]?.relationships[b]?.opinion ?? 0;
+    return Regard.opinion(a, b);
   }
 
   // What a lord wants, as a thing in the realm (CK3's ambitions): his goal (goals[0], the one he holds) with its
@@ -493,17 +585,16 @@ export class Court {
   }
 
   shift(a, b, delta, why) {
-    const rel = (this.people[a].relationships[b] ??= { opinion: 0 });
-    rel.opinion = Math.max(-100, Math.min(100, rel.opinion + delta));
+    Regard.shift(a, b, { warmth: Number(delta) / 100 });
     if (why) this.remember(a, why);
   }
 
+  // One memory (minds.js note): the same thing done again isn't a new memory, it moves to the front.
   remember(id, text) {
     const c = this.people[id];
-    // The same thing done again isn't a new memory: it moves to the front.
-    c.memories = c.memories.filter((m) => m !== text);
-    c.memories.push(text);
-    if (c.memories.length > 12) c.memories.shift();
+    if (!c) return;
+    if (this.minds) { this.minds.note(id, text); return; }
+    c._mem = [...c._mem.filter((m) => m !== text), text].slice(-12);
   }
 
   // --- the season ------------------------------------------------------------
@@ -571,8 +662,8 @@ export class Court {
       heir.seat = c.seat;
       heir.liege = c.liege;
       heir.goals = c.goals.length ? c.goals : [this.goalFor(heir, Math.random)];
-      heir.memories.push(`I buried my parent, ${c.name}, and took up their seat.`);
-      for (const [id, rel] of Object.entries(c.relationships)) heir.relationships[id] = { opinion: Math.round(rel.opinion * 0.6) };
+      this.remember(heir.id, `I buried my parent, ${c.name}, and took up their seat.`);
+      Regard.inherit(c.id, heir.id);  // the house's grudges soften at the heir's share; the dead one's own ties pass at it
       this.record({ turn, kind: "succession", text: `${heir.name}, ${heir.age}, succeeds as ${c.rank === "lord" ? "lord of " + c.house : "lord of " + cityName(c.seat)}.`, city: c.seat ?? undefined });
       if (heir.age < 16) this.record({ turn, kind: "unrest", text: `A child sits the seat of ${cityName(c.seat)}. Ambitious men take note.`, city: c.seat ?? undefined });
     } else if (c.rank === "lord") {
@@ -840,7 +931,7 @@ Return {"choice": one of the choices exactly, "line": what they say, one short s
       }
       if (owed.d < 0 && owed.d > -15 && !owed.setback && Math.random() < 0.5) {
         owed.raised = turn;
-        const cold = world.players.filter((x) => x.id !== c.playerId && !houseFor(x).crown && !houseFor(x).wild).sort((a, b) => (ctx.favour?.(a.id) ?? 50) - (ctx.favour?.(b.id) ?? 50))[0];
+        const cold = world.players.filter((x) => x.id !== c.playerId && !houseFor(x).crown && !houseFor(x).wild).sort((a, b) => (ctx.favour?.(a.id) ?? UNSET) - (ctx.favour?.(b.id) ?? UNSET))[0];
         if (cold) this.scheme({ kind: "envoy", from: c.playerId, to: cold.id, turn, secret: true, line: `${c.house}'s envoys ride to ${houseFor(cold).name}: the King's ruling at court is not forgotten.` });
         this.record({ turn, kind: "scheme", text: `${c.name} of ${c.house} says nothing of the King's ruling at court. Riders leave ${cityName(c.seat)} by night.`, city: c.seat ?? undefined });
         continue;
@@ -1002,7 +1093,7 @@ Return {"choice": one of the choices exactly, "line": what they say, one short s
     } });
 
     // An informer: a bannerman warns that another great lord is arming.
-    const suspect = this.alive().find((o) => o.rank === "lord" && o.house !== c.house && !o.hostage && ctx.favour(o.playerId) < 45 && o.children.some((id) => this.people[id]?.alive));
+    const suspect = this.alive().find((o) => o.rank === "lord" && o.house !== c.house && !o.hostage && !isSworn(ctx.favour(o.playerId)) && o.children.some((id) => this.people[id]?.alive));
     if (suspect && myBannermen.length) candidates.push({ kind: "informer", weight: 3, make: () => {
       const informer = myBannermen[Math.floor(Math.random() * myBannermen.length)];
       const heir = suspect.children.map((id) => this.people[id]).find((k) => k?.alive);
@@ -1041,10 +1132,10 @@ Return {"choice": one of the choices exactly, "line": what they say, one short s
     const lately = this.petitions.filter((x) => (x.turn ?? 0) > turn - 2 * SEASONS_PER_YEAR);
     const tooMany = lately.length >= 3 && lately.filter((x) => x.kind === "remembers").length / lately.length >= 0.25;
     const owed = backLately || tooMany ? [] : (this.deedsOf?.(c.playerId) ?? []).filter((x) => Math.abs(x.d) >= 8 && x.turn <= turn - 4 && (!x.raised || x.raised <= turn - 12));
-    const fav = ctx.favour?.(c.playerId) ?? 50;
+    const fav = ctx.favour?.(c.playerId) ?? UNSET;
     const grudge = owed.filter((x) => x.d < 0).sort((a, b) => a.d - b.d)[0];
     const kindness = owed.filter((x) => x.d > 0).sort((a, b) => b.d - a.d)[0];
-    const deed = opts.deed ?? (fav < 55 ? (grudge ?? kindness) : (kindness ?? grudge));
+    const deed = opts.deed ?? (!isSworn(fav) ? (grudge ?? kindness) : (kindness ?? grudge));
     // The lord this one hates most (sworn enemy): an oath to the crown sets their house against the crown too.
     const sworn = this.alive().filter((x) => x.rank === "lord" && x.playerId !== c.playerId).sort((a, b) => this.opinion(c.id, a.id) - this.opinion(c.id, b.id))[0];
     if (deed) candidates.push({ kind: "remembers", deed: deed.what, weight: deed.d < 0 ? 7 : 4, make: () => {
@@ -1060,7 +1151,7 @@ Return {"choice": one of the choices exactly, "line": what they say, one short s
         : `${ago === 1 ? "A year" : ago === 2 ? "Two years" : ago === 3 ? "Three years" : `${ago} years`} ago, in the ${when.season} of ${when.year}, you ${deed.what}`;
       if (deed.d < 0) {
         const ward = c.hostage && this.people[c.hostage]?.alive ? null : c.children.map((id) => this.people[id]).find((k) => k?.alive && !k.ward && k.age >= 8);
-        const threat = fav < 35 ? " Do not look for our banners until it is set right." : " I would hear the crown set it right.";
+        const threat = !isSteady(fav) ? " Do not look for our banners until it is set right." : " I would hear the crown set it right.";
         return { kind: "remembers", deed: deed.what, grudge: true, text: `${c.name} of ${c.house}: "${said}. ${c.house} has not forgotten it, Your Grace.${threat}"`, facts: facts(c.playerId), options: [
           { id: "amend", label: "Make amends (120 gold)", hint: `${c.house} +15 · the grudge is laid to rest`, cost: 120, favour: { [c.playerId]: 15 } },
           { id: "hear", label: "Hear him out, promise nothing", hint: `${c.house} +3 now · the grudge deepens, and they'll be back within the year`, favour: { [c.playerId]: 3 } },
@@ -1369,7 +1460,7 @@ Return {"choice": one of the choices exactly, "line": what they say, one short s
       if (muster) (out.musters ??= []).push(muster);  // court.js rulingScene shows it
       this.shift(def.id, atk.id, -60);
       this.shift(atk.id, def.id, -30);
-      if (this.truces) delete this.truces[[atk.id, def.id].sort().join(":")];
+      Stance.endTruce({ court: this }, atk.playerId, def.playerId, [atk.id, def.id]);  // the one truce breaker (stance.js)
       this.record({ turn: world.turn, kind: "rebellion", text: `${atk.house} marches on ${prey ? cityName(prey.id) : def.house}. War between ${atk.house} and ${def.house}.`, city: prey?.id });
     }
     out.text = this.fill(wording(`${card.id}.${o.id}`, o.text), roles);  // a list: one of its wordings, not one heard lately (say.js)

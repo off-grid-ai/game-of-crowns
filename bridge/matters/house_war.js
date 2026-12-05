@@ -4,6 +4,7 @@
 import { Matter, MATTERS } from "./matter.js";
 import { warChoices } from "./choices.js";
 import { warOn } from "../war.js";
+import { BANDS, isSteady } from "../favour.js";
 
 export class HouseWar extends Matter {
   static kind = "house_war";
@@ -11,8 +12,8 @@ export class HouseWar extends Matter {
     const war = s.great.find((p) => (p.atWarWith ?? []).some((o) => s.great.some((g) => g.id === o) && !s.stilled(p.id, o)));
     if (!war) return [];
     const foe = s.great.find((g) => war.atWarWith.includes(g.id) && !s.stilled(war.id, g.id));
-    // The Hand never offers an order he knows will be refused: a house too cold to obey (under 40) is said.
-    const cold = [war, foe].filter((p) => ctx.favourOf(p.id) < 40).sort((a, b) => ctx.favourOf(a.id) - ctx.favourOf(b.id))[0];
+    // The Hand never offers an order he knows will be refused: a house too cold to obey (under the steady band, favour.js) is said.
+    const cold = [war, foe].filter((p) => !isSteady(ctx.favourOf(p.id))).sort((a, b) => ctx.favourOf(a.id) - ctx.favourOf(b.id))[0];
     return [{ urgency: 50, subject: war.id, other: foe.id, city: s.seatOf(war.id)?.id, places: [s.seatOf(war.id)?.id, s.seatOf(foe.id)?.id].filter((x) => x != null), cold,
       text: `${war.house.name} and ${foe.house.name} are at war` }];
   }

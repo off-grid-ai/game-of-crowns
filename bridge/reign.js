@@ -21,11 +21,12 @@ import * as Counsel from "./counsel.js";
 import * as Choices from "./matters/choices.js";
 import * as Director from "./director.js";
 import { houseFor, cityName } from "./narrator.js";
-import { BANDS } from "./favour.js";
+import { BANDS, isSworn } from "./favour.js";
 import { calendar } from "./calendar.js";
 import * as chron from "./chronicles.js";
 import * as kingDeeds from "./ledger.js";
 import { think } from "./claude.js";
+import * as Stance from "./stance.js";
 
 // The King's ledger (ledger.js): each deed he does goes in, and when it changes
 // the name the realm gives him, the ticker says which deed tipped it.
@@ -58,11 +59,10 @@ export const GOAL_FAVOUR = BANDS.sworn;  // sworn and up counts as firmly the Ki
 // house sworn to the King, by oath (favour at sworn) or by the sword (a house beaten and its seat lost: its lands went
 // to a warden of the King's choosing). Wars between the houses no longer stop it.
 export function goalNow(ctx) {
-  const { world, detail, favourOf } = ctx;
+  const { world, favourOf } = ctx;
   const great = (world?.players ?? []).filter((p) => !houseFor(p).wild && !houseFor(p).crown);
   const ids = new Set(great.map((p) => p.id));
-  const d = detail();
-  const fighting = great.filter((p) => p.cities > 0 && (d?.players?.[p.id]?.atWarWith ?? []).some((q) => ids.has(q))).length;
+  const fighting = great.filter((p) => p.cities > 0 && Stance.foesOf(ctx, p.id, [...ids]).length > 0).length;  // the one stance (stance.js): a truce is not a war
   const off = new Set(Warden.lost(ctx.meta, world));  // a beaten house counts only while a loyal warden holds its land (warden.js)
   const beaten = great.filter((p) => !(p.cities > 0) && !off.has(p.id)).length;
   const firm = great.filter((p) => p.cities > 0 && favourOf(p.id) >= GOAL_FAVOUR).length + beaten;
@@ -105,7 +105,7 @@ export function lastAct(ctx) {
   // had no face and no date).
   const turn = world?.turn ?? 0;
   const cold = kind === "houses" ? (world?.players ?? []).filter((p) => !houseFor(p).wild && !houseFor(p).crown && world.cities.some((c) => c.owner === p.id)).sort((a, b) => ctx.favourOf(a.id) - ctx.favourOf(b.id))[0] : null;
-  const landAt = Director.DIRECTOR.finale?.landAt ?? 0.92;
+  const landAt = Director.DIRECTOR.finale.landAt;
   const lands = turn + Math.max(1, Math.round(((landAt - meta.elapsedMs / (meta.minutes * 60000)) * meta.minutes * 60) / Math.max(1, ctx.turnSeconds ?? 40)));
   const when = calendar(lands);
   const threat = pretender ? `${houseFor(pretender).name}'s claim to the throne`
@@ -124,11 +124,7 @@ export function lastAct(ctx) {
 // Drawn from the realm as the King finds it (gameplay review #8: "twenty decrees" rewarded spam and
 // "200,000 crowns" was out of reach unless he never spent): a war he can end, the seat he must keep,
 // houses he can bind. A drawn ambition carries its own subjects (a, b); fail: true once it can't be met.
-const atWar = ({ detail, court }, a, b) => {
-  const d = detail?.();
-  const la = court?.lordOfHouse(a), lb = court?.lordOfHouse(b);
-  return (d?.players?.[a]?.atWarWith ?? []).includes(b) && !(la && lb && court.truce(la.id, lb.id));
-};
+const atWar = (ctx, a, b) => Stance.atWar(ctx, a, b);  // the one stance (stance.js)
 export const AMBITIONS = [
   { key: "endwar", draw: (ctx) => {
       const { world, detail } = ctx;
@@ -195,7 +191,7 @@ function raiding({ world, crownOf, SOLDIER }) {
   const crown = crownOf();
   if (!crown || !world) return [];
   const wild = new Set(world.players.filter((p) => houseFor(p).wild).map((p) => p.id));
-  const near = OBJ.raiders?.near ?? 6;
+  const near = OBJ.raiders.near;
   const men = (world.units ?? []).filter((u) => wild.has(u.owner) && SOLDIER(u));
   return world.cities.filter((c) => c.owner === crown.id)
     .map((c) => ({ town: c.id, n: men.filter((u) => Math.hypot(u.x - c.x, u.y - c.y) <= near).length }))
@@ -253,7 +249,7 @@ export function nextAim(ctx) {
   const cold = world.players.filter((p) => !houseFor(p).wild && !houseFor(p).crown && world.cities.some((c) => c.owner === p.id))
     .sort((a, b) => favourOf(a.id) - favourOf(b.id))[0];
   const want = (meta.ladder.n ?? 0) % 2 === 0;
-  if (cold && favourOf(cold.id) < 45 && want) {
+  if (cold && !isSworn(favourOf(cold.id)) && want) {  // not yet sworn: worth winning back (favour.js bands)
     const lord = court?.lordOfHouse(cold.id);
     const to = Math.min(70, Math.round(favourOf(cold.id)) + 20);
     return { key: `win-${cold.id}-${to}`, do: "Win back", text: `Win back ${lord ? lord.name : houseFor(cold).name} of ${houseFor(cold).name}`, how: `Bring ${houseFor(cold).name} to ${to} favour: a gift, a feast, a match, or a ruling in their favour.`,
@@ -376,7 +372,7 @@ export function ambitions(ctx) {
     if (spec?.fail?.(ctx, a) || (a.due != null && world.turn >= a.due && !spec?.met(ctx, a))) {
       // A promise broken, by the realm or by its time: every great house hears the King's word is worth less.
       a.failed = world.turn;
-      for (const p of great) favour[p.id] = Math.max(0, favourOf(p.id) + (PROMISES.broken ?? -8));
+      for (const p of great) favour[p.id] = Math.max(0, favourOf(p.id) + (PROMISES.broken));
       saveFavour();
       record({ turn: world.turn, kind: "ambition", text: `The King's promise is broken: ${a.text.toLowerCase()}. The great houses take note, and trust his word the less.` });
       chron.saveMeta(meta);
@@ -384,7 +380,7 @@ export function ambitions(ctx) {
     }
     if (!spec?.met(ctx, a)) continue;
     a.met = world.turn;
-    for (const p of great) favour[p.id] = Math.min(100, favourOf(p.id) + (PROMISES.kept ?? 5));
+    for (const p of great) favour[p.id] = Math.min(100, favourOf(p.id) + (PROMISES.kept));
     saveFavour();
     record({ turn: world.turn, kind: "ambition", text: `The King's ambition is fulfilled: ${a.text.toLowerCase()}. The great houses take note.` });
     chron.saveMeta(meta);
@@ -403,10 +399,8 @@ export function council(ctx) {
   if (!passed.length) return;
   const due = passed[passed.length - 1];
   (meta.councils ??= []).push(...passed);  // after a reload, the thresholds passed are spent at once: one council
-  const d = detail();
   const great = world.players.filter((p) => !houseFor(p).wild && !houseFor(p).crown && world.cities.some((c) => c.owner === p.id));
-  const stilled = (x, y) => { const l1 = court.lordOfHouse(x), l2 = court.lordOfHouse(y); return !!(l1 && l2 && court.truce(l1.id, l2.id)); };
-  const war = (a, b) => (d?.players?.[a.id]?.atWarWith ?? []).includes(b.id) && !stilled(a.id, b.id);
+  const war = (a, b) => Stance.atWar(ctx, a.id, b.id);  // the one stance (stance.js)
   const power = (p) => world.cities.filter((c) => c.owner === p.id).length * 2 + (p.units ?? 0);
   let pair = null;
   for (const a of great) for (const b of great) if (a.id < b.id && war(a, b) && (!pair || power(a) + power(b) > power(pair[0]) + power(pair[1]))) pair = [a, b];
@@ -673,7 +667,7 @@ export function tick(ctx) {
   ledgerFrom(ctx);
   const hour = meta.minutes * 60000;
   // The hour come while what the last act named is still on its way: the reign ends when it is decided (finale.grace).
-  const waits = meta.minutes > 0 && meta.elapsedMs >= hour && climaxComing(ctx) && meta.elapsedMs < hour * (1 + (Director.DIRECTOR.finale?.grace ?? 0));
+  const waits = meta.minutes > 0 && meta.elapsedMs >= hour && climaxComing(ctx) && meta.elapsedMs < hour * (1 + Director.DIRECTOR.finale.grace);
   if (waits && !meta.climaxWait) {
     meta.climaxWait = ctx.world?.turn ?? 0;
     chron.saveMeta(meta);
