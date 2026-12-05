@@ -80,11 +80,12 @@ func _process(delta: float) -> void:
 
 
 func _process_timed(delta: float) -> void:
-	_watch(delta)
+	var P := preload("res://scripts/perf_tools.gd")  # each part its own share under the probe: roadside.watch, .life, .traffic
+	P.timed("roadside.watch", _watch.bind(delta))
 	if _sites.is_empty():
 		return
-	_life(delta)
-	_traffic(delta)
+	P.timed("roadside.life", _life.bind(delta))
+	P.timed("roadside.traffic", _traffic.bind(delta))
 
 
 # --- when to lay it out ----------------------------------------------------------------------------
@@ -768,10 +769,17 @@ func _life(delta: float) -> void:
 				_unpeople(s)
 		var near: Array = _near(eye, reach).filter(func(s): return s.has("node") and not s.has("life") and not _kind(s).get("life", []).is_empty())
 		near.sort_custom(func(a, b): return eye.distance_to(a["at"]) < eye.distance_to(b["at"]))
+		# One site's folk at a time on the frame budget, the rest on the frames after (a look again next frame): every
+		# near site peopled in one call, bodies and minds and all, was a 140 ms frame (audit 2026-12-05, T16).
+		var made := false
 		for s in near:
 			if _alive.size() >= int(L.get("most_sites", 6)):
 				break
+			if made and not ViewTier.spend_ok(&"roadside"):
+				_life_gen = -1
+				break
 			_people(s)
+			made = true
 	# Each one moves on to another thing to do now and then, never the same twice running.
 	for s in _alive:
 		for m in s["life"]:

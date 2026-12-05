@@ -464,7 +464,29 @@ func _raise(best: int, job: Dictionary) -> void:
 	var pt0 := Time.get_ticks_usec()
 	PerfTools.add("build@last", pt0 - _step_at)  # the build's last step, after its last _pace
 	Engine.set_meta("stage", "towns.add")  # each step after the paced build named, for the slow-frame log (perf_tools.gd)
+	# Into the tree a piece at a time on the pot: its root first, bare, then each of its top pieces (houses, walls,
+	# ground, occluders) back under it in their own order. The whole town added in one go entered every node it holds
+	# in one frame (build@towns.gd:472, 63 ms; audit 2026-12-05, T6). It is registered and stood only once whole.
+	# Each piece's nodes the town owns are owned again once back (Godot clears an owner a removed node leaves): a
+	# town packed again later (TownStore.save) keeps them.
+	var pieces: Array[Node] = []
+	var owned: Array = []
+	for ch in node.get_children():
+		pieces.append(ch)
+		owned.append(([ch] + ch.find_children("*", "", true, false)).filter(func(n: Node) -> bool: return n.owner == node))
+		node.remove_child(ch)
 	add_child(node)
+	for i in pieces.size():
+		if not ViewTier.spend_ok(&"towns"):
+			await PerfTools.next_frame(&"towns:add")
+			if not is_instance_valid(node) or not node.is_inside_tree():
+				for left in pieces:
+					if is_instance_valid(left) and left.get_parent() == null:
+						left.free()
+				return
+		node.add_child(pieces[i])
+		for n: Node in owned[i]:
+			n.owner = node
 	towns[best] = {"node": node, "signature": job["sig"], "data": job["c"], "path": String(node.get_meta("kept_file", ""))}
 	_watch(best, node)
 	get_tree().call_group(&"host_views", &"town_stood", node)  # a host standing on its ground goes outside its walls
