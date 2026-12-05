@@ -565,7 +565,7 @@ func _attachments(r: Rec) -> void:
 			# A made shape (each soldier's tabard quad, each merchant's belt) is its own mesh per man but the same shape on
 			# the same body: keyed by its shape, so they share one batch rather than a batch and a draw each.
 			var shape := hash(var_to_str(mi.mesh)) if mi.mesh is PrimitiveMesh else mi.mesh.get_instance_id()
-			var key := "%s|%d|%d|%d|%d" % [r.kind, int(row[0]), shape, hash(mats), hash(var_to_str(rigid))]
+			var key := "%s|%d|%d|%d|%d" % [r.kind, int(row[0]), shape, hash(mats), hash(_snapped(rigid))]
 			var k: Batch = _batches.get(key)
 			if k == null:
 				k = _held_batch(key, r.kind, mi, int(row[0]), rigid)
@@ -711,11 +711,28 @@ func _held_batch(key: String, kind: String, mi: MeshInstance3D, col: int, rigid:
 	var src: Mesh = mi.mesh
 	for s in src.get_surface_count():
 		var arrays := src.surface_get_arrays(s)
+		if arrays.is_empty() or (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).is_empty():
+			continue  # an empty surface: nothing to draw, and no surface to give a material
 		arrays[Mesh.ARRAY_BONES] = null
 		arrays[Mesh.ARRAY_WEIGHTS] = null
-		mesh.add_surface_from_arrays(src.surface_get_primitive_type(s) if src is ArrayMesh else Mesh.PRIMITIVE_TRIANGLES, arrays)  # a tabard's quad, a belt's torus
-		mesh.surface_set_material(s, _material(kind, mi.get_active_material(s), col, rigid, mi.visibility_range_end))
+		# The source's custom channels keep their formats: given without them, a surface with custom arrays was refused
+		# ("Invalid array format for surface", vat_crowd.gd _held_batch) and the material then set on a surface not there.
+		var flags: int = (src as ArrayMesh).surface_get_format(s) & CUSTOM_FORMATS if src is ArrayMesh else 0
+		mesh.add_surface_from_arrays(src.surface_get_primitive_type(s) if src is ArrayMesh else Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)  # a tabard's quad, a belt's torus
+		mesh.surface_set_material(mesh.get_surface_count() - 1, _material(kind, mi.get_active_material(s), col, rigid, mi.visibility_range_end))
 	return _new_batch(key, mesh, self, false)
+
+
+## The four custom channels' format bits of a surface's format (Mesh.ARRAY_FORMAT_CUSTOM_BASE, CUSTOM_BITS each).
+const CUSTOM_FORMATS := ((1 << (Mesh.ARRAY_FORMAT_CUSTOM_BITS * 4)) - 1) << Mesh.ARRAY_FORMAT_CUSTOM_BASE
+
+
+## A held mesh's place in its bone's bind space to a millimetre's thousandth of a unit: the same tool on the same bone of
+## the same body kind is one batch. Hashed to the float, each man's own rounding made his own batch and materials, never
+## freed (audit 2026-12-05).
+static func _snapped(t: Transform3D) -> String:
+	var q := 0.001
+	return var_to_str(Transform3D(Basis(t.basis.x.snapped(Vector3.ONE * q), t.basis.y.snapped(Vector3.ONE * q), t.basis.z.snapped(Vector3.ONE * q)), t.origin.snapped(Vector3.ONE * q)))
 
 
 func _new_batch(key: String, mesh: Mesh, owner: Variant, shadows: bool) -> Batch:
