@@ -124,7 +124,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | U13 | Music mood scans towns and players at 4 Hz | main.gd 1020-1052 | F | open |
 | U14 | Director `_process` while inactive; map seats toggle every frame | director.gd 74; map_seat.gd 64 | F | fixed: the director processes only while active (a setter on active); a map seat sets visible and scale only when they change. Drawn A/B /tmp/goc-small-3base vs -2: director 0.0060 ms/call to not processed, map_seat 0.0040 to 0.0020 ms/call |
 | U15 | Chronicle entries and the minimap's seen-scenes never pruned | chronicle_panel.gd 90; minimap.gd 95 | H |won't fix: the entries are the book of the reign's record, and the seen keys are a few short strings a turn |
-| U16 | Voice clips turned into audio on the main thread | bridge.gd 163-170 | B | open |
+| U16 | Voice clips turned into audio on the main thread | bridge.gd 163-170 | B | fixed: the voice clip's WAV made into an AudioStreamWAV on a Jobs worker, its request on HTTPRequest threads; tools/small_fixes_probe.gd: a 4 s clip 1054 us on the main thread before, 82 us to hand off now, the same stream back |
 
 ## Already solved (the audits' evidence)
 

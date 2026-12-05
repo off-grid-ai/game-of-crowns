@@ -164,10 +164,15 @@ func hear(wav: PackedByteArray, cb: Callable) -> void:
 ## AudioStream, or null if there's no voice to be had.
 func voice(text: String, who: Dictionary, cb: Callable) -> void:
 	var req := HTTPRequest.new()
+	req.use_threads = true
 	add_child(req)
 	req.request_completed.connect(func(_r, code, _h, bytes):
 		req.queue_free()
-		cb.call(AudioStreamWAV.load_from_buffer(bytes) if code == 200 and bytes.size() > 44 else null))
+		if not (code == 200 and bytes.size() > 44):
+			cb.call(null)
+			return
+		# The clip made into audio on a Jobs worker (U16: a voice line's WAV parsed on the main thread).
+		get_node("/root/Jobs").run(func() -> Variant: return AudioStreamWAV.load_from_buffer(bytes), cb, "voice"))
 	req.request(BASE + "/voice", ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"text": text, "who": who}))
 
 
