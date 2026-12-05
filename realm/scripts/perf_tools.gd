@@ -130,6 +130,9 @@ func _try_look(look: String) -> void:
 			"cyclevis":  # the same, hiding each system rather than pausing it: what each one draws
 				_cycle = []
 				_cycle_vis = true
+			"costs":  # the open GPU items one at a time against a baseline before each, three rounds (W2, W4, W11, B9)
+				_cycle = []
+				_cycle_costs = true
 
 
 ## Every ten seconds, how hard the frame is working, to user://perf.log (read
@@ -790,6 +793,59 @@ var _particles_at := 0.0
 ## frame's cost can be pinned on the system that carries it.
 var _cycle = null
 var _cycle_vis := false
+var _cycle_costs := false  # GOC_LOOK=costs: the toggles of _costs_list, each paired with a baseline, three rounds
+var _cycle_base_gpu := 0.0
+var _cycle_gpu := 0.0  # GPU ms summed over the measured frames of this step (render_times)
+
+
+## GOC_LOOK=costs: what each open GPU item costs the frame, measured by turning it off for a step against the step
+## before (ISSUES W2 ground decals, W4 the weather's second pass, W11 visibility fades drawn transparent, B9 the
+## troops' VAT draws). A measuring aid: every toggle is put back after its step.
+func _costs_list() -> Array:
+	var tree := main.get_tree()
+	var out := []
+	var every := func(cls: String) -> Array: return tree.root.find_children("*", cls, true, false)
+	out.append(["W4 roof overlay pass", func(on: bool):
+		for g in every.call("GeometryInstance3D"):
+			var gi := g as GeometryInstance3D
+			if on and gi.has_meta(&"cost_overlay"):
+				gi.material_overlay = gi.get_meta(&"cost_overlay")
+				gi.remove_meta(&"cost_overlay")
+			elif not on and gi.material_overlay != null:
+				gi.set_meta(&"cost_overlay", gi.material_overlay)
+				gi.material_overlay = null])
+	out.append(["W2 decals hidden", func(on: bool):
+		for d in every.call("Decal"):
+			if on and d.has_meta(&"cost_hid"):
+				(d as Decal).visible = true
+				d.remove_meta(&"cost_hid")
+			elif not on and (d as Decal).visible:
+				d.set_meta(&"cost_hid", true)
+				(d as Decal).visible = false])
+	out.append(["W11 fade self -> disabled", func(on: bool):
+		for g in every.call("GeometryInstance3D"):
+			var gi := g as GeometryInstance3D
+			if on and gi.has_meta(&"cost_fade"):
+				gi.visibility_range_fade_mode = gi.get_meta(&"cost_fade")
+				gi.remove_meta(&"cost_fade")
+			elif not on and gi.visibility_range_fade_mode != GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED:
+				gi.set_meta(&"cost_fade", gi.visibility_range_fade_mode)
+				gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED])
+	out.append(["B9 troops VAT hidden", func(on: bool):
+		for g in every.call("MultiMeshInstance3D"):
+			if g is VATMultiMeshInstance3D:
+				if on and g.has_meta(&"cost_hid"):
+					(g as Node3D).visible = true
+					g.remove_meta(&"cost_hid")
+				elif not on and (g as Node3D).visible:
+					g.set_meta(&"cost_hid", true)
+					(g as Node3D).visible = false])
+	var rounds := []
+	for i in 3:
+		for e in out:
+			rounds.append(["nothing", null])  # a baseline just before each: the realm keeps settling
+			rounds.append(e)
+	return rounds
 var _cycle_prims := 0.0
 var _cycle_began := false
 var _cycle_wait := 0.0
@@ -808,6 +864,8 @@ func _cycle_step(delta: float) -> void:
 		if _cycle_wait < 40.0:  # the world keeps streaming in for a while after the towns are built: measure steady play only
 			return
 	_cycle_began = true
+	if _cycle.is_empty() and _cycle_costs:
+		_cycle = _costs_list()
 	if _cycle.is_empty():
 		_cycle = [["nothing", null], ["villagers", main.villagers], ["units", main.units], ["scenes", main.scenes], ["towns", main.towns], ["labels", main.labels], ["director", main.director], ["ui", main.ui], ["sound", main.sound], ["countryside", main.countryside], ["roads", main.roads], ["terrain", main.terrain], ["bridge", main.bridge], ["anim", main.get_node_or_null("AnimLOD")], ["chatter", main.get_node_or_null("Chatter")], ["control", main.control], ["awareness", main.get_node_or_null("Awareness")], ["traffic", main.get_node_or_null("Traffic")]]
 		if _cycle_vis:
@@ -872,13 +930,21 @@ func _cycle_step(delta: float) -> void:
 		_cycle_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 		_cycle_fps += Engine.get_frames_per_second()
 		_cycle_prims += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		_cycle_gpu += render_times(main.get_viewport().get_viewport_rid()).y
 		_cycle_n += 1
 	if _cycle_t < 8.0:
 		return
 	var ms := _cycle_sum / maxf(_cycle_n, 1)
 	var fps := _cycle_fps / maxf(_cycle_n, 1)
+	var gpu := _cycle_gpu / maxf(_cycle_n, 1)
+	_cycle_gpu = 0.0
 	if _cycle[_cycle_i][0] == "nothing":
 		_cycle_base = Vector2(ms, fps)
+		_cycle_base_gpu = gpu
+	elif _cycle_costs:
+		var line := "COSTS %s gpu %.2f -> %.2f ms (saves %.2f) process %.1f -> %.1f ms fps %.1f -> %.1f" % [_cycle[_cycle_i][0], _cycle_base_gpu, gpu, _cycle_base_gpu - gpu, _cycle_base.x, ms, _cycle_base.y, fps]
+		print(line)  # in the run's game.log too
+		log_lines([line])
 	else:
 		log_lines(["CYCLE %s=%s saves=%.1fms (%.1f -> %.1f) fps %.1f -> %.1f draw=%.1fms prims=%dk" % ["hidden" if _cycle_vis else "off", _cycle[_cycle_i][0], _cycle_base.x - ms, _cycle_base.x, ms, _cycle_base.y, fps, draw_sum / 1000.0 / maxf(draw_n, 1), int(_cycle_prims / maxf(_cycle_n, 1) / 1000.0)]])
 	var was_e: Variant = _cycle[_cycle_i][1]
