@@ -873,10 +873,11 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 	tw.tween_callback(func():
 		fire.set_meta("stage", "burn")
 		for p in flames:
-			_ratio(p, 1.0)
-		_ratio(embers, 1.0)
-		_ratio(smoke, column)
-		light.set_meta("e", energy)
+			_ratio_live(p, 1.0)
+		_ratio_live(embers, 1.0)
+		_ratio_live(smoke, column)
+		if is_instance_valid(light):
+			light.set_meta("e", energy)
 		shade.call("glow", 1.0))
 	tw.tween_method(func(v: float):
 		shade.call("sooted", lerpf(0.4, 1.0, v))
@@ -891,18 +892,24 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 		fire.add_child(burst)
 		burst.emitting = true
 		for p in flames:
-			_ratio(p, float(st.get("collapse_flames", 0.35)))
-		light.set_meta("e", energy * 0.5)
+			_ratio_live(p, float(st.get("collapse_flames", 0.35)))
+		if is_instance_valid(light):
+			light.set_meta("e", energy * 0.5)
 		_release(town, key))
 	tw.tween_method(func(v: float): roof_in.call(lerpf(0.4, 1.0, v)), 0.0, 1.0, collapse_s)
 	# Smouldering: the flames out, a thin grey wisp, the char's embers glowing out.
 	tw.tween_callback(func():
 		fire.set_meta("stage", "smoulder")
 		for p in flames:
-			(p as GPUParticles3D).emitting = false
-		embers.emitting = false
-		light.queue_free()
-		_ratio(smoke, float(st.get("smoulder_smoke", 0.3)))
+			if is_instance_valid(p):
+				(p as GPUParticles3D).emitting = false
+		if is_instance_valid(embers):
+			embers.emitting = false
+		if is_instance_valid(light):
+			light.queue_free()
+		_ratio_live(smoke, float(st.get("smoulder_smoke", 0.3)))
+		if not is_instance_valid(smoke):
+			return
 		var pm := smoke.process_material as ParticleProcessMaterial
 		pm.scale_min *= 0.5
 		pm.scale_max *= 0.5
@@ -910,7 +917,9 @@ func _alight(root: Node3D, key: String, h: Array, town: int) -> void:
 		pm.color = Color(tint, tint, tint * 0.97))
 	tw.tween_method(func(v: float): shade.call("glow", v), 1.0, 0.0, smoulder_s)
 	# Out: the smoke thins away; the shell stays while the realm's fact says so.
-	tw.tween_callback(func(): smoke.emitting = false)
+	tw.tween_callback(func():
+		if is_instance_valid(smoke):
+			smoke.emitting = false)
 	tw.tween_interval(smoke.lifetime)
 	tw.tween_callback(func():
 		_burning.erase(key)
@@ -1171,6 +1180,13 @@ static func _soft_material(core: bool, _aspect: float) -> StandardMaterial3D:
 	preload("res://scripts/particles.gd").near_fade(m)
 	_cache[key] = m
 	return m
+
+
+## _ratio for a tween's later step: the emitter may be freed by then (a pooled flame taken back, the house mended);
+## typed, a freed one was a SCRIPT ERROR at the call (gate r4: fire.gd:876 and :894).
+static func _ratio_live(p: Variant, v: float) -> void:
+	if is_instance_valid(p):
+		_ratio(p as GPUParticles3D, v)
 
 
 ## A burning house's emitter at `v` of its stage's strength, times its distance's share (the LOD), and its core.
