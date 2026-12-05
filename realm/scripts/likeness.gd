@@ -11,6 +11,7 @@ signal changed(id: String)  # a portrait began painting, or arrived: cards showi
 
 static var one: Node
 var _painting := {}  # id -> true while the bridge paints it
+var _have := {}  # id -> true: its portrait fetched (or being fetched) since the last repaint (U10)
 var _ask: Timer
 
 
@@ -34,8 +35,8 @@ func load_all() -> void:
 		if not (d is Dictionary):
 			return
 		for id in d.get("ids", []):
-			if not d.get("painting", []).has(id):
-				_fetch(String(id)))
+			if not d.get("painting", []).has(id) and not _have.has(String(id)):
+				_fetch(String(id)))  # one already laid over its face is not fetched again (U10: load_all runs twice)
 
 
 ## The player chooses a photo for this person (who: a few words of who they are, for the painter).
@@ -78,19 +79,28 @@ func _check() -> void:
 		for id in _painting.keys():
 			if not d.get("painting", []).has(id):
 				_painting.erase(id)
-				_fetch(String(id)))
+				_fetch(String(id)))  # a repainted portrait: fetched whatever was had before
 
 
 func _fetch(id: String) -> void:
+	_have[id] = true
 	_ask_bridge("/portrait?id=" + id.uri_encode(), func(code, body: PackedByteArray, type: String):
 		if code != 200:
+			_have.erase(id)
 			return
-		var img := Image.new()
-		var err := img.load_png_from_buffer(body) if type.contains("png") else img.load_jpg_from_buffer(body)
-		if err != OK:
-			return
-		PaintedFaces.own(id, ImageTexture.create_from_image(img))
-		changed.emit(id))
+		# Decoded on a Jobs worker (U10: a photo's PNG or JPEG decoded on the main thread); only the upload is here.
+		var png := type.contains("png")
+		var decode := func() -> Variant:
+			var img := Image.new()
+			var err := img.load_png_from_buffer(body) if png else img.load_jpg_from_buffer(body)
+			return img if err == OK else null
+		var lay := func(img: Variant) -> void:
+			if not (img is Image):
+				_have.erase(id)
+			elif is_inside_tree():
+				PaintedFaces.own(id, ImageTexture.create_from_image(img as Image))
+				changed.emit(id)
+		get_node("/root/Jobs").run(decode, lay, "likeness"))
 
 
 func _ask_bridge(path: String, cb: Callable) -> void:
