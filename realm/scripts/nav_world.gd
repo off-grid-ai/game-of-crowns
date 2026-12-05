@@ -915,6 +915,7 @@ static func _dispatch() -> void:
 	var gone := {}  # queue indices sent (or found already out) this frame
 	var fords: Array = []  # the fords, copied once a frame, read (never written) by every bake sent in it
 	var fords_read := false
+	var wet := {}  # the land's water as values (_water_of), taken with the fords: the bakes never read the terrain node
 	for i: int in _in_turn():
 		if _out >= most:
 			break
@@ -955,9 +956,10 @@ static func _dispatch() -> void:
 		if not fords_read:
 			var d0 := Time.get_ticks_usec()
 			fords = (terrain.get("_fords") as Dictionary).values().duplicate(true)
+			wet = _water_of(terrain)
 			fords_read = true
 			PerfTools.add("nav_world.fords", Time.get_ticks_usec() - d0)
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords), false, "nav %s %s" % [kind, c])
+		preload("res://scripts/perf_tools.gd").loose("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords, wet), false, "nav %s %s" % [kind, c])
 	if gone.is_empty():
 		return
 	var left: Array = []
@@ -1591,10 +1593,10 @@ static func town_ways(root: Node3D) -> Array:
 ## pack (write_pack, one file per land), so a chunk file was never read again (8,018 files, 145 MB in one player's
 ## folder, 2026-11-20). On a worker thread: it reads the land's water (terrain.gd: tile kinds, the river mask, an
 ## Image) and nothing the main thread writes (fords come copied).
-static func _bake(gen: int, kind: StringName, c: Vector2i, land: LandFaces, inputs: Dictionary, fords: Array) -> void:
+static func _bake(gen: int, kind: StringName, c: Vector2i, land: LandFaces, inputs: Dictionary, fords: Array, wet: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
 	var layers := {}
-	var parts := _split(kind, land.faces(), fords)  # layer -> faces
+	var parts := _split(kind, land.faces(), fords, wet)  # layer -> faces
 	if kind != WATER and not (inputs["ways"] as Array).is_empty():
 		var ways := ways_faces(parts[&"open"], inputs["ways"])
 		if not ways.is_empty():
@@ -1620,9 +1622,43 @@ static func _bake(gen: int, kind: StringName, c: Vector2i, land: LandFaces, inpu
 ## The chunk's land triangles sorted by layer: for the land maps, the ways (cut out of the land under them, at the
 ## land's own heights), the open dry land, and (wide and host) a river's water; for the water map, the sea and lakes
 ## deeper than the draft, laid flat at the waterline.
-static func _split(kind: StringName, faces: PackedVector3Array, fords: Array) -> Dictionary:
-	var sea: float = terrain.SEA_LEVEL
-	var dry: float = sea + terrain.DRY_ABOVE
+## The land's water as plain values for a worker (main thread, once per dispatch): the tile kinds and the river mask
+## are packed arrays, copied on write, so a terrain rebuilt meanwhile never changes what a running bake reads
+## (thread_safe_apis: a node in the tree is the main thread's; the bake once read terrain.tile_at/in_river directly).
+static func _water_of(land: Node3D) -> Dictionary:
+	return {"tiles": land.get("_tiles"), "w": int(land.width), "h": int(land.height), "river": land.get("_river"),
+		"rw": int(land.get("_rw")), "rh": int(land.get("_rh")), "per": float(land.land_per_unit), "wet": int(land.get("_wet_from")),
+		"sea": float(land.SEA_LEVEL), "dry": float(land.SEA_LEVEL + land.DRY_ABOVE), "tile": float(land.TILE)}
+
+
+## terrain.tile_at(..) == "Lake" on _water_of's values.
+static func _lake(wet: Dictionary, wx: float, wz: float) -> bool:
+	var tiles: PackedStringArray = wet["tiles"]
+	if tiles.is_empty():
+		return false
+	var w: int = wet["w"]
+	var x := clampi(floori(wx / float(wet["tile"])), 0, w - 1)
+	var y := clampi(floori(wz / float(wet["tile"])), 0, int(wet["h"]) - 1)
+	return tiles[y * w + x] == "Lake"
+
+
+## terrain.in_river on _water_of's values.
+static func _river(wet: Dictionary, wx: float, wz: float) -> bool:
+	var mask: PackedByteArray = wet["river"]
+	if mask.is_empty():
+		return false
+	var rw: int = wet["rw"]
+	var rh: int = wet["rh"]
+	var x := int(wx * float(wet["per"]))
+	var z := int(wz * float(wet["per"]))
+	x = 0 if x < 0 else (rw - 1 if x >= rw else x)
+	z = 0 if z < 0 else (rh - 1 if z >= rh else z)
+	return mask[z * rw + x] >= int(wet["wet"])
+
+
+static func _split(kind: StringName, faces: PackedVector3Array, fords: Array, wet: Dictionary) -> Dictionary:
+	var sea: float = wet["sea"]
+	var dry: float = wet["dry"]
 	var deep: float = sea - Data.num("ground", "nav.water.draft", 0.12)
 	var open := PackedVector3Array()
 	var river := PackedVector3Array()
@@ -1636,10 +1672,10 @@ static func _split(kind: StringName, faces: PackedVector3Array, fords: Array) ->
 			if a.y < deep and b.y < deep and c.y < deep:
 				water.append_array([Vector3(a.x, sea, a.z), Vector3(b.x, sea, b.z), Vector3(c.x, sea, c.z)])
 			continue
-		var lake: bool = terrain.tile_at(floori(m.x / terrain.TILE), floori(m.z / terrain.TILE)) == "Lake"
+		var lake := _lake(wet, m.x, m.z)
 		if a.y <= dry or b.y <= dry or c.y <= dry or lake:
 			continue  # the sea or a lake
-		if terrain.in_river(m.x, m.z) and not _ford(Vector2(m.x, m.z), fords):
+		if _river(wet, m.x, m.z) and not _ford(Vector2(m.x, m.z), fords):
 			if kind != &"walk":
 				river.append_array([a, b, c])
 			continue
