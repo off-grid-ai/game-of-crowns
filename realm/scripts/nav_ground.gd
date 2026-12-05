@@ -13,8 +13,12 @@ const Data := preload("res://scripts/data.gd")
 const Batch := preload("res://scripts/batch.gd")
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 
-static var _cache := {}  # town root instance id -> [signature, {"town": [...], "life": [...]}]
-static var _foot := {}  # [mesh instance id, slice] -> [the mesh-local foot box (Rect2, XZ), its lowest y, its height]
+## On the one cache (cache.gd), each let go once what it describes is freed (stale), never by age: a town's outlines
+## missed are walked again on the main thread (outlines), a mesh's foot and cells on a worker.
+## town root instance id -> [signature, {"town": [...], "life": [...]}]
+static var _cache: RefCounted = preload("res://scripts/cache.gd").make("town outlines", 0.0, func(_v): return [], Callable(), func(id, _v): return not is_instance_id_valid(int(id)))
+## [mesh instance id, slice] -> [the mesh-local foot box (Rect2, XZ), its lowest y, its height]
+static var _foot: RefCounted = preload("res://scripts/cache.gd").make("mesh feet", 0.0, func(_v): return [], Callable(), func(k, _v): return not is_instance_id_valid(int(k[0])))
 static var _lock := Mutex.new()  # _foot and _cells: filled on Jobs' workers (ground.gd's reads) and the main thread
 
 
@@ -25,7 +29,7 @@ static func outlines(root: Node3D, terrain: Node3D = null) -> Dictionary:
 		return {"town": [], "life": [], "grid": {}}
 	var life: Node3D = root.get_node_or_null("Life")
 	var sig := layout(root)
-	var kept: Array = _cache.get(root.get_instance_id(), [])
+	var kept: Array = _cache.get_or(root.get_instance_id(), [])
 	if not kept.is_empty() and kept[0] == sig:
 		return kept[1]
 	var K: Dictionary = Data.value("towns", "nav", {})
@@ -39,7 +43,7 @@ static func outlines(root: Node3D, terrain: Node3D = null) -> Dictionary:
 	else:
 		_walk(root, root, life, to_town, terrain, K, out)
 	out["grid"] = _grid(out)
-	_cache[root.get_instance_id()] = [sig, out]
+	_cache.put(root.get_instance_id(), [sig, out])
 	return out
 
 
@@ -71,13 +75,14 @@ static func _grid(out: Dictionary) -> Dictionary:
 ## What the town's layout is made of, cheaply: its own pieces and its life's that stand still (people, animals and
 ## rolling carts come and go without changing it). It changes when a building, a stall or a site is added or taken
 ## away, or a stone wall is breached.
-static var _layout := {}  # town root instance id -> [frame, layout, child counts]: read at most once a frame unless something was set down
+## town root instance id -> [frame, layout, child counts]: read at most once a frame unless something was set down
+static var _layout: RefCounted = preload("res://scripts/cache.gd").make("town layouts", 0.0, func(_v): return [], Callable(), func(id, _v): return not is_instance_id_valid(int(id)))
 static func layout(root: Node3D) -> Array:
 	var now := Engine.get_process_frames()
 	var life: Node3D = root.get_node_or_null("Life")
 	# A piece set down this very frame (a stall, then the keeper placed beside it) is in the way at once.
 	var counts := [root.get_child_count(), life.get_child_count() if life else -1]
-	var kept: Array = _layout.get(root.get_instance_id(), [])
+	var kept: Array = _layout.get_or(root.get_instance_id(), [])
 	if not kept.is_empty() and int(kept[0]) == now and kept[2] == counts:
 		return kept[1]
 	var still := 0
@@ -89,7 +94,7 @@ static func layout(root: Node3D) -> Array:
 				continue  # an animal, a horse
 			still += 1
 	var out := [root.get_child_count(), still, int(root.get_meta("stone_walls_rev", 0))]
-	_layout[root.get_instance_id()] = [now, out, counts]
+	_layout.put(root.get_instance_id(), [now, out, counts])
 	return out
 
 
@@ -184,7 +189,7 @@ static func _snap_one(key: String, mesh: Mesh, xf: Transform3D, terrain: Node3D,
 	var up := maxf(xf.basis.y.length(), 0.0001)
 	var aabb: AABB = m[0]
 	_lock.lock()
-	var known: Variant = _foot.get([id, snappedf(float(K.get("slice", 0.12)) / up, 0.001)])
+	var known: Variant = _foot.get_or([id, snappedf(float(K.get("slice", 0.12)) / up, 0.001)])
 	_lock.unlock()
 	if known is Array and ((known as Array).is_empty() or float(known[2]) * up < float(K.get("tall", 0.04))):
 		return  # nothing on the ground, or lower than a shin: _add leaves it out before asking the height
@@ -260,7 +265,7 @@ static func _surfs(mesh: Mesh) -> Array:
 static func _foot_from(id: int, aabb: AABB, surfs: Array, slice: float) -> Array:
 	var key := [id, snappedf(slice, 0.001)]
 	_lock.lock()
-	var kept: Variant = _foot.get(key)
+	var kept: Variant = _foot.get_or(key)
 	_lock.unlock()
 	if kept is Array:
 		return kept
@@ -275,7 +280,7 @@ static func _foot_from(id: int, aabb: AABB, surfs: Array, slice: float) -> Array
 				hi = Vector2(maxf(hi.x, v.x), maxf(hi.y, v.z))
 	var out: Array = [] if lo.x == INF else [Rect2(lo, hi - lo), aabb.position.y, aabb.size.y]
 	_lock.lock()
-	_foot[key] = out
+	_foot.put(key, out)
 	_lock.unlock()
 	return out
 
@@ -289,13 +294,14 @@ static func _placed(r: Rect2, y: float, xf: Transform3D, to_town: Transform3D) -
 	return poly
 
 
-static var _cells := {}  # [mesh instance id, slice, cell] -> the mesh-local cells (corners) its low edges run through
+## [mesh instance id, slice, cell] -> the mesh-local cells (corners) its low edges run through
+static var _cells: RefCounted = preload("res://scripts/cache.gd").make("mesh cells", 0.0, func(_v): return [], Callable(), func(k, _v): return not is_instance_id_valid(int(k[0])))
 ## The grid cells (mesh-local XZ, each `cell` square, by its lower corner) that the edges of a mesh's triangles near
 ## its floor run through: a long wall's foot as a chain of cells, not one box over all it encloses.
 static func _cells_of(id: int, aabb: AABB, surfs: Array, slice: float, cell: float) -> Array:
 	var key := [id, snappedf(slice, 0.001), snappedf(cell, 0.0001)]
 	_lock.lock()
-	var kept: Variant = _cells.get(key)
+	var kept: Variant = _cells.get_or(key)
 	_lock.unlock()
 	if kept is Array:
 		return kept
@@ -321,7 +327,7 @@ static func _cells_of(id: int, aabb: AABB, surfs: Array, slice: float, cell: flo
 	for c: Vector2i in seen:
 		out.append(Vector2(c.x * cell, c.y * cell))
 	_lock.lock()
-	_cells[key] = out
+	_cells.put(key, out)
 	_lock.unlock()
 	return out
 

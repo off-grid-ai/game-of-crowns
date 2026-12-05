@@ -116,7 +116,8 @@ def label_file(lab, names):
 
 
 RULES_DOC = """Rules (scan.py --check): 1. no per-frame work without a limit (frame budget, on screen, LOD, paced);
-2. no one-frame twin of a paced function (foo() beside foo_paced()); 3. every texture import has a size limit.
+2. no one-frame twin of a paced function (foo() beside foo_paced()); 3. every texture import has a size limit;
+4. no new global dictionary: a cache is a Cache (cache.gd), one eviction for all.
 A known case is listed in KNOWN below with its ISSUES id, so the check fails only on new ones."""
 
 # Known cases being fixed, by issue id: the check fails only when a new one appears.
@@ -126,6 +127,7 @@ KNOWN = {
               "world_anchor"},  # 15 left (2026-12-05); drop a name in the commit that limits it
     "twin": {"fire.gd:_alight"},  # one house per call is fine; the loops go through _alight_paced
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
+    "static_dicts": 162,  # a count: global dictionaries in scripts/ today (2026-12-05: 168, then the leaking nav, ground and fire caches onto Cache); every new cache is a Cache (cache.gd), so the check fails if it grows
 }
 
 
@@ -163,6 +165,17 @@ def check(comps):
     limit = KNOWN["texture_limit_missing"]
     if limit is not None and missing > limit:
         bad.append(f"rule 3: {missing} textures have no size limit (was {limit})")
+    # Rule 4: one cache, one eviction (cache.gd). A global dictionary is how a hand-rolled cache starts: their count may
+    # only fall as caches move onto Cache and state is named for what it is.
+    dicts = 0
+    for dp, _, fs in os.walk(os.path.join(ROOT, "scripts")):
+        for f in fs:
+            if f.endswith(".gd"):
+                for line in open(os.path.join(dp, f), errors="replace"):
+                    if re.match(r"static var [A-Za-z_]+ *(: *Dictionary)? *:?= *\{\}", line):
+                        dicts += 1
+    if dicts > KNOWN["static_dicts"]:
+        bad.append(f"rule 4: {dicts} global dictionaries in scripts/ (was {KNOWN['static_dicts']}): a cache is a Cache (cache.gd)")
     return bad, missing
 
 

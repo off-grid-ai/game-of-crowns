@@ -105,7 +105,17 @@ static func take(path: String) -> Resource:
 	if e.is_empty():
 		return null
 	if int(e[0]) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		return ResourceLoader.load(path)  # still out: waits on the loader's read of it (the cache), as load_threaded_get
+		# Still out. Not started yet (queued behind other reads): taken out of the queue and read here at once, so a
+		# wait is this file's own read, never every read ahead of it (2026-12-05: an 18 s freeze, a town's model taken
+		# behind the scene cache's ~190 queued reads). Started: waits on that loader's read of it (the cache).
+		_ld_mutex.lock()
+		for i in _ld_queue.size():
+			var q: Variant = _ld_queue[i]
+			if q is Array and not (q as Array).is_empty() and String(q[0]) == path:
+				_ld_queue.remove_at(i)
+				break
+		_ld_mutex.unlock()
+		return ResourceLoader.load(path)
 	return e[1]
 
 
@@ -285,9 +295,19 @@ static func stats() -> Dictionary:
 	return _stats.duplicate()
 
 
+var _sweep_at := 0.0  # seconds to the next step of the caches' one sweep (cache.gd)
+
+
 func _process(_delta: float) -> void:
 	_reap()
 	_ld_apply()
+	# Every cache's eviction, one sweep (cache.gd), a short step four times a second on the frame's pot.
+	_sweep_at -= _delta
+	if _sweep_at <= 0.0 and ViewTier.spend_ok(&"cache.sweep"):
+		_sweep_at = 0.25
+		var ts := Time.get_ticks_usec()
+		preload("res://scripts/cache.gd").sweep(ts + 300)
+		preload("res://scripts/perf_tools.gd").add("cache.sweep", Time.get_ticks_usec() - ts)
 	var t0 := Time.get_ticks_usec()
 	var budget := int(APPLY_MS * 1000.0)
 	var applied := 0

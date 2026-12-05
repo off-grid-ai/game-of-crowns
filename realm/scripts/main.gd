@@ -168,17 +168,17 @@ func _ready() -> void:
 	add_child(towns)
 	Ground.towns = towns  # the one answer to where a body may stand
 	Ground.terrain = terrain
-	# GOC_WARM_SKIP (probe runs only, comma list of real,scene,dressing,people): a warm-up left out, to measure what each
-	# holds in video memory (W15, 2026-12-05: 5.25 GB at the title with ~450 nodes on screen).
-	var skip := OS.get_environment("GOC_WARM_SKIP").split(",") if PerfTools.probing else PackedStringArray()
-	if not skip.has("real"):
-		Real.warm()  # the towns' models read on worker threads while the land forms
-	if not skip.has("scene"):
-		preload("res://scripts/scene_cache.gd").warm()  # and every body, horse, beast, prop and troop play makes (held ahead)
-	if not skip.has("dressing"):
-		preload("res://scripts/dressing.gd").warm()  # and the dressing's meshes baked ahead, their detail levels on worker threads
-	if not skip.has("people"):
-		preload("res://scripts/people.gd").warm()  # and the people's one baked library of moves (tools/anim_library_bake.gd)
+	# The towns' models and the dressing's meshes are read when a town first asks (Real._begin, Dressing: on the loader
+	# threads, never waited on): W15, 2026-12-05, reading them all ahead held ~0.8 GB of video memory at the title with
+	# none of them on screen, and the town pan without the warm-ups had fewer slow frames (>50 ms 3.6% -> 0.4%).
+	# GOC_WARM=1 (probe runs only) reads them ahead as before, for an A/B.
+	if PerfTools.probing and OS.get_environment("GOC_WARM") == "1":
+		Real.warm()
+		preload("res://scripts/dressing.gd").warm()
+	# Read ahead still: every body, horse, beast, prop and troop (a cold one is waited on, SceneCache.of; ~30 MB) and the
+	# people's one baked library of moves (tools/anim_library_bake.gd).
+	preload("res://scripts/scene_cache.gd").warm()
+	preload("res://scripts/people.gd").warm()
 	await _boot_step("land and towns set up")
 	ruins = preload("res://scripts/ruins.gd").new()  # what war leaves on the land
 	ruins.terrain = terrain
@@ -870,7 +870,7 @@ func finest_view() -> void:
 	# FXAA, MSAA 8x). A 4K window draws at its own size.
 	var win := float(maxi(DisplayServer.window_get_size().x, 1))
 	vp.scaling_3d_scale = clampf(minf(Data.num("ui", "finest_scale", 2.0), Data.num("ui", "finest_max_px", 3840.0) / win), 1.0, 2.0)
-	vp.msaa_3d = Viewport.MSAA_4X
+	vp.msaa_3d = Viewport.MSAA_DISABLED  # no MSAA anywhere (Mac 2026-12-05: "drop the MSAA"): the supersampling smooths the edges
 	vp.use_taa = false  # TAA smeared the soldiers: their motion is in the shader, so it has no motion vectors (MSAA does the edges)
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	vp.mesh_lod_threshold = 1.0  # every mesh at full detail (play simplifies at 4 px)

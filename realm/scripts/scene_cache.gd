@@ -16,7 +16,9 @@ extends RefCounted
 const Jobs := preload("res://scripts/jobs.gd")
 const Data := preload("res://scripts/data.gd")
 
-static var _held := {}  # path -> the resource read (null: nothing there)
+## path -> the resource read (null: nothing there), on the one cache (cache.gd). Never let go by age: a body, horse or
+## prop asked cold is waited on (of), so they stay read ahead; the registry counts them.
+static var _held: RefCounted = preload("res://scripts/cache.gd").make("scenes", 0.0)
 static var _asked := {}  # path -> true: asked of the loader, not yet held
 static var cold := {}  # path -> times asked by a maker before it was held
 static var _mutex := Mutex.new()  # makers also run on a bake's worker threads (lives slices)
@@ -102,21 +104,21 @@ static func ask(path: String) -> void:
 	if path == "":
 		return
 	_mutex.lock()
-	var fresh := not _held.has(path) and not _asked.has(path)
+	var fresh: bool = not _held.has(path) and not _asked.has(path)
 	if fresh:
 		_asked[path] = true
 	_mutex.unlock()
 	if fresh and Jobs.request(path) != OK:
 		_mutex.lock()
 		_asked.erase(path)
-		_held[path] = null
+		_held.put(path, null)
 		_mutex.unlock()
 
 
 ## Whether `path`'s read is held, taking it from the loader if it has just finished.
 static func ready(path: String) -> bool:
 	_mutex.lock()
-	var held := _held.has(path)
+	var held: bool = _held.has(path)
 	var asked := _asked.has(path)
 	var st := Jobs.status(path) if asked and not held else ResourceLoader.THREAD_LOAD_LOADED
 	_mutex.unlock()
@@ -134,7 +136,7 @@ static func ready(path: String) -> bool:
 		ask(path)
 		return false
 	_mutex.lock()
-	_held[path] = res
+	_held.put(path, res)
 	_asked.erase(path)
 	_mutex.unlock()
 	return true
@@ -155,7 +157,7 @@ static func done() -> bool:
 ## run before warm()), it is read on the loader threads and waited for, and counted in `cold`: never read here.
 static func of(path: String) -> Resource:
 	if ready(path):
-		return _held[path]
+		return _held.get_or(path)
 	_mutex.lock()
 	cold[path] = int(cold.get(path, 0)) + 1
 	var first := int(cold[path]) == 1
@@ -168,7 +170,7 @@ static func of(path: String) -> Resource:
 	ask(path)
 	var res := Jobs.take(path)  # waits on the loader's read
 	_mutex.lock()
-	_held[path] = res
+	_held.put(path, res)
 	_asked.erase(path)
 	_mutex.unlock()
 	return res
@@ -176,7 +178,7 @@ static func of(path: String) -> Resource:
 
 static func _none(path: String) -> void:
 	_mutex.lock()
-	_held[path] = null
+	_held.put(path, null)
 	_asked.erase(path)
 	_mutex.unlock()
 

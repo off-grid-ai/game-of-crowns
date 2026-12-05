@@ -545,12 +545,12 @@ func _step(w: PackedStringArray) -> void:
 					"fxaa":
 						dvp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 					"msaa8":
-						dvp.msaa_3d = Viewport.MSAA_8X
+						dvp.msaa_3d = Viewport.MSAA_DISABLED
 					_:
 						dvp.use_taa = false
 						dvp.scaling_3d_scale = 1.0
 						dvp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
-						dvp.msaa_3d = Viewport.MSAA_4X
+						dvp.msaa_3d = Viewport.MSAA_DISABLED
 				_note("  draw %s" % (String(w[1]) if w.size() > 1 else "base"))
 			"poses":
 				# poses: everyone drawn near the lens and how they stand: no state machine, a stopped one, or no move (a

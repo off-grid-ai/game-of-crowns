@@ -96,7 +96,10 @@ static var _cell_bodies := {}  # cell (Vector2i, SHAPES_CELL) -> {body RID: true
 # --- what stands ------------------------------------------------------------------------------------------------------
 static var _roots := {}  # root instance id -> {root, clip (world Rect2), town, sig, kids, new, bodies, refill, xf, yards}
 static var _dirty := {}  # root instance id -> true: something set down, taken away, turned or hidden under it
-static var _hooked := {}  # instance id -> true: a root (or its Life) whose changes mark it dirty
+## instance id -> true: a root (or its Life) whose changes mark it dirty (_hook), on the one cache (cache.gd): let go once
+## that node is freed (stale), never while it lives (its signals stay connected; hooking twice would double them).
+static var _hooked: RefCounted = preload("res://scripts/cache.gd").make("ground hooks", 0.0, func(_v): return [], Callable(),
+	func(id, _v): return not is_instance_id_valid(int(id)))
 static var _reads := 0  # pieces read off what stands since the realm loaded (stamp_reads)
 static var _flying := {}  # root instance id -> true: its read is all handed out, pieces still being binned on Jobs
 static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's reading["flight"])
@@ -748,9 +751,9 @@ static func _drop(rec: Dictionary) -> void:
 ## A root's (or its Life's) pieces set down are read at the next ask, a piece taken away is lifted at once; its
 ## showing, leaving or entering the tree has it looked at again.
 static func _hook(n: Node, iid: int) -> void:
-	if _hooked.has(n.get_instance_id()):
+	if _hooked.peek(n.get_instance_id()) != null:
 		return
-	_hooked[n.get_instance_id()] = true
+	_hooked.put(n.get_instance_id(), true)
 	n.child_entered_tree.connect(func(c: Node) -> void: _entered(iid, c))
 	n.child_exiting_tree.connect(func(c: Node) -> void: _left(iid, c))
 	n.tree_exiting.connect(func() -> void: _dirty[iid] = true)

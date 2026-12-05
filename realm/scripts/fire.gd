@@ -200,7 +200,10 @@ func _breach_fires(near: Vector3, n: int) -> int:
 		var key := "%d:%d" % [int(best), int(h)]
 		if _burning.has(key) or _burnt.has(key):
 			continue
-		_alight(root, key, homes[h], int(best))
+		if lit == 0:
+			_alight(root, key, homes[h], int(best))
+		else:
+			_alight_paced(root, key, homes[h], int(best))  # the rest on later frames (scan.py rule 2, 2026-12-05)
 		lit += 1
 	return lit
 
@@ -404,7 +407,8 @@ func _follow(id: int) -> Node3D:
 		for h in s["lit"]:
 			var key := "%d:%d" % [id, int(h)]
 			if int(h) < homes.size() and not (_burning.has(key) and is_instance_valid(_burning[key])):  # its fire went with the old root
-				_alight(root, key, homes[int(h)], id)
+				_burning.erase(key)  # the old root's fire is gone: _alight_paced lights only what isn't burning
+				_alight_paced(root, key, homes[int(h)], id)  # every caught house relit over frames, not in one (scan.py rule 2)
 	return root
 
 
@@ -1018,7 +1022,9 @@ func _char(root: Node3D, key: String, h: Array, batches := {}) -> Dictionary:
 
 
 ## A model blackened by the fire (a burnt house's rubble): each of its materials once, its colour multiplied by `tint`.
-static var _sooty := {}
+## A burnt piece's sooty copy of each material, by the material, on the one cache (cache.gd): let go when no piece wears
+## it and nobody has asked for 120 s (the source material and its textures go with it).
+static var _sooty: RefCounted = preload("res://scripts/cache.gd").make("sooty looks", 120.0)
 static func _soot(n: Node, tint: Color) -> void:
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
@@ -1026,11 +1032,13 @@ static func _soot(n: Node, tint: Color) -> void:
 			var src := m.get_active_material(s) as BaseMaterial3D
 			if src == null:
 				continue
-			if not _sooty.has(src):
+			var c0: Variant = _sooty.get_or(src)
+			if c0 == null:
 				var c: BaseMaterial3D = src.duplicate()
 				c.albedo_color = src.albedo_color * tint
-				_sooty[src] = c
-			m.set_surface_override_material(s, _sooty[src])
+				_sooty.put(src, c)
+				c0 = c
+			m.set_surface_override_material(s, c0)
 
 
 ## A burnt house rebuilt (the fact says so): the shell gone, the house back in its batch.
@@ -1315,9 +1323,13 @@ static func _flame_material(small: bool) -> ShaderMaterial:
 
 
 ## The charred copy of a house material (its texture and colour kept under the soot).
+## A house material's charred copy, by the material, on the one cache (cache.gd): let go when no burning house wears it
+## and nobody has asked for 120 s (house materials come and go with towns: held here for good, they kept their textures).
+static var _charred: RefCounted = preload("res://scripts/cache.gd").make("charred looks", 120.0)
 static func _char_material(src: Material) -> ShaderMaterial:
-	if _cache.has(src):
-		return _cache[src]
+	var had: Variant = _charred.get_or(src)
+	if had != null:
+		return had
 	var m := ShaderMaterial.new()
 	m.shader = CHAR_SHADER
 	m.set_shader_parameter("noise_texture", _noise())
@@ -1335,7 +1347,7 @@ static func _char_material(src: Material) -> ShaderMaterial:
 	m.set_shader_parameter("albedo_tex", tex)
 	m.set_shader_parameter("has_albedo_tex", tex != null)
 	m.set_shader_parameter("albedo", col)
-	_cache[src] = m
+	_charred.put(src, m)
 	return m
 
 

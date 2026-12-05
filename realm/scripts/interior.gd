@@ -68,7 +68,7 @@ func open(room: String, person: Dictionary, house: Dictionary, town_name: String
 	add_child(vc)
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_4X
+	_viewport.msaa_3d = Viewport.MSAA_DISABLED  # no MSAA anywhere (main.gd finest_view)
 	vc.add_child(_viewport)
 	_world = Node3D.new()
 	_viewport.add_child(_world)

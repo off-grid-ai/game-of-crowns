@@ -26,7 +26,7 @@ Mac's bar (2026-12-05): no drop in quality; extremely small memory, CPU and GPU 
 7. **Threads for pure work.** Arithmetic on copies (plans, bakes, paths, decoding) runs on workers. The scene tree is touched only on the main thread.
 8. **The GPU does GPU work.** Animation (VAT), batches (MultiMesh), particles, ground paint, wind, water and turning wheels live in shaders, not per-node CPU updates.
 9. **Few, big things.** One batch per kind, not a node per item; reuse (pools), never create-and-free churn in play.
-10. **Memory has an owner and an end.** Every cache says what evicts from it. Nothing is held "just in case" past the realm or the view that needs it.
+10. **Memory has an owner and an end: one cache, one eviction.** Every cache is a `Cache` (`realm/scripts/cache.gd`): made by name, registered, swept by the one sweeper (Jobs, inside the frame budget). An entry goes when it is idle past its cache's `idle_s` and nothing outside holds it (reference counts back at the cache's own), or at once when its owner's `stale` says what it describes is gone; the owner's `dropped` does its teardown. The policy (`idle_s`, `held`, `stale`) is the owner's; the mechanism is shared. No hand-rolled global dictionary of things: `scan.py --check` rule 4 fails if their count grows. Nothing is held "just in case" past the realm or the view that needs it.
 11. **Idle is free.** Menus, pauses and a still camera drop the frame rate and skip the simulation that can't change.
 12. **Scales down, not up.** Lower settings for weaker machines; High is the look, unchanged.
 13. **Measure honestly.** The probe's own cost stays out of the frame it measures; worker time is worker time.

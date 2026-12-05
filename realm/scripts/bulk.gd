@@ -197,7 +197,10 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 ## lens drew all of a wildflower's 999 triangles (Mac's fps at Kingsmere 2026-11-16: flowers 0.5M, bushes 0.5M of
 ## 1.9M on screen). The level is the mesh's own (meshoptimizer's, made when it was baked: house_builder.gd, kept.gd),
 ## made the finest of a copy that keeps the coarser ones after it; one per mesh, kept here. Anything else as it is.
-static var _light := {}  # mesh instance id -> its lighter copy
+## mesh instance id -> its lighter copy, on the one cache (cache.gd): let go when its source mesh is freed, or when no
+## batch has drawn it for a while (idle and held by nothing else).
+static var _light: RefCounted = preload("res://scripts/cache.gd").make("lighter meshes", 120.0, Callable(), Callable(),
+	func(id, _v): return not is_instance_id_valid(int(id)))
 static var LIGHTER: Dictionary = preload("res://scripts/data.gd").value("ground", "bulk.lighter", {})
 
 
@@ -241,8 +244,9 @@ static func lighter(mesh: Mesh) -> Mesh:
 	if keep <= 0.0 or keep >= 1.0:
 		return mesh
 	var id := mesh.get_instance_id()
-	if _light.has(id):
-		return _light[id]
+	var had: Variant = _light.get_or(id)
+	if had != null:
+		return had
 	var am := mesh as ArrayMesh
 	var out := ArrayMesh.new()
 	for i in am.get_surface_count():
@@ -267,7 +271,7 @@ static func lighter(mesh: Mesh) -> Mesh:
 		out.surface_set_material(i, am.surface_get_material(i))
 	for k in mesh.get_meta_list():
 		out.set_meta(k, mesh.get_meta(k))
-	_light[id] = out
+	_light.put(id, out)
 	return out
 
 

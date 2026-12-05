@@ -5,31 +5,39 @@ extends RefCounted
 ## per copy (supervisor, run 3: each surface_get_arrays waits on the GPU, 'timeout waiting for fence' in people._front_at
 ## and nav_ground._foot_of).
 
-static var _of := {}  # mesh instance id -> its maker's ImporterMesh, or the surfaces' arrays read once
+## mesh instance id -> its maker's ImporterMesh, or the surfaces' arrays read once, on the one cache (cache.gd): let go
+## when its mesh is freed (stale), never by age while the mesh lives.
+static var _of: RefCounted = preload("res://scripts/cache.gd").make("mesh arrays", 0.0, func(_v): return [], Callable(),
+	func(id, _v): return not is_instance_id_valid(int(id)))
 
 
 ## `mesh`'s arrays are `plain`'s (an ImporterMesh with the same surfaces): nothing is read back for it.
 static func keep(mesh: Mesh, plain: ImporterMesh) -> void:
-	_of[mesh.get_instance_id()] = plain
+	_of.put(mesh.get_instance_id(), plain)
 
 
 ## The maker's plain arrays `mesh` was made from (keep), or null: what a kept mesh is written from (kept.gd).
+## `mesh` let go by its maker (realistic.gd _model_dropped): its plain arrays let go too.
+static func forget(mesh: Mesh) -> void:
+	_of.erase(mesh.get_instance_id())
+
+
 static func plain(mesh: Mesh) -> ImporterMesh:
-	var got: Variant = _of.get(mesh.get_instance_id())
+	var got: Variant = _of.get_or(mesh.get_instance_id())
 	return got if got is ImporterMesh else null
 
 
 ## Surface `s` of `mesh`, as Mesh.ARRAY_* arrays.
 static func arrays(mesh: Mesh, s: int) -> Array:
 	var id := mesh.get_instance_id()
-	var got: Variant = _of.get(id)
+	var got: Variant = _of.get_or(id)
 	if got == null:
 		var light: Variant = mesh.get("cpu")  # a kept mesh's own vertices and indices, as read from its file (kept_mesh.gd)
 		if light is Array and (light as Array).size() == mesh.get_surface_count():
 			return light[s]
 		if mesh is PrimitiveMesh:  # a quad, a cylinder: its arrays made again on the CPU, never read back
 			got = [(mesh as PrimitiveMesh).get_mesh_arrays()]
-			_of[id] = got
+			_of.put(id, got)
 			return got[s]
 		# Anything else read back from the renderer once (a render-thread sync: makers should keep() their arrays). Named
 		# in the log so its maker can be found and made to keep() them.
@@ -37,7 +45,7 @@ static func arrays(mesh: Mesh, s: int) -> Array:
 		var read: Array = []
 		for i in mesh.get_surface_count():
 			read.append(mesh.surface_get_arrays(i))
-		_of[id] = read
+		_of.put(id, read)
 		got = read
 	if got is ImporterMesh:
 		return (got as ImporterMesh).get_surface_arrays(s)

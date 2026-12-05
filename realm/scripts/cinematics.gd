@@ -68,7 +68,7 @@ func _ready() -> void:
 	_film = SubViewport.new()
 	_film.size = film_size
 	_film.render_target_update_mode = SubViewport.UPDATE_DISABLED  # until just before the move
-	_film.msaa_3d = Viewport.MSAA_2X  # 4x at 4K stalls the GPU (Metal fence timeouts)
+	_film.msaa_3d = Viewport.MSAA_DISABLED  # no MSAA anywhere (main.gd finest_view)
 	add_child(_film)
 	_film_cam = Camera3D.new()
 	_film.add_child(_film_cam)

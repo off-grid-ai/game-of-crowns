@@ -233,13 +233,42 @@ static func one(component: String) -> String:
 	var v := variants(component)
 	return String(v[0]) if not v.is_empty() else ""
 
-static var _cache := {}
+const Cache := preload("res://scripts/cache.gd")
+## The made models (cache.gd: the one cache and eviction): name -> {root | scene, foot, top, parts}. A model no one has
+## asked for in towns.json model_evict_after seconds, whose meshes nothing outside holds (no town's batch, no made
+## instance), is let go; its size and height stay (_dims) and the next town that asks reads its kept file back.
+static var models: RefCounted = Cache.make("models", Data.num("towns", "model_evict_after", 90.0), _model_parts, _model_dropped)
+## The materials made over a kit's (dyed like another piece, striped cloth), by their recipe.
+static var looks: RefCounted = Cache.make("model looks", Data.num("towns", "model_evict_after", 90.0))
+static var _dims := {}  # name -> [footprint, height]: kept past a model's eviction (layout of a far town reads it)
+
+
+## What a model entry is made of, for the cache's rule: its whole mesh (held by the parts list and by its template
+## node or packed scene: 2) and its low mesh (the parts list: 1).
+static func _model_parts(t: Dictionary) -> Array:
+	var parts: Array = t.get("parts", [])
+	if parts.is_empty():
+		return []
+	var p: Array = parts[0]
+	return [[p[0], 2 if (t.has("root") or t.has("scene")) else 1], [p[2] if p.size() > 2 else null, 1]]
+
+
+## A model let go: its template node freed, its meshes' plain arrays let go (mesh_cpu.gd).
+static func _model_dropped(_name: Variant, t: Dictionary) -> void:
+	for pt in t.get("parts", []):
+		for m in [pt[0], pt[2] if (pt as Array).size() > 2 else null]:
+			if m:
+				MeshCpu.forget(m)
+	if t.get("root") is Node and is_instance_valid(t["root"]):
+		(t["root"] as Node).free()
 
 
 ## A fresh instance of a kit model at real scale, or null if it isn't there.
 static func make(name: String) -> Node3D:
 	var t := _template(name)
-	return _scene(t).instantiate() if t else null
+	if not t:
+		return null
+	return _scene(t).instantiate()
 
 
 ## A model's scene, packed from its kept root the first time one is made (_finish keeps the root unpacked).
@@ -255,12 +284,16 @@ static func _scene(t: Dictionary) -> PackedScene:
 
 ## The model's footprint in game units (x across, y deep) at real scale.
 static func footprint(name: String) -> Vector2:
+	if _dims.has(name) and models.peek(name) == null:
+		return _dims[name][0]  # evicted: its size kept, its meshes not read back for it
 	var t := _template(name)
 	return t["foot"] if t else Vector2.ZERO
 
 
 ## The model's height in game units at real scale (its roof's peak).
 static func height(name: String) -> float:
+	if _dims.has(name) and models.peek(name) == null:
+		return _dims[name][1]
 	var t := _template(name)
 	return t["top"] if t else 0.0
 
@@ -275,8 +308,8 @@ static func dyed(src: Material, rgb) -> Material:
 	# at a palette's cells: flat lavender plastic, batch 8 review; now the village kit's stone).
 	if rgb is Dictionary and (rgb as Dictionary).has("like"):
 		var key := "like:%s:%s:%s:%s" % [rgb["like"], rgb.get("triplanar", 0.5), str(rgb.get("tint", "")), str(rgb.get("material", ""))]
-		if _cache.has(key):
-			return _cache[key]
+		if looks.has(key):
+			return looks.get_or(key)
 		var path := "res://assets/village/%s.gltf" % String(rgb["like"])
 		var n: Node = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else null
 		var got: BaseMaterial3D = null
@@ -302,7 +335,7 @@ static func dyed(src: Material, rgb) -> Material:
 			var t: Array = rgb["tint"]
 			got.albedo_color = Color(float(t[0]), float(t[1]), float(t[2]))
 			got.resource_name += "_" + got.albedo_color.to_html(false)
-		_cache[key] = got
+		looks.put(key, got)
 		return got
 	# {"water": {colour, alpha, roughness}}: still water that reads as water: dark and deep, a little see-through,
 	# glossy enough to catch the sky (it was a flat 60% sky-blue sheet).
@@ -336,7 +369,7 @@ static func dyed(src: Material, rgb) -> Material:
 	if src is BaseMaterial3D and rgb is Dictionary and (rgb as Dictionary).get("stripes") is Array:
 		var st: Array = rgb["stripes"]
 		var key := "stripes:%s:%s" % [src.resource_name, str(st)]
-		if not _cache.has(key):
+		if not looks.has(key):
 			var a: Array = st[0]
 			var b: Array = st[1]
 			var n := maxi(2, int(st[2]) if st.size() > 2 else 16)
@@ -353,8 +386,8 @@ static func dyed(src: Material, rgb) -> Material:
 			s.vertex_color_use_as_albedo = false  # the kit cloth's vertex colours (dark orange and red) dulled the stripes to maroon and the white to orange (round 4)
 			s.roughness = maxf(s.roughness, 0.85)
 			s.resource_name = "Striped_%s_%d" % [src.resource_name, hash(key)]
-			_cache[key] = s
-		return _cache[key]
+			looks.put(key, s)
+		return looks.get_or(key)
 	if not src is BaseMaterial3D or not rgb is Array or (rgb as Array).size() < 3:
 		return src
 	var m: BaseMaterial3D = src.duplicate()
@@ -426,10 +459,10 @@ static func warm() -> void:
 	# A model kept with its frame (_kept_ahead) is read from its kept merge alone: its source file is never opened (the
 	# boot loaded every source glb, 6-9 MB each, on the loader's threads, and a site's model waited behind them).
 	for n in KIT.keys():
-		if not (_cache.has(n) or _pending.has(n)) and _is_kept(n):
+		if not (models.peek(n) != null or _pending.has(n)) and _is_kept(n):
 			_begin(n)  # file checks and a threaded load request: cheap
 	for n in _model:
-		if _pending.has(n) or _cache.has(n):
+		if _pending.has(n) or models.peek(n) != null:
 			continue
 		var path := String(_model[n])
 		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
@@ -458,14 +491,14 @@ static func _merge_ahead() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	for n in _model.keys():
 		var path := String(_model[n])
-		if _cache.has(n) or _pending.has(n) or not KIT.has(n):
+		if models.peek(n) != null or _pending.has(n) or not KIT.has(n):
 			continue
 		if not BUILT.has(n):
 			if not ResourceLoader.exists(path):
 				continue
 			while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				await PerfTools.next_frame(&"realistic:435")
-		if not (_cache.has(n) or _pending.has(n)):
+		if not (models.peek(n) != null or _pending.has(n)):
 			_begin(n)
 		await PerfTools.next_frame(&"realistic:438")
 		_finish_done()
@@ -488,7 +521,7 @@ static func _path(name: String) -> String:
 ## Whether a model can be had now without waiting on its merge (a staged build asks before it stands one, and waits a
 ## frame while this is false): made, or its merge done on its worker. A model not yet begun is begun (its merge started).
 static func ready(name: String) -> bool:
-	if _cache.has(name):
+	if models.has(name):
 		return true
 	if not _pending.has(name) and not _begin(name):
 		return true  # the catalogue can't make it: nothing to wait for
@@ -499,8 +532,9 @@ static func ready(name: String) -> bool:
 
 
 static func _template(name: String) -> Dictionary:
-	if _cache.has(name):
-		return _cache[name]
+	var t: Variant = models.get_or(name)
+	if t != null:
+		return t
 	if not _pending.has(name) and not _begin(name):
 		return {}
 	return _finish(name)
@@ -681,8 +715,10 @@ static func _finish(name: String) -> Dictionary:
 		Kept.keep_bytes(_kept_meta(name), var_to_bytes([k, box, built_frame]))  # what a launch needs to skip the build
 	# Packed only when make() first asks (_scene): PackedScene.pack lists every mesh node's instance uniforms, a wait
 	# on the render thread for each part (2026-12-04 fl.log, towns._flush -> parts -> here); towns use parts alone.
-	_cache[name] = {"root": root, "foot": Vector2(box.size.x, box.size.z) * k, "top": box.size.y * k, "parts": parts}
-	return _cache[name]
+	var made_entry := {"root": root, "foot": Vector2(box.size.x, box.size.z) * k, "top": box.size.y * k, "parts": parts}
+	models.put(name, made_entry)
+	_dims[name] = [made_entry["foot"], made_entry["top"]]
+	return made_entry
 
 
 ## A model's merged mesh (or its low mesh, `which`), kept in a file of its own once (kept.gd: the game's baked copy,
