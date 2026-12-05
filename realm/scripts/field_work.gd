@@ -101,6 +101,7 @@ var _crops_n := -1
 var _crops_at_ms := 0
 var _near_out: Array = []  # written by the task: the indices within reach, nearest first
 var _look_args: Array = []  # [eye, season, t, reach, keep] the look under way was asked with
+var _looked_ms := 0  # msec of the last search for fields near the eye (W13)
 
 
 func _crops_copy() -> void:
@@ -165,6 +166,12 @@ func _look(eye: Vector2, season: String, t: float) -> void:
 			_stop(crop)
 		elif w.has("stooks"):
 			_stooks(w, t)
+	# The camera still and the season the same: the fields within reach are the ones found last time, so no new search
+	# (a copy of every crop and a worker task) twice a second; looked again every few seconds for work coming due (W13).
+	var now := Time.get_ticks_msec()
+	if not _look_args.is_empty() and (_look_args[0] as Vector2).distance_to(eye) < 1.0 and String(_look_args[1]) == season and now - _looked_ms < 4000:
+		return
+	_looked_ms = now
 	_crops_copy()
 	_look_args = [eye, season, t, reach, keep]
 	_near_out = []

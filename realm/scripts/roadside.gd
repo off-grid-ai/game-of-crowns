@@ -117,9 +117,14 @@ static func _by_text(items: Array) -> Array:
 ## Lays the roadside out once the realm stands whole: every road routed and painted or read back (roads.gd settled),
 ## the towns raised and the farms laid out; again only when the roads or the towns change. Never on a timer (Mac: the
 ## same world every time: a lay over half-painted roads gave each bake its own sites, 53, 24, 35).
-func _watch(_delta: float) -> void:
+var _watch_wait := 0.0  # seconds until the roads and towns are looked at again (W13: was every frame)
+func _watch(delta: float) -> void:
 	if _busy:
 		return
+	_watch_wait -= delta
+	if _watch_wait > 0.0:
+		return
+	_watch_wait = 0.25
 	var sig := _ready_sig()
 	if sig == "" or sig == _sig:
 		return

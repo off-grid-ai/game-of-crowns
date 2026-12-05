@@ -15,6 +15,7 @@ const S := Units.M  # world units per metre: a 6 m house is 0.72 units, a tile i
 
 var terrain: Node3D
 var towns := {}  # city id -> {node, signature, data}
+var gen := 0  # bumped whenever a town is set in or taken out of the registry (ground.gd reads it, W13)
 
 var _builder = preload("res://scripts/house_builder.gd").new()
 const DIRT := "res://assets/ground/terrain3d/dirt-paint.png"  # the ground's own bare earth (yards, worn ground; tools/pack_ground.gd)
@@ -99,6 +100,7 @@ func _gone(id: int) -> void:
 	if ViewTier.get_one():
 		ViewTier.get_one().unwatch("town:%d" % id)
 	towns.erase(id)
+	gen += 1  # Ground reads the registry again (ground.gd _tick, W13)
 
 
 func _city(id: int, c: Dictionary) -> void:
@@ -488,6 +490,7 @@ func _raise(best: int, job: Dictionary) -> void:
 		for n: Node in owned[i]:
 			n.owner = node
 	towns[best] = {"node": node, "signature": job["sig"], "data": job["c"], "path": String(node.get_meta("kept_file", ""))}
+	gen += 1
 	_watch(best, node)
 	get_tree().call_group(&"host_views", &"town_stood", node)  # a host standing on its ground goes outside its walls
 	PerfTools.add("towns.add", Time.get_ticks_usec() - pt0)

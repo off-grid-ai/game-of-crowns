@@ -102,7 +102,7 @@ five of "seen", three arrow systems. The open items above are where they collaps
 | W10 | A terrain occluder per chunk under a top-down camera | realm_chunks.gd 135, 302 | D E | open: measure |
 | W11 | FADE_SELF bands draw two tiers transparent at once | fade.gd; forest.gd 155 | E | open |
 | W12 | Grading and mud per-vertex loops on the main thread | terrain.gd 276-330; land3d.gd 805-845 | B C | open |
-| W13 | Polling: roadside sig string every frame; `_sync_towns` every frame; field_work task every 0.5 s with the camera still | roadside.gd 118; ground.gd 595; field_work.gd 72 | F | open |
+| W13 | Polling: roadside sig string every frame; `_sync_towns` every frame; field_work task every 0.5 s with the camera still | roadside.gd 118; ground.gd 595; field_work.gd 72 | F | fixed: roadside looks at its roads and towns every 0.25 s, not every frame; ground reads the towns when towns.gd's registry changes (gen) or every 30 frames; field_work searches for fields again only when the camera moved, the season changed, or 4 s passed. Drawn A/B /tmp/goc-small-3base vs -2: roadside.watch 0.0272 to 0.0051 ms/call, field_work 0.0337 to 0.0220 |
 | W14 | Far woods' impostor atlases baked opaque (the dark squares) and with the albedo as normal/ORM | impostor_bake.gd; photostudio.gd | H | fixed 3f3fdb79 |
 
 ## UI, main loop, sound and the bridge

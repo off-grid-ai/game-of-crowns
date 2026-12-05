@@ -106,6 +106,8 @@ static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's 
 ## is laid from it, never read off itself, towns, their lives and places alike.
 static var _outl := {}
 static var _built := 0  # pieces whose outlines were worked out since the realm loaded (outlines_built): 0 on a baked load
+static var _towns_gen := -2  # towns.gd gen when the towns were last read from _tick (W13)
+const TOWNS_EVERY := 30  # frames: the towns read at least this often from _tick
 static var _towns_frame := -1  # the frame the realm's towns were last read (Ground.towns)
 static var _claims := {}  # id -> [kind, outline (world XZ), its bounds (Rect2), body, shapes]
 static var _claim_cells := {}  # cell (Vector2i, SHAPES_CELL) -> {claim id: true}: the claims whose bounds cover it
@@ -593,7 +595,11 @@ static func _tick() -> void:
 	if not _space.is_valid():
 		return  # nothing stands yet
 	var f := Engine.get_process_frames()
-	if f != _towns_frame:
+	# The towns read again when the registry changed (towns.gd gen), else every TOWNS_EVERY frames for a town that came
+	# into the tree late; an ask reads them on its own frame (_fresh). Was every frame (W13).
+	var g: int = int(towns.get("gen")) if towns and is_instance_valid(towns) and towns.get("gen") != null else -1
+	if f != _towns_frame and (g != _towns_gen or f - _towns_frame >= TOWNS_EVERY):
+		_towns_gen = g
 		_sync_towns(f)
 	# What stands brought up to date a root at a time on the frame's budget, ahead of any ask (an ask brings up only
 	# the roots over its own ground: _fresh), so a town read back is never read in one ask's frame with all the rest.
