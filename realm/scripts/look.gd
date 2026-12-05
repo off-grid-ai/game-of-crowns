@@ -113,7 +113,7 @@ func _ready() -> void:
 		sky3d.tonemap_exposure = 1.15
 	# Light bounced off walls and ground into the corners and under the eaves
 	# (screen-space, on top of SDFGI's broad bounce), and softer, wider contact shadow.
-	env.ssil_enabled = true
+	env.ssil_enabled = false  # off in every mode (main.gd _setup_environment)
 	env.ssil_radius = 3.0
 	env.ssil_intensity = 0.8
 	env.ssao_radius = 1.0
@@ -122,7 +122,7 @@ func _ready() -> void:
 	env.ssao_light_affect = 0.15
 	# Sunlit air: a thin volumetric haze that thickens with distance and glows
 	# toward the sun, so far hills fall back in warm light.
-	env.volumetric_fog_enabled = true
+	env.volumetric_fog_enabled = false  # off in every mode (main.gd _setup_environment)
 	env.volumetric_fog_density = 0.006
 	env.volumetric_fog_albedo = Data.colour(_clarity("haze_color", null), Data.colour(LOOK.get("haze_color"), Color(0.95, 0.86, 0.72))) if look_one else Color(0.95, 0.86, 0.72)
 	if look_one:

@@ -886,11 +886,12 @@ func apply_graphics() -> void:
 	graphics_smooth = smooth_chosen()
 	preload("res://scripts/anim_lod.gd").use_graphics(graphics_smooth)  # the townsfolk drawn whole outside Smooth
 	preload("res://scripts/batch.gd").use_graphics(graphics_smooth, get_tree())  # the towns drawn whole outside Smooth
-	env.sdfgi_enabled = _rich["sdfgi"] and not graphics_smooth
-	env.ssao_enabled = _rich["ssao"] and not graphics_smooth
-	env.ssil_enabled = _rich["ssil"] and not graphics_smooth
-	env.volumetric_fog_enabled = _rich["vol"] and not graphics_smooth
-	env.glow_enabled = _rich["glow"] and not graphics_smooth
+	# Off in every mode (see _setup_environment): no lighting effect's buffers, no shadow pass.
+	env.sdfgi_enabled = false
+	env.ssao_enabled = false
+	env.ssil_enabled = false
+	env.volumetric_fog_enabled = false
+	env.glow_enabled = false
 	# Both draw the 3D at the project's scale and the upscaler sharpens it. Half
 	# size was tried for Smooth and smeared people and ground; the effects it
 	# drops buy nearly all its frame rate. (Stills and films draw at full size in
@@ -918,9 +919,10 @@ func apply_graphics() -> void:
 	sun.directional_shadow_max_distance = minf(_rich["shadow"], 40.0) if graphics_smooth else _rich["shadow"]
 	# Smooth draws no sun shadows (Mac 2026-11-15, the fps round: "at this fidelity do we really need them?"): each
 	# shadow band drew every caster again, a second scene a frame (cyclevis: 5.9M -> 4.0M triangles without them).
-	sun.shadow_enabled = not graphics_smooth
+	sun.shadow_enabled = false
+	RenderingServer.directional_shadow_atlas_set_size(256, true)  # no shadows drawn: the atlas kept to its smallest
 	if terrain and terrain.land3d and terrain.land3d.land:
-		terrain.land3d.land.set("cast_shadows", 0 if graphics_smooth else 1)  # Smooth: the ground casts no shadow (its every split redrew the land)
+		terrain.land3d.land.set("cast_shadows", 0)  # Smooth: the ground casts no shadow (its every split redrew the land)
 	# The woods: their leafy middle detail runs out sooner, and painted cards take over.
 	if terrain and terrain.forest and terrain.forest.has_method("set_reach"):
 		terrain.forest.set_reach(14.0 if graphics_smooth else -1.0)
@@ -946,10 +948,12 @@ func _setup_environment() -> void:
 	if env.sky:
 		env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.ssao_enabled = true
+	# No screen-space or volume lighting effects and no shadows (Mac 2026-12-05: "I dont care about any of this", "can we remove all of it?"):
+	# SDFGI, SSAO, SSIL, volumetric fog, glow and the sun's shadows are off in every graphics mode, so their buffers are never made.
+	env.ssao_enabled = false
 	env.ssao_radius = 1.2
 	env.ssao_intensity = 1.6
-	env.glow_enabled = true
+	env.glow_enabled = false
 	env.glow_intensity = 0.5
 	env.glow_bloom = 0.08
 	# AgX keeps highlights natural but greys the colour out: it is given back
@@ -969,7 +973,7 @@ func _setup_environment() -> void:
 	env.fog_height = 1.2
 	env.fog_height_density = 0.03
 	# Sunlight bounces off the ground into the shadows (Godot's SDFGI).
-	env.sdfgi_enabled = true
+	env.sdfgi_enabled = false
 	env.sdfgi_use_occlusion = true
 	env.sdfgi_cascades = 4
 	env.sdfgi_min_cell_size = 0.1
@@ -991,7 +995,7 @@ func _setup_environment() -> void:
 	if not _shot.has("night_ok"):
 		set_always_day.call_deferred(true)
 	sun = sky3d.sun
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	if sky3d.moon:
 		sky3d.moon.shadow_enabled = false  # always day: a moon's shadow pass is a scene drawn for nothing
 	sun.directional_shadow_max_distance = 220.0

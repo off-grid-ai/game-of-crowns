@@ -267,8 +267,8 @@ func _light() -> void:
 	e.ambient_light_color = Color(0.55, 0.45, 0.36)
 	e.ambient_light_energy = 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.ssao_enabled = true
-	e.glow_enabled = true
+	e.ssao_enabled = false  # no lighting effects or shadows anywhere (main.gd _setup_environment)
+	e.glow_enabled = false
 	env.environment = e
 	_world.add_child(env)
 
@@ -279,7 +279,7 @@ func _lamps(box: AABB, rng: RandomNumberGenerator, fit: Dictionary) -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, 35, 0)
 	sun.light_energy = 0.6
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	_world.add_child(sun)
 	var m: float = fit.get("m", 1.0)
 	var spots: Array = fit.get("lights", [])
