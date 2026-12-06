@@ -325,7 +325,7 @@ func _judge() -> void:
 				under += 1
 	var stakes_in := 0
 	for s in camp.get("_stakes"):
-		var p: Vector3 = (s[1] as Node3D).global_position
+		var p: Vector3 = ((camp.get("root") as Node3D).global_transform * (s[2] as Transform3D)).origin  # a stake's place in the camp (siege_camp.gd: drawn in bulk, no node)
 		for e in all:
 			if Geometry2D.is_point_in_polygon(Vector2(p.x, p.z), _rect(e[1])):
 				stakes_in += 1
