@@ -18,6 +18,7 @@ extends RefCounted
 ## A Life holding anything else that runs and has no record is not kept: save() says why, and the bake prints it.
 
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const Jobs := preload("res://scripts/jobs.gd")  # a Life made on a worker (Jobs.start)
 const Kept := preload("res://scripts/kept.gd")
 const TownStore := preload("res://scripts/town_store.gd")  # the threaded read every kept scene shares
 const Batch := preload("res://scripts/batch.gd")
@@ -280,13 +281,12 @@ static func read(path: String) -> Node3D:
 	return null
 
 
-static var _making := {}  # path -> [the worker's task, [the Life once made]]
+static var _making := {}  # path -> [the worker's Jobs ticket, [the Life once made]]
 static func _take(path: String) -> Variant:
 	if _making.has(path):
 		var job: Array = _making[path]
-		if not WorkerThreadPool.is_task_completed(int(job[0])):
+		if not (job[0] as Jobs.Ticket).done():
 			return null
-		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
 	var st := Loader.status(path)
@@ -300,7 +300,7 @@ static func _take(path: String) -> Variant:
 		var n := scene.instantiate() as Node3D
 		if n != null:
 			made.append(n)
-	_making[path] = [preload("res://scripts/perf_tools.gd").task("people_store", make, false, "life " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_making[path] = [Jobs.start("people_store", make, "life " + path.get_file()), made]  # the ticket holds its payload (the scene) till after the wait (Jobs.Ticket)
 	return null
 
 

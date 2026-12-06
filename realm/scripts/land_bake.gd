@@ -14,6 +14,7 @@ extends RefCounted
 ##   reader(terrain) (main thread) -> the land as it is now, fords and all; read_block(bx, bz) on any thread.
 
 const Kept := preload("res://scripts/kept.gd")
+const Jobs := preload("res://scripts/jobs.gd")  # the keying, the rows and the keeping on workers (Jobs tickets)
 const DRY := 1  # ground.gd DRY
 const WALK := 2  # ground.gd WALK
 
@@ -44,9 +45,9 @@ var _path := ""
 var _sig := ""  # every input's hash, keyed into the header before the path is known
 var _rows: Array = []  # block row -> [its cells, its blocks' bits]
 var _lock := Mutex.new()
-var _task := -1  # the worker keying and reading
-var _group := -1  # the workers laying the rows
-var _write := -1  # the worker keeping it
+var _task: Jobs.Ticket = null  # the worker keying and reading
+var _group: Jobs.Ticket = null  # the workers laying the rows
+var _write: Jobs.Ticket = null  # the worker keeping it
 var _stage := 0  # 0 keying, 1 laying, 2 held, 3 kept
 
 
@@ -83,7 +84,7 @@ func begin(terrain: Node3D, lw: int, lh: int, lb: int, lc: float) -> bool:
 	b._lb = lb
 	b._lc = lc
 	Kept.code()  # the kept files' version made here, so a worker only asks whether one exists
-	_task = preload("res://scripts/perf_tools.gd").task("land_bake", _key, false, "ground land key")
+	_task = Jobs.start("land_bake", _key, "ground land key")
 	return true
 
 
@@ -91,10 +92,9 @@ func begin(terrain: Node3D, lw: int, lh: int, lb: int, lc: float) -> bool:
 ## on finished workers and joining the rows (one copy).
 func poll() -> bool:
 	if _stage == 0:
-		if not WorkerThreadPool.is_task_completed(_task):
+		if not _task.done():
 			return false
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+		_task = null
 		if read_back:
 			_stage = 3
 			preload("res://scripts/perf_tools.gd").read("ground.land_mask")  # the load inventory
@@ -104,39 +104,31 @@ func poll() -> bool:
 			return true
 		_stage = 1
 		_rows.resize(ceili(float(_lh) / _lb))
-		_group = preload("res://scripts/perf_tools.gd").group_task("land_bake", _row, _rows.size(), -1, false, "ground land")
+		_group = Jobs.start_group("land_bake", _row, _rows.size(), -1, "ground land")
 		return false
 	if _stage == 1:
-		if not WorkerThreadPool.is_group_task_completed(_group):
+		if not _group.done():
 			return false
-		WorkerThreadPool.wait_for_group_task_completion(_group)
-		_group = -1
+		_group = null
 		for r: Array in _rows:
 			cells.append_array(r[0])
 			blocks.append_array(r[1])
 		_rows.clear()
 		_stage = 2
-		_write = preload("res://scripts/perf_tools.gd").task("land_bake", _keep.bind(cells, blocks), false, "ground land keep")
+		_write = Jobs.start("land_bake", _keep.bind(cells, blocks), "ground land keep")
 		return true
 	return true
 
 
 ## Whether nothing of it is still running on a worker (finished ones let go); a bake let go first waits here.
 func idle() -> bool:
-	for t in [_task, _write]:
-		if t >= 0 and not WorkerThreadPool.is_task_completed(t):
+	for t: Jobs.Ticket in [_task, _write, _group]:
+		if t != null and not t.done():
 			return false
-	if _group >= 0 and not WorkerThreadPool.is_group_task_completed(_group):
-		return false
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
-	if _group >= 0:
-		WorkerThreadPool.wait_for_group_task_completion(_group)
-		_group = -1
-	if _write >= 0:
-		WorkerThreadPool.wait_for_task_completion(_write)
-		_write = -1
+	_task = null
+	_group = null
+	if _write != null:
+		_write = null
 		_stage = 3
 	return true
 

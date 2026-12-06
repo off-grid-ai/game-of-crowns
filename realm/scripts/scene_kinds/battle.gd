@@ -181,11 +181,8 @@ func battlefield_paced(near: Vector3, wide := false, got := {}) -> Vector3:
 	var q := _field_ask(near, wide)
 	var need := Data.num("battle", "ground.field", 3.4) + Data.num("battle", "ground.town_clear", 0.4)
 	var plan := {}
-	var task := WorkerThreadPool.add_task(_plan_rings.bind(near, (q["passes"] as Array).duplicate(true), (q["walls"] as Array).duplicate(true), need, plan),
-		false, "battle field plan")
-	while not WorkerThreadPool.is_task_completed(task):
-		await PerfTools.next_frame(&"battle:plan")
-	WorkerThreadPool.wait_for_task_completion(task)
+	await preload("res://scripts/jobs.gd").off("battle", _plan_rings.bind(near, (q["passes"] as Array).duplicate(true), (q["walls"] as Array).duplicate(true), need, plan),
+		"battle field plan", &"battle:plan")
 	var why: Dictionary = q["why"]
 	why["town"] += int(plan.get("town", 0))
 	var scored := {}  # Vector2i(pass, ring) -> [score, place] of its places fit to fight on, best first

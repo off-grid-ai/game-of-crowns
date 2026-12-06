@@ -31,6 +31,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")
 const WorldClock := preload("res://scripts/world_clock.gd")
 const Ground := preload("res://scripts/ground.gd")
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const Jobs := preload("res://scripts/jobs.gd")  # the chunk bakes, reads and packs on workers (Jobs.start)
 const WorldStore := preload("res://scripts/world_store.gd")  # the pack is restored; only the realm's edits rebuild a chunk
 
 const LAND_KINDS: Array[StringName] = [&"host", &"wide", &"walk", &"engine"]  # baked in this order: the roads and hosts first
@@ -878,7 +879,7 @@ static func _judge(c: Vector2i, inputs: Dictionary, now: float) -> void:
 ## Bakes handed to workers, nav.at_once at a time: the land's triangles (Terrain3D) taken here on the main thread, what
 ## stands and the ways from the chunk's base (read on a worker, _base_of); a chunk whose base is still out waits.
 static var _edited := 0  # chunks rebuilt since the reign's pack was last written (an edit: the realm changed)
-static var _reign_writing := -1  # the worker task writing the reign's pack
+static var _reign_writing: Jobs.Ticket = null  # the worker writing the reign's pack
 
 
 ## Once the edits are all in (nothing queued or out), the reign's own pack written on a worker, so its next launch
@@ -886,13 +887,13 @@ static var _reign_writing := -1  # the worker task writing the reign's pack
 static func _write_reign_pack() -> void:
 	if Kept.baking or _edited == 0 or not _queue.is_empty() or _out > 0:
 		return
-	if _reign_writing >= 0 and not WorkerThreadPool.is_task_completed(_reign_writing):
+	if _reign_writing != null and not _reign_writing.done():
 		return
 	var path := reign_pack_path()
 	_edited = 0  # no reign (a probe): nothing to write
 	if path != "":
 		var snap := _snapshot()
-		_reign_writing = preload("res://scripts/perf_tools.gd").task("nav_world", func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
+		_reign_writing = Jobs.start("nav_world", func() -> void: _write_snapshot(snap, path), "nav reign pack")
 
 
 ## Measured 2026-12-03 in the bake (32 threads): 3-6 chunks a second with "0 baking" in every log line, 1,644 of 4,830

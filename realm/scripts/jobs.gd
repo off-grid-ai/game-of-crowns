@@ -14,6 +14,7 @@ extends Node
 ##   Jobs.load(path, then)            a resource read on Jobs' own loader threads; then.call(resource) on the main thread
 ##   Jobs.request(path) / Jobs.status(path) / Jobs.take(path)   the same reads, polled (ResourceLoader's threaded trio)
 ##   Jobs.start(what, work, desc) -> Ticket   static: work() on a worker, polled (ticket.done(), ticket.result)
+##   Jobs.start_group(what, work_each, count, tasks, desc) -> Ticket   static: work_each(i) for i < count, polled as one
 ##   await Jobs.off(what, work, desc, wait_as)  static: the same, awaited a frame at a time; work()'s result returned
 ##
 ## No script waits on WorkerThreadPool by hand (a task id kept, is_task_completed polled, wait_for_task_completion):
@@ -235,11 +236,12 @@ static func _ld_stop() -> void:
 class Ticket extends RefCounted:
 	var result: Variant = null
 	var _task := -1  # the pool's task id until it is waited on
+	var _group := false  # a group task (start_group): its id is a group's
 	var _work: Callable  # held past the wait, so what it holds is let go on the main thread, never in the pool's lock
 	func done() -> bool:
 		if _task < 0:
 			return true
-		if not WorkerThreadPool.is_task_completed(_task):
+		if not (WorkerThreadPool.is_group_task_completed(_task) if _group else WorkerThreadPool.is_task_completed(_task)):
 			return false
 		wait()
 		return true
@@ -247,7 +249,10 @@ class Ticket extends RefCounted:
 	func wait() -> void:
 		if _task < 0:
 			return
-		WorkerThreadPool.wait_for_task_completion(_task)
+		if _group:
+			WorkerThreadPool.wait_for_group_task_completion(_task)
+		else:
+			WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		_work = Callable()
 	func _run() -> void:  # on the worker
@@ -263,6 +268,17 @@ static func start(what: String, work: Callable, desc := "") -> Ticket:
 	t._work = work
 	_tickets.append(t)
 	t._task = _PT.task(what, t._run, false, desc)
+	return t
+
+
+## work_each(i) for every i below `count`, across at most `tasks` workers (-1: as many as the pool likes), its time
+## tallied to `what`; one ticket for the whole group: done() once every i has run (no result).
+static func start_group(what: String, work_each: Callable, count: int, tasks := -1, desc := "") -> Ticket:
+	var t := Ticket.new()
+	t._work = work_each
+	t._group = true
+	_tickets.append(t)
+	t._task = _PT.group_task(what, work_each, count, tasks, false, desc)
 	return t
 
 

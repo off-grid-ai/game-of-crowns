@@ -17,6 +17,7 @@ extends RefCounted
 ## a node belongs to ("town_roots", "hearths") is written as a meta and joined again.
 
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const Jobs := preload("res://scripts/jobs.gd")  # a town made or packed on a worker (Jobs.start, Jobs.off)
 const Kept := preload("res://scripts/kept.gd")  # where a town is kept: the game's baked copy, else the player's
 const Batch := preload("res://scripts/batch.gd")  # a batch keeps where its copies stand; it refills itself when read
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe and the frame wait (next_frame)
@@ -141,13 +142,8 @@ static func save(root: Node3D, path: String, layout_only := false) -> bool:
 	if root.is_inside_tree():
 		ok = scene.pack(root)
 	else:
-		var out := [FAILED]
-		var task := preload("res://scripts/perf_tools.gd").task("town_store", func() -> void: out[0] = scene.pack(root), false, "pack " + path.get_file())
-		var tree := Engine.get_main_loop() as SceneTree
-		while not WorkerThreadPool.is_task_completed(task):
-			await tree.process_frame
-		WorkerThreadPool.wait_for_task_completion(task)
-		ok = int(out[0])
+		var packed: Variant = await Jobs.off("town_store", func() -> int: return scene.pack(root), "pack " + path.get_file())
+		ok = FAILED if packed == null else int(packed)
 	for b in batches:
 		(b[0] as MultiMeshInstance3D).multimesh = b[1]
 	for k in kept:
@@ -325,13 +321,12 @@ static func ask(path: String) -> bool:
 ## The town kept at `path`, once read (null while it is still being read or made, or false if it couldn't be): made a
 ## node again on a worker thread (Godot builds a scene off the tree on any thread; on the main thread a town's
 ## instantiate held the frame ~15 ms, combined run round11 resume.towns:377), its node metas and groups turned back.
-static var _making := {}  # path -> [the worker's task, [the town once made]]
+static var _making := {}  # path -> [the worker's Jobs ticket, [the town once made]]
 static func take(path: String) -> Variant:
 	if _making.has(path):
 		var job: Array = _making[path]
-		if not WorkerThreadPool.is_task_completed(int(job[0])):
+		if not (job[0] as Jobs.Ticket).done():
 			return null
-		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
 	var st := Loader.status(path)
@@ -343,7 +338,7 @@ static func take(path: String) -> Variant:
 			DirAccess.remove_absolute(path)  # unreadable: raised again
 		return false
 	var made: Array = []
-	_making[path] = [preload("res://scripts/perf_tools.gd").task("town_store", _make.bind(scene, path, made), false, "town " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_making[path] = [Jobs.start("town_store", _make.bind(scene, path, made), "town " + path.get_file()), made]  # the ticket holds its payload (the scene) till after the wait (Jobs.Ticket)
 	return null
 
 

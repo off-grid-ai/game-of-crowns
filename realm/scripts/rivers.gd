@@ -23,6 +23,7 @@ static func lines() -> Array:
 
 
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const Jobs := preload("res://scripts/jobs.gd")  # the courses and surfaces worked out on a worker (Jobs.off)
 const ViewTier := preload("res://scripts/view_tier.gd")
 const Assets := preload("res://scripts/assets.gd")  # the one way to read (a ticket)
 
@@ -37,7 +38,7 @@ var _todo: Array = []  # [river, area to lay on the land again (an empty Rect2: 
 ## at stage rivers, resume.terrain:53 1427, rivers.make 1349: every course fitted, hashed and made on the main thread
 ## in one resume, under a loading pot that a slow frame before had grown; supervisor fps 2026-11-15: before the
 ## frame budget, 9.9 s). 1. Every course fitted to the land (its ends, its widths) and named by its kept water, on a
-## worker (PerfTools.task). 2. Their kept water asked of the pipeline (an Assets ticket, with Waterways' own files a
+## worker (Jobs.off). 2. Their kept water asked of the pipeline (an Assets ticket, with Waterways' own files a
 ## river reads as it is made), read on Jobs' loader threads and waited on frame by frame; each one's surface arrays
 ## and bank-side vertices taken off it on a worker. 3. Each river stood in the tree on the frame's one budget
 ## (ViewTier.spend_ok), and laid on the land after, a stretch of rims at a time (_process). The same courses, the
@@ -50,12 +51,9 @@ func build(terrain: Node3D) -> void:
 		"ease": int(Data.num("ground", "rivers.mouthEase", 6)), "taper": int(Data.num("ground", "rivers.taper", 5)),
 		"thin": Data.num("ground", "rivers.thin", 0.25), "divs": maxi(1, int(Data.num("ground", "rivers.lengthDivs", 4)))}
 	var plans: Array = []
-	var planned := PerfTools.task("rivers", func() -> void:
+	await Jobs.off("rivers", func() -> void:
 		for r in all:
-			plans.append(_plan(terrain, r["points"], knobs)), false, "rivers plan")
-	while not WorkerThreadPool.is_task_completed(planned):
-		await PerfTools.next_frame(&"rivers")
-	WorkerThreadPool.wait_for_task_completion(planned)
+			plans.append(_plan(terrain, r["points"], knobs)), "rivers plan", &"rivers")
 	var paths := _waterways_files()
 	for p: Dictionary in plans:
 		if p["kept"] != "":
@@ -64,12 +62,9 @@ func build(terrain: Node3D) -> void:
 	while not ticket.done():
 		await PerfTools.next_frame(&"rivers")
 	var surfs: Array = []
-	var taken := PerfTools.task("rivers", func() -> void:
+	await Jobs.off("rivers", func() -> void:
 		for p: Dictionary in plans:
-			surfs.append(_surface(ticket.of(p["kept"]) if p["kept"] != "" else null)), false, "rivers surfaces")
-	while not WorkerThreadPool.is_task_completed(taken):
-		await PerfTools.next_frame(&"rivers")
-	WorkerThreadPool.wait_for_task_completion(taken)
+			surfs.append(_surface(ticket.of(p["kept"]) if p["kept"] != "" else null)), "rivers surfaces", &"rivers")
 	for i in plans.size():
 		var t0 := Time.get_ticks_usec()
 		_lay(plans[i], surfs[i])
