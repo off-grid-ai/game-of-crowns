@@ -29,6 +29,7 @@ const Works := preload("res://scripts/works.gd")
 const SceneKinds := preload("res://scripts/scene_kinds.gd")
 const Mover := preload("res://scripts/mover.gd")
 const TownNav := preload("res://scripts/town_nav.gd")  # a town's frame on the realm's navigation
+const Jobs := preload("res://scripts/jobs.gd")  # pure work on a worker, awaited (Jobs.off)
 const Mind := preload("res://scripts/npc_mind.gd")
 const Animals := preload("res://scripts/animals.gd")
 const Awareness := preload("res://scripts/awareness.gd")  # a mind's part handed it through the store (assign)
@@ -150,7 +151,7 @@ func stage(root: Node3D, life: Node3D, c: Dictionary, states: Array, tl: Object)
 			life.set_meta("rows_cast", cast_rows)
 		if not ViewTier.spend_ok(&"town_scenes"):
 			await PerfTools.next_frame(&"town_scenes:124")
-			if TownLife()._gone(root, life):
+			if TownLife().life_gone(root, life):
 				return
 		var anchors: Dictionary = (life.get_meta("anchors", {}) as Dictionary).duplicate()  # where town_life's own dressing stands
 		for dress in row.get("dress", []):
@@ -163,17 +164,17 @@ func stage(root: Node3D, life: Node3D, c: Dictionary, states: Array, tl: Object)
 		for role in row.get("roles", []):
 			if not ViewTier.spend_ok(&"town_scenes"):
 				await PerfTools.next_frame(&"town_scenes:135")
-				if TownLife()._gone(root, life):
+				if TownLife().life_gone(root, life):
 					return
 			await _stage_role(k, role, anchors)  # body by body on the pot (_paced)
-			if TownLife()._gone(root, life):
+			if TownLife().life_gone(root, life):
 				return
 		if row.has("march") and _meets(row["march"], root, states, size):
 			_begin_march(root, life, row["march"], rng)
 	# Handed back to town_life on a frame of its own: its tail (_near_only, _pin) is then named on this lap, not
 	# charged to the last body's mind or cast (live run 13).
 	await PerfTools.next_frame(&"town_scenes.done")
-	if TownLife()._gone(root, life):
+	if TownLife().life_gone(root, life):
 		return
 	root.set_meta("square_cast", int(census["cast"]))  # the census cast standing there: the villagers' room is what's left (village_slots square_full)
 	print("CHECK town scenes: %s: %d cast; no room for %s; rows whose place wasn't there: %s; square census %d for %.0f m2 of open setts, %d cast to it" % [String(root.get_meta("title", root.name)), int(tally["cast"]), str(tally["no_room"]), str(tally["no_place"]), int(census["budget"]), float(census["m2"]), int(census["cast"])])
@@ -238,13 +239,13 @@ static func _square_off(root: Node3D) -> void:
 	var t0 := Time.get_ticks_usec()
 	var cut := _setts_of(root)  # [the setts' radius, what stands on them]: node reads, the main thread's share
 	_took("square", t0)
-	var out := [0.0]
+	var m2 := 0.0
 	if float(cut[0]) > 0.0:
-		await _on_worker(func() -> void: out[0] = _open_cells(float(cut[0]), float(cut[1]), cut[2]), "square setts")
+		m2 = float(await Jobs.off("town_scenes", _open_cells.bind(float(cut[0]), float(cut[1]), cut[2]), "square setts", &"town_scenes.worker"))
 	if not is_instance_valid(root) or root.has_meta("square_budget"):
 		return
-	root.set_meta("square_budget", _budget_of(float(out[0])))
-	root.set_meta("square_m2", float(out[0]))
+	root.set_meta("square_budget", _budget_of(m2))
+	root.set_meta("square_m2", m2)
 
 
 func _census_cap(k: Dictionary, role: Dictionary) -> int:
@@ -458,6 +459,19 @@ func _anchor(name: String, k: Dictionary, anchors: Dictionary) -> Dictionary:
 	return got
 
 
+## An anchor worked out from the square's open ground reads the town's outlines over and over: made ready first, their
+## reading paced and their mesh work on a worker (town_nav.gd warm), then its spots off the frame (_ready_open), not
+## walked whole in the stage's frame. False when the town or its Life went meanwhile.
+func _anchor_ready(k: Dictionary, spec: Dictionary, by: String) -> bool:
+	if not ((by == "open" and not k.has("open")) or by == "stops"):
+		return true
+	await TownNav.warm(k["root"])
+	if TownLife().life_gone(k["root"], k["life"]):
+		return false
+	await _ready_open(k, spec, by)
+	return not TownLife().life_gone(k["root"], k["life"])
+
+
 ## What an "open" or "stops" anchor would work out in the stage's frame, worked out first off it (the same answers):
 ## the open spots (k.open) or the coverage's spots, or the errands' open stops (k.stops_open).
 func _ready_open(k: Dictionary, d: Dictionary, by: String) -> void:
@@ -466,7 +480,7 @@ func _ready_open(k: Dictionary, d: Dictionary, by: String) -> void:
 		var got: Array
 		if bool(d.get("cover", false)):
 			await _square_off(root)
-			if TownLife()._gone(root, k["life"]):
+			if TownLife().life_gone(root, k["life"]):
 				return
 			var life: Node3D = k["life"]
 			var seeds: Array = Array(life.get_meta("standing", PackedVector2Array())) if life else []
@@ -545,13 +559,13 @@ static func cover_people_off(root: Node3D, seeds: Array, budget: int, within: fl
 	var job := _cover_job(root, seeds, budget, within)
 	if job.has("spots"):
 		return job["spots"]
-	await _on_worker(func() -> void: _cover_cells(job), "square cover: cells")
+	await Jobs.off("town_scenes", _cover_cells.bind(job), "square cover: cells", &"town_scenes.worker")
 	if not is_instance_valid(root):
 		return []
 	job["cells"] = await _off_lanes_paced(root, job["cand"], job["cells_of"])
 	if not is_instance_valid(root):
 		return []
-	await _on_worker(func() -> void: _cover_pick(job), "square cover: pick")
+	await Jobs.off("town_scenes", _cover_pick.bind(job), "square cover: pick", &"town_scenes.worker")
 	return job["spots"]
 
 
@@ -646,36 +660,30 @@ static func _cover_pick(job: Dictionary) -> void:
 ## Of `points` (town-local), those off every road's lane (town_life.gd on_lane: the roads' nodes, main thread only),
 ## each paired with `keep`'s entry (the same index); main thread, at once.
 static func _off_lanes(root: Node3D, points: Array, keep: Array) -> Array:
-	var TL: Script = load("res://scripts/town_life.gd")
+	var TL := TownLife()
 	var out: Array = []
 	for i in points.size():
-		var q: Vector2 = points[i]
-		if not TL.on_lane(root, root.global_position + Vector3(q.x, 0, q.y)):
+		if not _on_lane(TL, root, points[i]):
 			out.append(keep[i])
 	return out
+
+
+## Whether a town-local point is on a road's lane (`TL` town_life.gd, its on_lane; main thread): _off_lanes' one test.
+static func _on_lane(TL: GDScript, root: Node3D, q: Vector2) -> bool:
+	return TL.on_lane(root, root.global_position + Vector3(q.x, 0, q.y))
 
 
 ## _off_lanes on the frame's pot, a frame at a time once it is spent; [] if the town goes meanwhile.
 static func _off_lanes_paced(root: Node3D, points: Array, keep: Array) -> Array:
-	var TL: Script = load("res://scripts/town_life.gd")
+	var TL := TownLife()
 	var out: Array = []
 	for i in points.size():
-		if not ViewTier.spend_ok(&"town_scenes"):
-			await PerfTools.next_frame(&"town_scenes.lanes")
-			if not is_instance_valid(root):
-				return []
-		var q: Vector2 = points[i]
-		if not TL.on_lane(root, root.global_position + Vector3(q.x, 0, q.y)):
+		await ViewTier.pace(&"town_scenes", &"town_scenes.lanes")
+		if not is_instance_valid(root):
+			return []
+		if not _on_lane(TL, root, points[i]):
 			out.append(keep[i])
 	return out
-
-
-## `f` run on a worker (pure work on plain data), awaited a frame at a time.
-static func _on_worker(f: Callable, desc: String) -> void:
-	var task := PerfTools.task("town_scenes", f, false, desc)
-	while not WorkerThreadPool.is_task_completed(task):
-		await PerfTools.next_frame(&"town_scenes.worker")
-	WorkerThreadPool.wait_for_task_completion(task)
 
 
 ## A town's footprints (town_nav.gd) whose bounds come within `reach` of its heart, town-local: the ones a spot on its
@@ -718,13 +726,13 @@ static func open_spots_off(root: Node3D, apart_m: float, within: float) -> Array
 	var job := _open_job(root, apart_m, within)
 	if job.has("spots"):
 		return job["spots"]
-	await _on_worker(func() -> void: _open_far(job), "open spots: far")
+	await Jobs.off("town_scenes", _open_far.bind(job), "open spots: far", &"town_scenes.worker")
 	if not is_instance_valid(root):
 		return []
 	job["cells"] = await _off_lanes_paced(root, (job["far"] as Array).map(func(c): return c[1]), job["far"])
 	if not is_instance_valid(root):
 		return []
-	await _on_worker(func() -> void: _open_pick(job), "open spots: pick")
+	await Jobs.off("town_scenes", _open_pick.bind(job), "open spots: pick", &"town_scenes.worker")
 	return _open_keep(root, job) if is_instance_valid(root) else job["picked"]
 
 
@@ -1100,7 +1108,7 @@ func _paced(k: Dictionary, at: StringName) -> bool:
 	if ViewTier.spend_ok(&"town_scenes"):
 		return true
 	await PerfTools.next_frame(at)
-	return not TownLife()._gone(k["root"], k["life"])  # never into a typed var: either may be freed meanwhile
+	return not TownLife().life_gone(k["root"], k["life"])  # never into a typed var: either may be freed meanwhile
 
 
 ## A stretch of the casting between two waits timed apart (GOC_PERF_PROBE): the lap after a resume names the wait,
@@ -1110,19 +1118,16 @@ static func _took(what: String, t0: int) -> void:
 
 
 func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
-	# An anchor worked out from the square's open ground reads the town's outlines over and over: made ready first,
-	# their reading paced and their mesh work on a worker (town_nav.gd warm), not walked whole in this frame.
-	var by := String(((_d.get("anchors", {}) as Dictionary).get(String(role.get("at", "heart")), {}) as Dictionary).get("by", "place"))
-	if not anchors.has(String(role.get("at", "heart"))) and ((by == "open" and not k.has("open")) or by == "stops"):
-		await TownNav.warm(k["root"])
-		if TownLife()._gone(k["root"], k["life"]):
-			return
-		await _ready_open(k, (_d.get("anchors", {}) as Dictionary).get(String(role.get("at", "heart")), {}), by)
-		if TownLife()._gone(k["root"], k["life"]):
+	var at := String(role.get("at", "heart"))
+	var spec: Dictionary = (_d.get("anchors", {}) as Dictionary).get(at, {})
+	var by := String(spec.get("by", "place"))  # open, castle, stops, place
+	if not anchors.has(at):
+		var ready: bool = await _anchor_ready(k, spec, by)
+		if not ready:
 			return
 	var a0 := Time.get_ticks_usec()
-	var a := _anchor(String(role.get("at", "heart")), k, anchors)
-	_took("anchor." + String(((_d.get("anchors", {}) as Dictionary).get(String(role.get("at", "heart")), {}) as Dictionary).get("by", "place")), a0)  # by kind: open, castle, stops, place
+	var a := _anchor(at, k, anchors)
+	_took("anchor." + by, a0)  # by kind
 	if a.is_empty():
 		(k["tally"]["no_place"] as Array).append("%s.%s" % [k["row"]["id"], role.get("at", "heart")])
 		return
@@ -1136,7 +1141,7 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 	if bool(role.get("pairs", false)):
 		n *= 2
 	await _measure_square(k, role)
-	if TownLife()._gone(k["root"], k["life"]):
+	if TownLife().life_gone(k["root"], k["life"]):
 		return
 	var cap := _census_cap(k, role)
 	if cap >= 0 and String(role.get("form", "")) != "each":
@@ -1202,7 +1207,7 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 		if not tl.assets_ready() or not People.measured():  # its body's file not yet in on the town life's ticket (town_life.gd want_assets), or its measures on Jobs (people.gd warm_measures): wait, never do either here
 			await tl.want_assets()
 			await People.measures_settled()
-			if TownLife()._gone(k["root"], k["life"]):
+			if TownLife().life_gone(k["root"], k["life"]):
 				return
 		var b0 := Time.get_ticks_usec()
 		var body: Node3D
@@ -1431,7 +1436,7 @@ func _stage_walkers(k: Dictionary, role: Dictionary, a: Dictionary, does: String
 	var W: Dictionary = role.get("walk", {})
 	var n := _count(role.get("n", 1), k)
 	await _measure_square(k, role)
-	if TownLife()._gone(root, life):
+	if TownLife().life_gone(root, life):
 		return
 	var cap := _census_cap(k, role)
 	if cap >= 0:

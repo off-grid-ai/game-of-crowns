@@ -121,7 +121,7 @@ func update(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 
 
 ## A town's life gone once its town is no longer NEAR (towns.gd _life_near, view_tier.gd): its
-## people and scenes freed; its buildings and dressing stay. A staging of it under way stops (_gone).
+## people and scenes freed; its buildings and dressing stay. A staging of it under way stops (life_gone).
 ## Its growing houses' sites stay (towns.gd _grow: each house waits on its own to stand), in a bare Life.
 func unstage(root: Node3D) -> void:
 	_waiting.erase(root.get_instance_id())
@@ -311,7 +311,7 @@ static func _decided(c: Dictionary) -> Array:
 
 ## Whether a staging paused over frames should stop: its town gone or dressed anew meanwhile. Untyped: after an await
 ## either may already be freed, and a freed node handed to a typed argument is a script error, not a 'gone'.
-static func _gone(root: Variant, life: Variant) -> bool:
+static func life_gone(root: Variant, life: Variant) -> bool:
 	return not is_instance_valid(root) or not is_instance_valid(life) or (root as Node3D).get_node_or_null("Life") != life
 
 
@@ -422,10 +422,10 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if read != null and not People.measured():
 			await People.measures_settled()  # its bodies made again with their measures in hand (people.gd warm_measures)
 			_step_at = Time.get_ticks_usec()
-		if read != null and not _gone(root, life):
+		if read != null and not life_gone(root, life):
 			_fields(root, hungry)
 			await PeopleStore.remake(read, root, self, _pace.bind("kept"))
-			if _gone(root, life):
+			if life_gone(root, life):
 				read.free()
 				return
 			root.remove_child(life)
@@ -436,19 +436,19 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			# Into the tree a body at a time on the pot (people_store.gd join), each drawn near only as it joins: the
 			# whole Life added in one go entered every body at once (2026-12-04 new chronicle: life.kept 1.03 s a frame).
 			await PeopleStore.join(read, root, _pace.bind("kept"), _near_one)
-			if _gone(root, read):
+			if life_gone(root, read):
 				return
 			life = read
 			life.set_meta("frame", frame)
 			await PeopleStore.live(life, root, self, _pace.bind("kept"))
-			if _gone(root, life):
+			if life_gone(root, life):
 				return
 			if String(life.get_meta("sig", "")) != sig:
 				await _restate(root, life, c, sig)  # kept for other passing states: its scenes put right, never cast whole
-				if _gone(root, life):
+				if life_gone(root, life):
 					return
 			await _near_paced(root, life)
-			if _gone(root, life):
+			if life_gone(root, life):
 				return
 			_pin(life, center)
 			_swap(root, life)
@@ -456,7 +456,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			return
 		if read != null:
 			read.free()
-		if _gone(root, life):
+		if life_gone(root, life):
 			return
 
 	if opening:  # the town's first staging: its Life should have been restored from the bake
@@ -468,18 +468,18 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		WorldStore.edited("life")  # staged again because the town changed
 	_fields(root, hungry)
 	await _pace("fields")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if kind == "Building" and building != "" and building != "Coinage":
 		await _construction(root, life, center, building, progress, rng, int(c["size"]), house if bool(c.get("royal", false)) else {})
 	elif kind == "UnitType" and building != "" and not building in Awareness.civilian:  # a soldier's training, not a civilian's (bridge campaigns.js CIVILIAN)
 		_drill(root, life, center, progress, color, building)
 	await _pace("work_site")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	_royal_done(root, life, center, int(c.get("id", -1)), house)
 	await _pace("royal")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	var states := _states(c)  # riot, grasping and a rising's side among them (the store's facts), and its market day
 	life.set_meta("states", states)
@@ -490,11 +490,11 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	root.set_meta("keepers", {})
 	await _dress(root, life, center, c, rng, house)  # each stall and each mood's dressing its own step
 	await _pace("dress")  # the town's working life when this frame's share is spent, its scenes after (staged over frames)
-	if _gone(root, life):
+	if life_gone(root, life):
 		return  # redressed meanwhile
 	await _works(root, life, center, c, rng)  # each working building its own step
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	# What stands so far is the town's working life (its buildings' people, a site's builders, the drill); the
 	# director casts every scene's people, by the rows of realm/data/town_scenes.json.
@@ -504,15 +504,15 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	if director:
 		await director.stage(root, life, c, states, self)  # its own slices, over frames (town_scenes.gd)
 		_step_at = Time.get_ticks_usec()  # the pin step timed from here, not across the casting's frames
-		if _gone(root, life):
+		if life_gone(root, life):
 			return
 	await _near_paced(root, life)
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	_pin(life, center)
 	_swap(root, life)
 	await _pace("pin")
-	if Kept.baking and keep_lives and not _gone(root, life):
+	if Kept.baking and keep_lives and not life_gone(root, life):
 		_keep_life(root, life)
 
 
@@ -601,7 +601,7 @@ func keep_copy(root: Node3D, life: Node3D) -> void:
 	for n in life.get_children():
 		if not ViewTier.spend_ok(&"town_life"):
 			await PerfTools.next_frame(&"town_life.keep_copy")
-		if _gone(root, life) or not is_instance_valid(n) or n.get_parent() != life:
+		if life_gone(root, life) or not is_instance_valid(n) or n.get_parent() != life:
 			copy.free()
 			return
 		var c0 := Time.get_ticks_usec()
@@ -611,7 +611,7 @@ func keep_copy(root: Node3D, life: Node3D) -> void:
 		PerfTools.add("life.keep_copy", Time.get_ticks_usec() - c0)
 	if not ViewTier.spend_ok(&"town_life"):
 		await PerfTools.next_frame(&"town_life.keep_copy")
-	if _gone(root, life):
+	if life_gone(root, life):
 		copy.free()
 		return
 	var t0 := Time.get_ticks_usec()
@@ -900,7 +900,7 @@ func _construction(root: Node3D, life: Node3D, center: Vector3, building: String
 	for m in [kit, Real.one("woodpile"), Real.one("cart"), Real.one("ladder")]:
 		while m != "" and not Real.ready(m):
 			await PerfTools.next_frame(&"town_life:site")
-			if _gone(root, life):
+			if life_gone(root, life):
 				return
 	# Sites go up at the edge of town, on the first flat ground found that no
 	# house, wall or fence already stands on (with room round it for the builders).
@@ -916,7 +916,7 @@ func _construction(root: Node3D, life: Node3D, center: Vector3, building: String
 	for tries in 36:
 		if tries > 0 and tries % 6 == 0:  # the search on the pot, six probes a step (audit 2026-12-05, T3: one step was 98 ms)
 			await _pace("site_plot")
-			if _gone(root, life):
+			if life_gone(root, life):
 				return
 		var o := tries % 12
 		var a := ang + TAU * ((o + 1) / 2 * (1 if o % 2 == 1 else -1)) / 12.0  # outward from `ang`, either side in turn
@@ -936,7 +936,7 @@ func _construction(root: Node3D, life: Node3D, center: Vector3, building: String
 	if not found:
 		return  # nowhere to build in sight: the work goes on unseen
 	await _pace("site_plot")  # the site raised its own step, after the search
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	var off := Vector3((plot[0].x + plot[2].x) / 2.0, 0, (plot[0].y + plot[2].y) / 2.0)
 	var site := _site(root, life, center, off + Vector3(0, _y(center, off), 0), ang, kit, f, plot, clampf(progress, 0.08, 1.0), rng)
@@ -1199,7 +1199,7 @@ static func _near_only_one(g: GeometryInstance3D) -> void:
 func _near_paced(root: Node3D, life: Node3D) -> void:
 	for n in life.get_children():
 		await _pace("near")
-		if _gone(root, life):
+		if life_gone(root, life):
 			return
 		if is_instance_valid(n):
 			_near_one(n)
@@ -1427,7 +1427,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 		goods = ["FarmCrate_Empty", "Crate_Wooden"]  # shut or sold out
 	for st in stalls:
 		await _pace("dress")  # each stall's goods their own step
-		if _gone(root, life):
+		if life_gone(root, life):
 			return
 		var m: Vector3 = st[0]
 		var out := preload("res://scripts/town_plots.gd").stall_out(st)
@@ -1444,7 +1444,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	life.set_meta("anchors", {"barricade": {"at": edge * 0.95, "dir": edge}, "lute": {"at": well + side * 0.18, "dir": SEEN},
 		"tax": {"at": edge * 0.6, "dir": edge, "side": side}, "tax_queue": {"at": edge * 0.6, "dir": -edge.normalized()}})
 	await _pace("dress")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if Awareness.city_in(c, "war"):
 		# A barricade cart across the road in, weapons stacked, and more of the watch.
@@ -1473,7 +1473,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 		_prop(life, center, "WeaponStand", edge * 1.05 + side * 0.2, atan2(-edge.x, -edge.z), 1.0, 0.0)
 		_prop(life, center, "Shield_Wooden", edge * 1.05 - side * 0.2, atan2(-edge.x, -edge.z))
 	await _pace("dress")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if Awareness.city_in(c, "mourning"):
 		# Mourners gathered at the well, candles set down; at a fountain, round its rim, outside the basin
@@ -1483,7 +1483,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 		for i in 3:
 			_prop(life, center, "Candle_1", well + Vector3(cos(i * 2.1), 0, sin(i * 2.1)) * set_down)  # round the well's curb (its winch reaches 0.16 out) or the basin's rim, not in it
 	await _pace("dress")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if Awareness.city_in(c, "prosperous"):
 		# One more stall in good times, by the well, heaped with produce.
@@ -1496,7 +1496,7 @@ func _dress(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 			for i in 3:
 				_prop(life, center, ["FarmCrate_Apple", "FarmCrate_Carrot", "Barrel_Apples"][i], extra + Vector3(-extra.z, 0, extra.x).normalized() * (i - 1) * 0.06 - extra.normalized() * 0.08, atan2(-extra.x, -extra.z))
 	await _pace("dress")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if c.get("grasping", false):
 		# The tax collector's table in the square, coin and ledger on it, a guard by him, a queue muttering.
@@ -1548,51 +1548,51 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	if not People.measured():  # its bodies' measures still on Jobs (people.gd warm_measures): wait, never measure here (its files are on the ticket, _stage_town)
 		await People.measures_settled()
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if all.has("forge"):
 		await _forge(root, life, center, all["forge"], tick, n.call("smiths"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if all.has("armoury"):
 		_armoury(root, life, center, all["armoury"], tick, n.call("levy_queue"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	var pad := Works.find(root, "paddock")
 	if not pad.is_empty():
 		_paddock(root, life, center, pad, tick, n.call("horses"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if all.has("barn"):
 		_yard(root, life, center, all["barn"], n.call("beasts"), n.call("yardhands"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	for kind in ["windmill", "watermill"]:
 		if all.has(kind):
 			await _pace("works")
-			if _gone(root, life):
+			if life_gone(root, life):
 				return
 			_mill(root, life, center, all[kind], kind, tick, n.call("millers"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if all.has("granary"):
 		_granary(root, life, center, all["granary"], c, tick, n.call("granary_queue"), rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	_crews(root, life, center, all, n, rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	if all.has("inn"):
 		_inn(root, life, center, all["inn"], tick, n, rng)
 	await _pace("works")
-	if _gone(root, life):
+	if life_gone(root, life):
 		return
 	_door_lamps(root, life, center, tick, rng)
 
@@ -1731,7 +1731,7 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	var floor_half := float(Data.num("towns", "forge.floor_half", 0.09))
 	for i in mini(smiths, posts.size()):
 		await _pace("works")  # a body per look at the pot
-		if _gone(root, life):
+		if life_gone(root, life):
 			return
 		var at: Vector3 = posts[i]
 		Ground.open_floor(root, _rect(at, Vector2(floor_half, floor_half) * 2.0, 0.0))
