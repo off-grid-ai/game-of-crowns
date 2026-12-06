@@ -91,17 +91,6 @@ uniform vec4 emblem_b_center = vec4(0.0, -99.0, 0.0, 0.0);
 uniform vec4 emblem_b_size = vec4(0.0, 0.0, 0.0, 0.3);
 uniform vec3 emblem_b_facing = vec3(0.0, 0.0, 1.0);
 uniform vec3 emblem_b_up = vec3(0.0, 1.0, 0.0);
-// A battle side's one draw of a kit (army_visual.gd Batch, ISSUES B9): each troop's own look is its row of troop_dye,
-// not a material of its own. Texel 0: its house colour (linear, as team_color reaches the shader), a: drawn; texel 1:
-// its undyed cloth (linear), a: casts shadows; texel 2: its band (xy), its arms' layer in troop_arms (z), arms worn
-// (w). COLOR.b is the man's troop row, COLOR.a his index in his troop (his variation, as INSTANCE_ID in a draw of his
-// troop's own).
-uniform bool by_troop = false;
-uniform sampler2D troop_dye : filter_nearest, repeat_disable;
-uniform sampler2DArray troop_arms : source_color, hint_default_transparent, filter_linear_mipmap_anisotropic, repeat_disable;
-varying flat vec4 troop_colour;
-varying flat vec4 troop_undyed;
-varying flat vec4 troop_band;
 varying vec3 rest_pos;
 varying vec3 rest_nrm;
 varying flat float man_roll;  // this man's own draw, 0..1: his variation from his fellows
@@ -164,8 +153,7 @@ vec4 emblem_at(vec4 centre, vec4 size, vec3 facing, vec3 up) {
 	float inside = step(abs(q.x), 0.5) * step(abs(q.y), 0.5) * step(abs(dot(d, f)), size.z * 0.5);
 	inside *= step(size.w, dot(normalize(rest_nrm), f));  // its face, not its rim or the arm behind
 	inside *= mix(1.0, step(length(q), 0.5), centre.w);  // a round shield wears the arms in a roundel
-	vec2 uv = mix(emblem_rect.xy, emblem_rect.zw, q + 0.5);
-	vec4 arms = by_troop ? texture(troop_arms, vec3(uv, troop_band.z)) : texture(emblem_texture, uv);
+	vec4 arms = texture(emblem_texture, mix(emblem_rect.xy, emblem_rect.zw, q + 0.5));
 	return vec4(arms.rgb, arms.a * inside);
 }
 
@@ -175,13 +163,7 @@ int extractDigitGroup(float value, int groupIndex, int digitCount) {
 }
 
 void vertex(){
-	man_roll = fract(sin((by_troop ? COLOR.a : float(INSTANCE_ID)) * 12.9898 + 78.233) * 43758.5453);
-	if (by_troop) {
-		int row = int(COLOR.b + 0.5);
-		troop_colour = texelFetch(troop_dye, ivec2(0, row), 0);
-		troop_undyed = texelFetch(troop_dye, ivec2(1, row), 0);
-		troop_band = texelFetch(troop_dye, ivec2(2, row), 0);
-	}
+	man_roll = fract(sin(float(INSTANCE_ID) * 12.9898 + 78.233) * 43758.5453);
 	rest_pos = VERTEX;  // the soldier as he stands in the bind pose, before the clip's offsets
 	rest_nrm = NORMAL;
 	custom_data = INSTANCE_CUSTOM;
@@ -259,10 +241,6 @@ void vertex(){
 	//// Recomputes TANGENT & BIPLANAR based on the updated NORMAL (taken from the Godot source)
 	TANGENT = normalize(vec3(abs(NORMAL.y) + abs(NORMAL.z), 0.0, -abs(NORMAL.x)));
 	BINORMAL = normalize(vec3(0.0, abs(NORMAL.x) + abs(NORMAL.z), -abs(NORMAL.y)));
-	// A troop not drawn (its skinned men stand in its place), or not casting in a shadow pass: its men fold to a point.
-	if (by_troop && (troop_colour.a < 0.5 || (IN_SHADOW_PASS && troop_undyed.a < 0.5))) {
-		VERTEX = vec3(0.0);
-	}
 }
 
 void fragment() {
@@ -277,9 +255,8 @@ void fragment() {
 	float shade = max(base.r, max(base.g, base.b));
 	float dyed = team_by_mask ? smoothstep(team_mask_edge.x, team_mask_edge.y, textureLod(team_mask, UV, 0.0).r) : max(max(in_a, in_b), max(in_c, in_d));
 	float rel = rest_pos.y / max(mesh_height, 0.001);  // how far up the man this point stands in his rest pose
-	vec2 band = by_troop ? troop_band.xy : team_band;
-	float in_band = step(band.x, rel) * step(rel, band.y);
-	vec3 cloth = mix(by_troop ? troop_undyed.rgb : undyed.rgb, by_troop ? troop_colour.rgb : team_color.rgb, in_band) * shade * team_shade;
+	float in_band = step(team_band.x, rel) * step(rel, team_band.y);
+	vec3 cloth = mix(undyed.rgb, team_color.rgb, in_band) * shade * team_shade;
 	// His own cloth, a little off his fellows'; a darker trim band at the hem and collar.
 	float r2 = fract(man_roll * 7.31);
 	cloth *= vec3(1.0 + (r2 - 0.5) * vary_tint, 1.0 + (fract(r2 * 3.7) - 0.5) * vary_tint, 1.0 + (fract(r2 * 9.1) - 0.5) * vary_tint);
@@ -287,7 +264,7 @@ void fragment() {
 	cloth *= mix(1.0, trim_dark, trim);
 	ALBEDO = mix(base, cloth, dyed * team_strength);
 	float painted = 0.0;
-	if (by_troop ? troop_band.w > 0.5 : emblem_on) {
+	if (emblem_on) {
 		vec4 ea = emblem_at(emblem_a_center, emblem_a_size, emblem_a_facing, emblem_a_up);
 		vec4 eb = emblem_at(emblem_b_center, emblem_b_size, emblem_b_facing, emblem_b_up);
 		vec4 e = ea.a >= eb.a ? ea : eb;

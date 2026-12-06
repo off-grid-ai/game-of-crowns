@@ -6,15 +6,6 @@ extends "res://scripts/army.gd"
 ## drawn where his runner stands, with no chase or sway of its own (the cell rule and his Mover already walked him).
 
 const Troops := preload("res://scripts/troops.gd")  # each regiment as its Troop: how many men it draws, its shape
-var _batches := {}  # kit asset -> its draw (army_visual.gd Batch): one draw a kit for the whole side (ISSUES B9)
-
-
-## A troop's men are rows of its side's one draw of their kit (army_visual.gd Batch, Slice), not a draw of their own.
-func _troop_draw(node: Node3D, kit: Dictionary, count: int, worn: Color, house: Dictionary, dress: Dictionary) -> Variant:
-	var key := String(kit["asset"])
-	if not _batches.has(key):
-		_batches[key] = Visual.Batch.new(self, kit)
-	return (_batches[key] as Visual.Batch).slice(node, count, worn, house, dress)
 
 
 func _drawn(spec: Dictionary) -> int:
@@ -62,8 +53,6 @@ static var written := 0
 ## only before it), and a fallen man's slot is forgotten, so whatever drew him last is never trusted.
 func _follow(r: Dictionary, dt: float) -> void:
 	var node: Node3D = r["node"]
-	var vat: Visual.Slice = r["vat"]
-	vat.keep_up()  # its men's rows follow its node wherever it is (the side's draw is in the world's space)
 	var marks: PackedVector3Array = r.get("marks", PackedVector3Array())
 	if marks.is_empty() or not node.is_inside_tree():
 		return
@@ -82,6 +71,7 @@ func _follow(r: Dictionary, dt: float) -> void:
 		face = yaws.duplicate()
 	var duel: Dictionary = r.get("duel", {})
 	var turn := minf(1.0, dt * _FOLLOW_TURN)
+	var vat: VATMultiMeshInstance3D = r["vat"]
 	var tall := float(r.get("tall_k", 1.0))
 	var still := true
 	# What each man was last written with; all of it afresh when the troop's size or height is new.
@@ -105,7 +95,7 @@ func _follow(r: Dictionary, dt: float) -> void:
 		drawn_yaw[s] = face[s]
 		drawn_at[s] = marks[s]
 		written += 1
-		vat.set_place(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), marks[s]))
+		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), marks[s]))
 	r["drawn_at"] = drawn_at
 	r["drawn_yaw"] = drawn_yaw
 	r["men_yaw"] = face
