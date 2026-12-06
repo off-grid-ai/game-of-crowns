@@ -74,9 +74,17 @@ textures, skies, environments), nodes instantiated off the tree, physics shapes,
 | What | Path | Version |
 |---|---|---|
 | ASan editor (debugging only) | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64.san | 4.7.2.stable.goc.dd250cf1f |
-| Release editor | *pending* (~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64) | |
-| Linux release export template | *pending* (~/wednesday/goc-engine/bin/godot.linuxbsd.template_release.x86_64) | |
-| Installed alongside stock | *pending* (~/.local/bin/godot-goc) | |
+| Release editor | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64 (and .debugsymbols) | 4.7.2.stable.goc.dd250cf1f |
+| Linux release export template | ~/wednesday/goc-engine/bin/godot.linuxbsd.template_release.x86_64 (and .debugsymbols) | same |
+| Installed alongside stock | the editor at ~/.local/opt/godot-goc/godot.linuxbsd.editor.x86_64, linked as **~/.local/bin/godot-goc**; the template at ~/.local/opt/godot-goc/templates/linux_release.x86_64, with version.txt; checksums in ~/.local/opt/godot-goc/SHA256SUMS | same |
+
+The installed copies are separate from the build tree, so a rebuild never changes what is installed. Each
+`.debugsymbols` file sits next to its binary under the name in that binary's `.gnu_debuglink`, so gdb finds it.
+
+These were built on the Linux box with Ubuntu's GCC 15.2 against glibc 2.43. Stock is built with Godot's Buildroot
+GCC 13.2 against glibc 2.28. The flags match but the toolchain does not. That is fine for running the game and the tools
+on this box. The template we ship to players has to come from Godot's SDK container (see below), or it will refuse to
+start on any distro with glibc older than 2.43.
 
 Stock today: `~/.local/bin/godot` → `~/.local/opt/godot/Godot_v4.7.2-stable_linux.x86_64`, `4.7.2.stable.official.ed1daf0bf`.
 
@@ -122,7 +130,22 @@ each workflow. That is a later step, and Mac decides it.
 
 ## How to switch (not done)
 
-*pending: written when the release builds are installed.*
+None of this has been done. The game, the gate and every script still run stock `godot`.
+
+- **Everything on this box at once:** `ln -sfn ~/.local/opt/godot-goc/godot.linuxbsd.editor.x86_64 ~/.local/bin/godot`.
+  common.sh (`${GODOT:-godot}`), perf_gate.sh, bake.sh, the probes and the Android export all call `godot` from
+  ~/.local/bin, so they all switch.
+  Undo: `ln -sfn ~/.local/opt/godot/Godot_v4.7.2-stable_linux.x86_64 ~/.local/bin/godot`.
+- **A drawn gate run only:** `GODOT=godot-goc realm/tools/perf_gate/perf_gate.sh ...`, since common.sh honours `GODOT`.
+  The mechanics pre-step calls plain `godot`, so to cover it too, put a directory with a `godot` link to the patched
+  binary first in PATH. That is what ~/goc-engine-out/suite.sh does.
+- **A Linux export with the patched template:** set
+  `custom_template/release="/home/admin1/.local/opt/godot-goc/templates/linux_release.x86_64"` in the Linux preset, or
+  copy that file and version.txt into `~/.local/share/godot/export_templates/4.7.2.stable/`. Ship it only after
+  rebuilding it in the SDK container (glibc 2.28), as above.
+- **Players on the other platforms** need their own templates built (see the table above), and CI needs to download
+  those instead of the stock ones.
+- The `.godot` import cache needs no change: the engine version and the importers are the same.
 
 ## Proof
 
