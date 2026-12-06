@@ -17,6 +17,36 @@ extends Node
 const Data := preload("res://scripts/data.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget: a town's stamps drawn a share a frame
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const Kept := preload("res://scripts/kept.gd")
+const TiledGround := preload("res://scripts/tiled_ground.gd")  # W3: a tiled ground's art and numbers, tiled here
+
+
+## The edges' noise (W3): FastNoiseLite's fields as terrain.gd _tiled_image read them (simplex, fractal, 3, 4 and 5
+## octaves in r, g, b), seamless, 512 texels at 1/32 a texel; each edge's own seed is an offset into it (CANVAS nz).
+## Made once by the bake and kept (kept.gd "ground_art"), read in play.
+const NOISE_PX := 512
+static func edge_noise() -> Texture2D:
+	var path := Kept.path("ground_art", "edge_noise")
+	if Kept.has(path):
+		var kept := load(path) as Texture2D
+		if kept:
+			return kept
+	if not Kept.baking:
+		preload("res://scripts/world_store.gd").missing("ground_art", "edge_noise")
+	var img := Image.create(NOISE_PX, NOISE_PX, false, Image.FORMAT_RGB8)
+	var chans: Array = []
+	for oct in [3, 4, 5]:
+		var n := FastNoiseLite.new()
+		n.seed = 0
+		n.frequency = 1.0 / 32.0
+		n.fractal_octaves = oct
+		chans.append(n.get_seamless_image(NOISE_PX, NOISE_PX, false, false, 0.1, false))
+	for y in NOISE_PX:
+		for x in NOISE_PX:
+			img.set_pixel(x, y, Color((chans[0] as Image).get_pixel(x, y).r, (chans[1] as Image).get_pixel(x, y).r, (chans[2] as Image).get_pixel(x, y).r))
+	var tex := ImageTexture.create_from_image(img)
+	Kept.keep(tex, path, img)
+	return tex
 
 static var _one: Node  # the land standing now's painter (land3d.gd makes it); null before the land is built
 static var _early: Array = []  # stamps laid before it: handed over when it starts
@@ -60,21 +90,105 @@ shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
 uniform vec3 eye;  // the camera's place, as a Decal's distance fade measures from
 uniform float snow = 1.0;  // the share of each stamp's mix the snow leaves (terrain.gd paint_snow)
+// W3: a tiled ground (tiled_ground.gd) is its art repeated here, every other copy mirrored, its edge worn by
+// terrain.gd _tiled_image's formulas in copy units. edge_noise: FastNoiseLite's fields (r 3 octaves, g 4, b 5) at
+// 1/32 a texel, seamless, made once by the bake (edge_noise()); knobs: ground.json roads.edge (feather, wander,
+// crown, ruts), knob_ends its ends.
+uniform sampler2D edge_noise : filter_linear, repeat_enable;
+uniform vec4 knobs = vec4(0.2, 0.2, 0.7, 0.22);
+uniform float knob_ends = 0.5;
+varying vec4 tint;  // its modulate (its mix in the alpha), in linear colour
 varying vec4 at_fade;  // xyz: the stamp's centre; w: where its fade begins (< 0: never)
-varying float fade_len;
+varying vec4 tile;  // x: its fade's length; y, z: copies across and along (0: not tiled); w: its edge (tiled_ground.gd EDGES)
 void vertex() {
+	tint = COLOR;
 	at_fade = CUSTOM0;  // carried on the stamp's own four corners (_draw_one), not as instance uniforms: those take
-	fade_len = CUSTOM1.x;  // 16 slots of the global buffer each, and a realm has thousands of stamps
+	tile = CUSTOM1;  // 16 slots of the global buffer each, and a realm has thousands of stamps
+}
+// FastNoiseLite.get_noise_2d at `p` (its own units) for the noise seeded `seed`, from channel `ch`'s field.
+float nz(vec2 p, float seed, int ch) {
+	vec2 off = fract(sin(vec2(seed * 12.9898, seed * 78.233)) * 43758.5453) * 16.0;
+	vec3 t = texture(edge_noise, (p + off) / 16.0).rgb;
+	return (ch == 0 ? t.r : (ch == 1 ? t.g : t.b)) * 2.0 - 1.0;
 }
 void fragment() {
-	vec4 t = COLOR;  // its texture times its tint (modulate), its mix in the tint's alpha, in linear colour
-	float f = 1.0;
-	float d = distance(eye, at_fade.xyz);
-	if (at_fade.w >= 0.0 && d > at_fade.w) {
-		f = smoothstep(0.0, 1.0, 1.0 - (d - at_fade.w) / fade_len);  // Godot's decal fade (texture_storage.cpp)
+	vec4 t;
+	if (tile.y <= 0.0) {
+		t = texture(TEXTURE, UV) * tint;
+	} else {
+		vec2 cp = tile.yz;
+		float mode = tile.w;
+		float nx = ceil(cp.x);
+		float ny = ceil(cp.y);
+		float N = clamp(floor(2048.0 / max(nx, ny)), 32.0, 256.0);  // pixels a copy (tiled_ground.gd per_copy)
+		vec2 q = UV * cp;  // copies
+		vec2 f = fract(q);
+		vec2 cell = floor(q);
+		f.x = mod(cell.x, 2.0) >= 1.0 ? 1.0 - f.x : f.x;  // every other copy mirrored (still seamless)
+		f.y = mod(cell.y, 2.0) >= 1.0 ? 1.0 - f.y : f.y;
+		vec2 gx = dFdx(q);
+		vec2 gy = dFdy(q);
+		float g = max(max(length(gx), length(gy)), 1e-6);
+		float k = max(1.0, 1.0 / (N * g));  // never finer than N texels a copy: the art was resized to N
+		vec4 tex = textureGrad(TEXTURE, f, gx * k, gy * k);
+		float a = tex.a;
+		vec2 dd = 2.0 * q / cp - 1.0;
+		float d = length(dd);
+		float px = 256.0 / N;  // the edges' noise is sized for 256 pixels a copy
+		vec2 X = q * N;  // the image's pixels
+		float w = N * cp.x;
+		float h = N * cp.y;
+		if (mode == 1.0) {  // round: a worn, ragged patch
+			float sd = nx * 13.0 + ny;
+			float n = nz(X * 0.012 * px, sd, 1);
+			a = clamp((0.78 + n * 0.55 - d) * 5.0, 0.0, 1.0);
+			a *= d > 0.45 ? clamp(0.75 + nz(X * 4.0 * 0.012 * px, sd, 1) * 0.6, 0.0, 1.0) : 1.0;
+		} else if (mode == 2.0 || mode == 3.0) {  // setts, plaza: laid stone breaking up toward its border
+			bool plaza = mode == 3.0;
+			float wr = nz(X * 0.006 * px, nx * 11.0 + ny, 0);
+			float reach = plaza ? 0.93 + wr * 0.05 : 0.8 + wr * 0.22;
+			a = clamp((reach - d) * (plaza ? 14.0 : 6.0), 0.0, 1.0);
+			if (d > reach - (plaza ? 0.08 : 0.3)) {
+				a *= clamp(0.6 + nz(X * 0.04 * px, nx * 5.0 + ny, 2) * 1.4, 0.0, 1.0);
+			}
+		} else if (mode >= 4.0) {  // sides, track, paved: a road's frayed verges
+			bool paved = mode == 6.0;
+			float feather = knobs.x * (paved ? 0.5 : 1.0);
+			float wander = knobs.y * (paved ? 0.35 : 1.0);
+			float crown = paved ? 1.0 : knobs.z;
+			float ruts = mode == 5.0 ? knobs.w : 0.0;
+			float sw = nx * 7.0 + ny;
+			float fw = 0.02 * px;
+			float ends = N * knob_ends;
+			float end_a = ends <= 0.0 ? 1.0 : clamp(min(X.y, h - 1.0 - X.y) / ends + nz(vec2(X.y * 0.5, 900.0) * fw, sw, 0) * 0.35, 0.0, 1.0);
+			float edge_l = w * (0.04 + wander * (nz(vec2(0.0, X.y) * fw, sw, 0) + 1.0) * 0.5);
+			float edge_r = w * (0.96 - wander * (nz(vec2(500.0, X.y) * fw, sw, 0) + 1.0) * 0.5);
+			float inside = min(X.x - edge_l, edge_r - X.x) / (w * feather);
+			a = clamp(inside, 0.0, 1.0);
+			if (inside < 1.6) {
+				a *= clamp(0.35 + nz(X * 0.045 * px, nx * 3.0 + ny * 5.0, 2) * 1.6 + inside * 0.5, 0.0, 1.0);
+			}
+			float mid = abs(X.x - w * 0.5) / (w * 0.5);
+			if (mid < 0.12) {
+				a *= mix(crown, 1.0, mid / 0.12);
+			}
+			a *= clamp(0.8 + nz(X * 3.0 * fw, sw, 0) * 0.5, 0.0, 1.0);
+			a *= end_a;
+			if (ruts > 0.0) {
+				float r = abs(mid - 0.44) / 0.06;
+				float dark = ruts * clamp(1.0 - r, 0.0, 1.0) * (0.75 + nz(vec2(X.x * 2.0, X.y * 0.3) * fw, sw, 0) * 0.5);
+				tex.rgb *= 1.0 - dark;
+			}
+		}
+		t = vec4(tex.rgb, a) * tint;
 	}
-	float a = t.a * f * snow;
-	COLOR = vec4(t.rgb * a, a);
+	float f = 1.0;
+	float dist = distance(eye, at_fade.xyz);
+	if (at_fade.w >= 0.0 && dist > at_fade.w) {
+		f = smoothstep(0.0, 1.0, 1.0 - (dist - at_fade.w) / tile.x);  // Godot's decal fade (texture_storage.cpp)
+	}
+	float alpha = t.a * f * snow;
+	COLOR = vec4(t.rgb * alpha, alpha);
 }
 """
 
@@ -102,6 +216,10 @@ func attach(mat: Resource, height: Callable) -> void:
 	sh.code = CANVAS
 	_mat.shader = sh
 	_mat.set_shader_parameter(&"snow", _snow)
+	_mat.set_shader_parameter(&"edge_noise", edge_noise())
+	var kn: Dictionary = preload("res://scripts/terrain.gd")._tiled_knobs()
+	_mat.set_shader_parameter(&"knobs", Vector4(kn["feather"], kn["wander"], kn["crown"], kn["ruts"]))
+	_mat.set_shader_parameter(&"knob_ends", float(kn["ends"]))
 	var texs: Array = []
 	for l in LEVELS:
 		var vp := SubViewport.new()
@@ -206,7 +324,7 @@ static func _span(level: Array, over: float) -> float:
 const QUAD_FORMAT := RenderingServer.ARRAY_FLAG_USE_2D_VERTICES | (RenderingServer.ARRAY_CUSTOM_RGBA_FLOAT << RenderingServer.ARRAY_FORMAT_CUSTOM0_SHIFT) | (RenderingServer.ARRAY_CUSTOM_RGBA_FLOAT << RenderingServer.ARRAY_FORMAT_CUSTOM1_SHIFT)
 func _draw_one(s: Decal) -> void:
 	var id := s.get_instance_id()
-	if not s.is_inside_tree() or not s.is_visible_in_tree() or s.texture_albedo == null:
+	if not s.is_inside_tree() or not s.is_visible_in_tree() or s.texture_albedo == null or (s.texture_albedo.get_script() == TiledGround and s.texture_albedo.get("art") == null):
 		_forget(id)
 		return
 	var held: Array = _items.get(id, [])
@@ -227,19 +345,26 @@ func _draw_one(s: Decal) -> void:
 	var tint := s.modulate
 	tint.a *= s.albedo_mix
 	var fade := Color(g.origin.x, g.origin.y, g.origin.z, s.distance_fade_begin if s.distance_fade_enabled else -1.0)
+	var tex: Texture2D = s.texture_albedo
 	var flen := Color(maxf(s.distance_fade_length, 0.001), 0.0, 0.0, 0.0)
+	if tex.get_script() == TiledGround:  # W3: its art repeated and worn in the canvas shader, no image of its own
+		var cp: Vector2 = tex.get("copies")
+		flen.g = cp.x
+		flen.b = cp.y
+		flen.a = float(TiledGround.EDGES.get(String(tex.get("edge")), 0))
+		tex = tex.get("art")
 	var arrays := []
 	arrays.resize(RenderingServer.ARRAY_MAX)
 	arrays[RenderingServer.ARRAY_VERTEX] = PackedVector2Array([c - hx - hz, c + hx - hz, c + hx + hz, c - hx + hz])
 	arrays[RenderingServer.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
 	arrays[RenderingServer.ARRAY_COLOR] = PackedColorArray([tint, tint, tint, tint])
 	arrays[RenderingServer.ARRAY_CUSTOM0] = PackedFloat32Array([fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a])
-	arrays[RenderingServer.ARRAY_CUSTOM1] = PackedFloat32Array([flen.r, 0, 0, 0, flen.r, 0, 0, 0, flen.r, 0, 0, 0, flen.r, 0, 0, 0])
+	arrays[RenderingServer.ARRAY_CUSTOM1] = PackedFloat32Array([flen.r, flen.g, flen.b, flen.a, flen.r, flen.g, flen.b, flen.a, flen.r, flen.g, flen.b, flen.a, flen.r, flen.g, flen.b, flen.a])
 	arrays[RenderingServer.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
 	var mesh := RenderingServer.mesh_create()
 	RenderingServer.mesh_add_surface_from_arrays(mesh, RenderingServer.PRIMITIVE_TRIANGLES, arrays, [], {}, QUAD_FORMAT)
 	RenderingServer.canvas_item_set_z_index(item, clampi(roundi(s.sorting_offset), RenderingServer.CANVAS_ITEM_Z_MIN, RenderingServer.CANVAS_ITEM_Z_MAX))  # a verge (-1) under its track
-	RenderingServer.canvas_item_add_mesh(item, mesh, Transform2D.IDENTITY, Color.WHITE, s.texture_albedo.get_rid())
+	RenderingServer.canvas_item_add_mesh(item, mesh, Transform2D.IDENTITY, Color.WHITE, tex.get_rid() if tex else RID())
 	_items[id] = [item, mesh]
 
 

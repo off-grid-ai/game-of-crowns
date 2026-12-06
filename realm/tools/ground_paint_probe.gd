@@ -15,11 +15,16 @@ extends SceneTree
 ##  5. vegetation inside paved footprints: every kept scene's plants and trees (woods, towns, farms, roadside, dressing,
 ##     grass) counted inside each kept town's square; with `--baseline=<dir>` (a bake before this change) the counts
 ##     must be equal, town by town; a baseline from another tree is its counts as JSON (the ground's paint never decides where anything grows).
+##  6. W3, tiling in the paint: terrain.tiled() hands back a TiledGround (its art and numbers, no pixels), every edge a
+##     caller asks for has its own way in the canvas shader (tiled_ground.gd EDGES, ground_paint.gd CANVAS), a stamp
+##     holding one is painted with its art, and the census counts the bake's stamps whose ground is still an image
+##     (a tiled image drawn and kept) against those holding a TiledGround: after W3, none an image.
 ##   cd realm && godot --headless --path . -s tools/ground_paint_probe.gd [-- --baked=res://baked/ --baseline=<dir or counts.json>]
 ##   -> "GROUND-PAINT fails=0"
 const T := preload("res://scripts/terrain.gd")
 const GroundPaint := preload("res://scripts/ground_paint.gd")
 const PaintStamp := preload("res://scripts/paint_stamp.gd")
+const TiledGround := preload("res://scripts/tiled_ground.gd")
 const Land3D := preload("res://scripts/land3d.gd")
 const Fields := preload("res://scripts/countryside.gd")
 
@@ -115,6 +120,8 @@ func _run() -> void:
 	# 3. The census of the bake's kept ground.
 	var drawn := 0
 	var stamped := 0
+	var tiled_n := 0  # stamps whose ground is a TiledGround (W3)
+	var imaged := 0  # stamps whose ground is an image (a tiled image drawn and kept before W3)
 	var files := 0
 	for kind in ["towns", "painted", "roadside", "farms"]:
 		var dir := baked.path_join(kind)
@@ -129,18 +136,44 @@ func _run() -> void:
 			var node := ps.instantiate()
 			files += 1
 			for d in node.find_children("*", "Decal", true, false):
+				var dt: Texture2D = (d as Decal).texture_albedo
+				if dt and dt.get_script() == TiledGround:
+					tiled_n += 1
+				elif dt and dt.get_width() > 8:
+					imaged += 1
 				if d.get_script() == PaintStamp:
 					stamped += 1
 				elif (d as Decal).layers != 0 and (d as Decal).cull_mask == T.GROUND_LAYER:
 					drawn += 1
 			node.free()
-	print("GROUND-PAINT census %s: %d scenes, ground Decals drawn %d, stamps %d" % [baked, files, drawn, stamped])
+	print("GROUND-PAINT census %s: %d scenes, ground Decals drawn %d, stamps %d; grounds tiled in the paint %d, as images %d" % [baked, files, drawn, stamped, tiled_n, imaged])
+	# 6. W3: the tiled ground is numbers, tiled in the canvas shader.
+	var tg: Texture2D = terrain.tiled("res://assets/ground/terrain3d/dirt-paint.png", 3.0, 7.5, "track")
+	_check(tg != null and tg.get_script() == TiledGround and tg.get("art") != null and Vector2(tg.get("copies")) == Vector2(3.0, 7.5), "terrain.tiled is a TiledGround: its art and its copies, no image drawn")
+	var asked := {}
+	var re := RegEx.create_from_string("tiled(?:_ready|_soon)?\\([^\\n]*?,\\s*\"(\\w+)\"\\)")  # an edge given as a call's own argument
+	for f in DirAccess.get_files_at("res://scripts"):
+		if f.ends_with(".gd"):
+			for m in re.search_all(FileAccess.get_file_as_string("res://scripts/" + f)):
+				asked[m.get_string(1)] = f
+	for e in ["round", "setts", "plaza", "sides", "track", "paved", preload("res://scripts/land_use.gd").field_edge()]:
+		asked[e] = asked.get(e, "data")
+	for e in asked:
+		_check(TiledGround.EDGES.has(e) and (TiledGround.EDGES[e] == 0 or GroundPaint.CANVAS.contains("mode == %d.0" % TiledGround.EDGES[e]) or (TiledGround.EDGES[e] >= 4 and GroundPaint.CANVAS.contains("mode >= 4.0"))), "edge \"%s\" (%s) has its way in the canvas shader" % [e, asked[e]])
+	var tparent := Node3D.new()
+	root.add_child(tparent)
+	var ts: Decal = terrain.paint(tparent, tg, Vector3(5, 0, 5), Vector2(1.0, 2.5))
+	while painter.waiting() > 0:
+		await process_frame
+	_check(painter.painted() == n, "a stamp holding a tiled ground is painted (%d painted, %d before it)" % [painter.painted(), n - 1])
+	ts.queue_free()
+	await process_frame
 	# 4. Snow per region. The decals' way (main 99013177): each registered decal's mix times k, laid one by one over the
 	# snowy land; the painter's: each stamp's alpha times the one `snow` uniform (CANVAS), composited, laid once.
 	terrain.paint_snow(1.0)
 	var k := 1.0 - T.PAINT_SNOW
 	_check(is_equal_approx(GroundPaint._snow, k), "winter's full cover thins the paint by %.2f (terrain.paint_snow -> GroundPaint.snow): %.2f" % [k, GroundPaint._snow])
-	_check(GroundPaint.CANVAS.count("* snow") == 1 and GroundPaint.CANVAS.contains("float a = t.a * f * snow;"), "the canvas thins each stamp's mix by the snow once (no second thinning, none missed)")
+	_check(GroundPaint.CANVAS.count("* snow") == 1 and GroundPaint.CANVAS.contains("t.a * f * snow;"), "the canvas thins each stamp's mix by the snow once (no second thinning, none missed)")
 	terrain.paint_snow(0.0)
 	_check(is_equal_approx(GroundPaint._snow, 1.0), "no snow lying: the paint at its own mix")
 	var regions := {  # region -> the stamps' mixes stacked over it (street over verge, a yard's fallow, a field's strip)
