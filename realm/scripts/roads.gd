@@ -740,9 +740,7 @@ func _bush_made(who: StringName) -> void:
 	var HouseBuilder := preload("res://scripts/house_builder.gd")
 	var builder = HouseBuilder.new()
 	builder.bake_ahead(BUSH)
-	var ahead: Dictionary = HouseBuilder._ahead
-	while ahead.has(BUSH) and not WorkerThreadPool.is_task_completed(int(ahead[BUSH][0])):
-		await PerfTools.next_frame(who)
+	await HouseBuilder.ahead_done(BUSH, who)
 	if _bush == null:
 		_bush = builder.bake_path(BUSH)
 	_bush_ticket = null  # the bake holds its own arrays now (house_builder.gd _baked)

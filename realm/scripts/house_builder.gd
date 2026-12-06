@@ -407,16 +407,16 @@ func bake_path(path: String) -> ArrayMesh:
 
 func _bake_lods(path: String) -> ImporterMesh:
 	bake_ahead(path)
-	var job: Array = _ahead[path]
+	var job: RefCounted = _ahead[path]
 	_ahead.erase(path)
-	WorkerThreadPool.wait_for_task_completion(int(job[0]))
-	return job[1][0]  # plain arrays: each caller's copy is handed to the renderer on the main thread (_once)
+	job.wait()
+	return job.result  # plain arrays: each caller's copy is handed to the renderer on the main thread (_once)
 
 
 ## A model's bake started ahead (dressing.gd warm, as the realm boots): its pieces gathered into one mesh here on
 ## the main thread, then indexed and given its detail levels (SurfaceTool.index, meshoptimizer's generate_lods: the
 ## dear part, fps6) on Godot's worker threads; bake_path finishes it when first asked, waiting only if it isn't done.
-static var _ahead := {}  # path -> [worker task, [ImporterMesh when done]]
+static var _ahead := {}  # path -> its bake's Jobs ticket (jobs.gd start; its result the ImporterMesh)
 func bake_ahead(path: String) -> void:
 	if _baked.has("path:" + path) or _ahead.has(path):
 		return
@@ -424,8 +424,14 @@ func bake_ahead(path: String) -> void:
 	var surfs := []
 	for s in mesh.get_surface_count():
 		surfs.append([mesh.get_surface_arrays(s).duplicate(), mesh.get_surface_material(s)])
-	var out := [null]
-	_ahead[path] = [preload("res://scripts/perf_tools.gd").task("house_builder", func(): out[0] = _lods_of(surfs), false, "bake " + path.get_file()), out, surfs]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
+	_ahead[path] = preload("res://scripts/jobs.gd").start("house_builder", _lods_of.bind(surfs), "bake " + path.get_file())  # the ticket holds its payload till after the wait (Jobs.HELD)
+
+
+## Waits a frame at a time (its resumes tallied as `wait_as`) until the bake started ahead for `path` has its detail
+## levels made; at once when none is out. bake_path then only takes the finished bake (land_use.gd, roads.gd warm-ups).
+static func ahead_done(path: String, wait_as: StringName) -> void:
+	while _ahead.has(path) and not (_ahead[path] as RefCounted).done():
+		await preload("res://scripts/perf_tools.gd").next_frame(wait_as)
 
 
 ## The surfaces indexed (the detail levels work on indexed triangles: shared corners once) and given Godot's generated

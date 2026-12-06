@@ -251,10 +251,8 @@ func _warm_up() -> void:
 		if ResourceLoader.exists(path):
 			builder.bake_ahead(path)  # its pieces gathered here (the file already read), its detail levels on a worker
 			await PerfTools.next_frame(&"land_use:warm")
-	var ahead: Dictionary = HouseBuilder._ahead
 	for path in bakes:
-		while ahead.has(path) and not WorkerThreadPool.is_task_completed(int(ahead[path][0])):
-			await PerfTools.next_frame(&"land_use:warm")
+		await HouseBuilder.ahead_done(path, &"land_use:warm")
 	_warm = WARM_DONE
 
 
