@@ -23,7 +23,6 @@ scripts/towns.gd:walk-in-frame
 scripts/villagers.gd:walk-in-frame
 scripts/wear.gd:walk-in-frame
 scripts/army_bar.gd:private-reach
-scripts/army_field.gd:pace-by-hand
 scripts/army_field.gd:private-reach
 scripts/autoplay.gd:private-reach
 scripts/battle_orders_bar.gd:private-reach
@@ -47,7 +46,6 @@ scripts/land_use.gd:pace-by-hand
 scripts/land_use.gd:private-reach
 scripts/lore.gd:private-reach
 scripts/moment_banner.gd:private-reach
-scripts/mover.gd:pool-by-hand
 scripts/nav_world.gd:private-reach
 scripts/news_chips.gd:private-reach
 scripts/npc_mind.gd:private-reach
@@ -77,6 +75,5 @@ scripts/walls.gd:private-reach
 scripts/countryside.gd:pool-via-perftools
 scripts/kept.gd:pool-via-perftools
 scripts/land3d.gd:pool-via-perftools
-scripts/mover.gd:pool-via-perftools
 scripts/roads.gd:pool-via-perftools
 scripts/roadside.gd:pool-via-perftools

@@ -217,7 +217,7 @@ class RouteAsk extends RefCounted:
 
 static var _waiting: Array = []  # asks not yet sent: the next batch
 static var _batch: Array = []  # the batch on the worker now
-static var _batch_task := -1
+static var _batch_job: RefCounted = null  # the batch's Jobs ticket while it is out
 
 
 ## Asks the route from `from` to `to` on a worker (path_landed's when `landed`); null when the map can't answer it yet
@@ -245,11 +245,10 @@ static func ask_on(kind: StringName, from: Vector3, to: Vector3, landed := false
 ## Each frame (the SceneTree's process_frame): the batch back from the worker collected (its asks marked done), and
 ## the asks waiting since sent as the next batch. Never waits on a task still running.
 static func _pump() -> void:
-	if _batch_task >= 0:
-		if not WorkerThreadPool.is_task_completed(_batch_task):
+	if _batch_job != null:
+		if not _batch_job.done():
 			return
-		WorkerThreadPool.wait_for_task_completion(_batch_task)
-		_batch_task = -1
+		_batch_job = null
 		for a: RouteAsk in _batch:
 			a.done = true
 		_batch = []
@@ -257,7 +256,7 @@ static func _pump() -> void:
 		return
 	_batch = _waiting  # one given up (forget) was taken off it
 	_waiting = []
-	_batch_task = preload("res://scripts/perf_tools.gd").task("mover", _answer_all.bind(_batch), false, "routes")
+	_batch_job = preload("res://scripts/jobs.gd").start("mover", _answer_all.bind(_batch), "routes")
 
 
 ## On the worker: each ask of the batch answered in turn.

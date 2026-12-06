@@ -482,8 +482,7 @@ func _lay_open_grid() -> void:
 			keys.append(c)
 			pts.append(Vector2(w.x, w.z))
 			if pts.size() >= batch:
-				while not ViewTier.spend_ok(&"battle"):
-					await PerfTools.next_frame(&"battle:cells")
+				await ViewTier.pace(&"battle", &"battle:cells", true)
 				if not is_inside_tree() or cells == null:
 					return
 				_grid_add(keys, pts)
