@@ -190,7 +190,7 @@ func set_season(name: String, towns: Array = [], settle := 10.0) -> void:
 	# settle, never in a frame; a tree with its own turn (assets.json woods.kit.seasons) takes that instead. One tween
 	# drives them all (H4, G3/G6: it was three tweens a material, every one stepped by Godot each frame of the settle,
 	# each writing its colour, turn and cut-out whether it moved or not); a material's part that doesn't change this
-	# season is never written, and its turn textures are redrawn only when their 8-bit colour moves (Forest.set_turn).
+	# season is never written, and its turn parameter only when its 8-bit colour moves (Forest.set_turn, leaf_material.gd).
 	var leaves: Array = []  # [material, albedo from, to, turn from, to, scissor from, to]
 	for mat in Forest.marked:
 		var was: Color = mat.get_meta("turn", Color(0, 0, 0, 0))
@@ -208,7 +208,7 @@ func set_season(name: String, towns: Array = [], settle := 10.0) -> void:
 	_leaf_turn = create_tween()
 	_leaf_turn.tween_method(func(t: float):
 		for l: Array in leaves:
-			var mat: BaseMaterial3D = l[0]
+			var mat: LeafMaterial = l[0]
 			if not is_instance_valid(mat):
 				continue
 			if l[1] != l[2]:
@@ -240,8 +240,9 @@ func set_season(name: String, towns: Array = [], settle := 10.0) -> void:
 ## Snow on a leaf material (snow_leaf.gdshader as its next pass, cut by the leaf's own texture, on what faces
 ## the sky), on in a snowy season; one pass per leaf material, kept for when the snow comes back.
 const SNOW_LEAF := preload("res://scripts/snow_leaf.gdshader")
+const LeafMaterial := preload("res://scripts/leaf_material.gd")  # every leaf (forest.gd leaves): albedo, cut-out and turn as shader parameters
 var _leaf_passes := {}
-func _leaf_snow(mat: BaseMaterial3D, on: bool) -> void:
+func _leaf_snow(mat: LeafMaterial, on: bool) -> void:
 	if not on:
 		if mat.next_pass and _leaf_passes.get(mat) == mat.next_pass:
 			mat.next_pass = null
@@ -250,7 +251,7 @@ func _leaf_snow(mat: BaseMaterial3D, on: bool) -> void:
 		var p := ShaderMaterial.new()
 		p.shader = SNOW_LEAF
 		p.set_shader_parameter("albedo_tex", mat.albedo_texture)
-		p.set_shader_parameter("alpha_cut", mat.alpha_scissor_threshold if mat.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR else 0.5)
+		p.set_shader_parameter("alpha_cut", mat.alpha_scissor_threshold if mat.cut else 0.5)
 		p.set_shader_parameter("cover", Data.num("weather", "leaves.cover", 0.8))
 		var sc: Array = Data.value("ground", "winter.snow", [0.66, 0.7, 0.79])
 		p.set_shader_parameter("snow_col", Color(float(sc[0]), float(sc[1]), float(sc[2])))  # the land's snow colour, on the leaves too

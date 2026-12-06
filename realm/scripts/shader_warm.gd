@@ -34,6 +34,8 @@ const SHADERS := [
 	"res://scripts/army_banner.gdshader", "res://scripts/army_bar.gdshader", "res://scripts/army_blot.gdshader",
 	"res://scripts/army_vat.gdshader", "res://scripts/banner_cloth.gdshader", "res://scripts/charred.gdshader",
 	"res://scripts/cloth_dye.gdshader", "res://scripts/crowd_vat.gdshader", "res://scripts/head_only.gdshader",
+	"res://scripts/leaf.gdshader", "res://scripts/leaf_cut.gdshader", "res://scripts/leaf_near.gdshader",
+	"res://scripts/leaf_cut_near.gdshader", "res://scripts/leaf_cut_maps.gdshader", "res://scripts/leaf_cut_near_maps.gdshader",
 	"res://scripts/outline.gdshader", "res://scripts/plant_wind.gdshader", "res://scripts/plant_wind_solid.gdshader",
 	"res://scripts/snow.gdshader", "res://scripts/snow_leaf.gdshader", "res://scripts/stone_block.gdshader",
 	"res://scripts/stylized_fire.gdshader", "res://scripts/team_colour.gdshader", "res://scripts/terrain.gdshader",

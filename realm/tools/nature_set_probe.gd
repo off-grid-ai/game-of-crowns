@@ -121,10 +121,10 @@ func _run() -> void:
 	var pine_ok := false
 	for mesh: Mesh in meshes:
 		for si in mesh.get_surface_count():
-			var mat := mesh.surface_get_material(si) as BaseMaterial3D
+			var mat = mesh.surface_get_material(si)  # a leaf is a LeafMaterial (forest.gd leaves), a trunk a BaseMaterial3D
 			if mat == null:
 				continue
-			var n := mat.resource_name
+			var n: String = mat.resource_name
 			for o in OLD_MATS:
 				if n.begins_with(o):
 					old.append(n)

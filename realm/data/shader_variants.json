@@ -297,19 +297,10 @@
       "features": 2048,
       "flags": 65538,
       "set": {
-        "cull_mode": 2
-      },
-      "seen": "res://assets/meshy/nt_bush/nt_bush.glb"
-    },
-    {
-      "class": "StandardMaterial3D",
-      "features": 2048,
-      "flags": 65538,
-      "set": {
         "cull_mode": 2,
         "distance_fade_mode": 2
       },
-      "seen": "res://assets/meshy/nt_bush/nt_bush.glb"
+      "seen": "res://baked/models/castle_cypress_whole_bea09102756b.res"
     },
     {
       "class": "StandardMaterial3D",
@@ -320,40 +311,7 @@
         "transparency": 2,
         "distance_fade_mode": 2
       },
-      "seen": "res://assets/nature/CommonTree_1.gltf"
-    },
-    {
-      "class": "StandardMaterial3D",
-      "features": 2048,
-      "flags": 65538,
-      "set": {
-        "cull_mode": 2,
-        "transparency": 2
-      },
-      "seen": "res://assets/nature/CommonTree_1.gltf"
-    },
-    {
-      "class": "StandardMaterial3D",
-      "features": 2082,
-      "flags": 65538,
-      "set": {
-        "cull_mode": 2,
-        "transparency": 2,
-        "roughness_texture_channel": 1,
-        "distance_fade_mode": 2
-      },
-      "seen": "res://assets/realistic/pines/pine_big_1.gltf"
-    },
-    {
-      "class": "StandardMaterial3D",
-      "features": 2082,
-      "flags": 65538,
-      "set": {
-        "cull_mode": 2,
-        "transparency": 2,
-        "roughness_texture_channel": 1
-      },
-      "seen": "res://assets/realistic/pines/pine_big_1.gltf"
+      "seen": "res://baked/models/orchard_tree_1_whole_bea09102756b.res"
     },
     {
       "class": "StandardMaterial3D",
