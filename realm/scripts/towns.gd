@@ -329,7 +329,7 @@ func _revive(id: int) -> void:
 	for m in pointing:
 		root.set_meta(m, TownStore.nodes(pointing[m], root))
 	copy.free()
-	relight(root)  # the fires the shell put out (_put_out)
+	await relight(root, _pace_alone)  # the fires the shell put out (_put_out), one a step on the pot
 	await _pace_alone()
 	if is_instance_valid(root):
 		terrain.season_on(root)
@@ -1348,7 +1348,7 @@ const TownGround := preload("res://scripts/town_ground.gd")  # each baked town's
 func _readied(node: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_step_at = Time.get_ticks_usec()  # the read waited frames; this frame's step starts now
 	await imprint(node, TownStore.at_of(c))
-	relight(node)
+	await relight(node, _pace)
 	await _pace()
 	_reown(node, c, house)
 	await _pace()
@@ -3091,9 +3091,15 @@ func _light_one(root: Node3D, fire: Array) -> void:
 		root.get_child(i).add_to_group("town_fires")  # a shell puts them out, revive lights them again (_shell, _revive)
 
 
-## A town read back from its file lit again: every fire it noted when built (_kindle).
-func relight(root: Node3D) -> void:
+## A town read back from its file lit again: every fire it noted when built (_kindle), one a step on `pace` (a
+## dozen hearths and chimneys, a GPU emitter each, lit in one step held the frame: gate r6, build@towns.gd:1352 67 ms
+## inside resume.towns:377 93 ms; ISSUES T6). Without `pace`, all at once.
+func relight(root: Node3D, pace := Callable()) -> void:
 	for f in root.get_meta("fires", []):
+		if pace.is_valid():
+			await pace.call()
+			if not is_instance_valid(root):
+				return
 		_light_one(root, f)
 
 
