@@ -12,6 +12,8 @@ extends RefCounted
 const Data := preload("res://scripts/data.gd")
 const Batch := preload("res://scripts/batch.gd")
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (warm's node reads)
+const PerfTools := preload("res://scripts/perf_tools.gd")
 
 ## On the one cache (cache.gd), each let go once what it describes is freed (stale), never by age: a town's outlines
 ## missed are walked again on the main thread (outlines), a mesh's foot and cells on a worker.
@@ -48,6 +50,66 @@ static func outlines(root: Node3D, terrain: Node3D = null) -> Dictionary:
 
 
 const CELL := 1.0  # the outlines' lookup grid, town units: a point is tested only against the outlines over its cell
+
+
+## A town's outlines made ready before a stage asks them many times (town_scenes.gd: the square's census, its open
+## spots): nothing when the kept ones still hold; else the node reads here, a piece at a time on the frame's pot, and
+## the mesh work (feet, cells, outlines, the lookup grid) on a worker, the caller waiting a frame at a time. Read in
+## the ask's frame instead, a town just arrived walked whole on the main thread (gate r6: town_scenes.square 93-189 ms,
+## anchor.stops 111 ms in towns.read; ISSUES T5). The same outlines as outlines() reads.
+static var _warming := PackedInt64Array()  # town root instance ids whose outlines are being read for warm()
+static func warm(root: Node3D, terrain: Node3D = null) -> void:
+	if root == null or not is_instance_valid(root) or not root.visible:
+		return
+	var id := root.get_instance_id()
+	while id in _warming:  # another stage is reading this town: its read serves both
+		await PerfTools.next_frame(&"nav_ground.warm")
+		if not is_instance_valid(root):
+			return
+	var sig := layout(root)
+	var kept: Array = _cache.get_or(id, [])
+	if not kept.is_empty() and kept[0] == sig:
+		return
+	_warming.append(id)
+	var life: Node3D = root.get_node_or_null("Life")
+	var K: Dictionary = Data.value("towns", "nav", {})
+	var to_town := root.global_transform.affine_inverse()
+	var entries: Array = []
+	var meshes := {}
+	var out := {"town": [], "life": []}
+	var todo: Array = []
+	var life_shown := is_instance_valid(life) and life.visible  # snap leaves out a hidden piece and all under it
+	if not kept.is_empty() and kept[0][0] == sig[0] and kept[0][2] == sig[2] and is_instance_valid(life):
+		out["town"] = kept[1]["town"]  # the town's own pieces unchanged: only its life read again
+		if life_shown:
+			snap(life, root, life, terrain, K, entries, meshes, false)
+			todo.append_array(life.get_children())
+	else:
+		snap(root, root, life, terrain, K, entries, meshes, false)
+		for c in root.get_children():
+			if c == life:
+				if life_shown:
+					snap(life, root, life, terrain, K, entries, meshes, false)
+					todo.append_array(life.get_children())
+			else:
+				todo.append(c)
+	for n in todo:
+		if not ViewTier.spend_ok(&"nav_ground"):
+			await PerfTools.next_frame(&"nav_ground.warm")
+			if not is_instance_valid(root):
+				_warming.remove_at(_warming.find(id))
+				return
+		if is_instance_valid(n):
+			snap(n, root, life, terrain, K, entries, meshes)
+	var task := PerfTools.task("nav_ground", func() -> void:
+		outline_from(entries, meshes, to_town, K, out)
+		out["grid"] = _grid(out), false, "town outlines")
+	while not WorkerThreadPool.is_task_completed(task):
+		await PerfTools.next_frame(&"nav_ground.warm")
+	WorkerThreadPool.wait_for_task_completion(task)
+	_warming.remove_at(_warming.find(id))
+	if is_instance_valid(root):
+		_cache.put(id, [sig, out])
 
 
 ## The outlines by the grid cells their bounds cover: cell -> [[key, outline]]. A placer asks for thousands of points
@@ -93,7 +155,9 @@ static func layout(root: Node3D) -> Array:
 			if not c.find_children("*", "Skeleton3D", true, false).is_empty():
 				continue  # an animal, a horse
 			still += 1
-	var out := [root.get_child_count(), still, int(root.get_meta("stone_walls_rev", 0))]
+	# The town's own pieces counted without its Life: a Life made, read back or put in place of another changes only
+	# the life's outlines, and counted with it every new Life walked the whole town again (gate r6, towns.read).
+	var out := [root.get_child_count() - (1 if life else 0), still, int(root.get_meta("stone_walls_rev", 0))]
 	_layout.put(root.get_instance_id(), [now, out, counts])
 	return out
 
