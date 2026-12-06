@@ -1,5 +1,5 @@
 {
-  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes. Play-frame budgets (pan, battle; frames from the realm's first full draw on): frame ms p50 and p90, process_ms p90 (Godot's TIME_PROCESS: the slowest process+draw step in each second), and smooth = % of play time in frames <= 16.7 ms, a floor ({\"min\": x}).",
+  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes. Play-frame budgets (pan, battle; frames from the realm's first full draw on): frame ms p50 and p90 and smooth = % of play time in frames <= 16.7 ms, a floor ({\"min\": x}). Runs have vsync off (common.sh; GOC_GATE_VSYNC=1 turns it on): on Wayland Godot fakes vsync by waiting on the main thread, which is noise, not the game. No process_ms budget: it is the engine's max per second, so one spike a second sets it; frame p50/p90 and smooth measure what a player feels.",
   "runs": {
     "title": {
       "video_mb": 1397,
@@ -16,7 +16,6 @@
       "script_errors": 0,
       "frame_p50_ms": 16.7,
       "frame_p90_ms": 33.3,
-      "process_p90_ms": 16.0,
       "smooth": {
         "min": 80
       }
@@ -29,7 +28,6 @@
       "script_errors": 0,
       "frame_p50_ms": 16.7,
       "frame_p90_ms": 33.3,
-      "process_p90_ms": 16.0,
       "smooth": {
         "min": 80
       }
@@ -43,11 +41,9 @@
     "title.video_mb": "P12: town sites behind the title ask the town life's whole ticket (~166 models, 2.05 GB r4); exact-path tickets fix it",
     "pan.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 18.6 -> 18.6; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
     "pan.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 43.2 -> 40.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "pan.process_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 77.6 -> 80.3; process_ms is the engine's max over the last second, so one spike a second sets it",
     "pan.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 20.2% -> 20.8%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
     "battle.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 16.6 -> 16.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
     "battle.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 44.5 -> 42.8 (30.3 with --disable-vsync); GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "battle.process_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 99.1 -> 106.8; process_ms is the engine's max over the last second",
     "battle.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 28.5% -> 28.5%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)"
   }
 }

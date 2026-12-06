@@ -18,7 +18,7 @@ gate_start() {  # $@: extra game args after --bridge
   eval "$($R/realm/tools/gpu_screen.sh)"
   export GOC_FRAME_LOG=$OUT/frames.tsv GOC_HAND=$OUT/hand; mkdir -p $GOC_HAND
   cd $R/realm
-  nice -n 5 ${=GODOT:-godot} --path . --display-driver wayland -- --bridge=http://127.0.0.1:$PORT "$@" > $OUT/game.log 2>&1 &
+  nice -n 5 ${=GODOT:-godot} $( [ "${GOC_GATE_VSYNC:-0}" = 1 ] || echo --disable-vsync ) --path . --display-driver wayland -- --bridge=http://127.0.0.1:$PORT "$@" > $OUT/game.log 2>&1 &
   GP=$!
   # Screen grabs on by default: the seeded budgets were measured with them running (GOC_GATE_GRAB=0 to skip).
   [ "${GOC_GATE_GRAB:-1}" = 1 ] && bash $GATE/grab.sh $GP $OUT/frames &

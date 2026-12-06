@@ -84,3 +84,10 @@ Commit only when the gate exits 0, or exits 2 and each `known_open` entry names 
 is fixed or explained in ISSUES before committing. When a known-open budget starts passing, the gate says so: take
 it out of `known_open`. Lower a memory budget when a fix lands (new peak + ~5%); never raise one to make a run pass
 without an ISSUES entry saying why.
+
+## Owner calls (2026-12-06)
+
+- Gate runs have vsync off (`common.sh`; `GOC_GATE_VSYNC=1` turns it back on). Players keep vsync; the gate measures the game, not Wayland's emulated vsync wait.
+- No `process_p90_ms` budget: it is the engine's max per second. Frame p50/p90 and `smooth` are the gauge; process_ms is still recorded.
+- Depth of field and sky stay until the frame spikes (land, towns arriving, navigation) are gone.
+- The harvest/training keeps running during gate runs; never stop it.
