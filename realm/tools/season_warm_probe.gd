@@ -61,7 +61,7 @@ func _initialize() -> void:
 	host.add_child(cam)
 	cam.make_current()
 	# 1. A realm in small: leaves of two makes (one twice), a building batch, a cut-out batch, a plain mesh.
-	var leaf := Forest.leaves(_leaf_material(), "res://assets/nature/probe.glb", "leaves") as BaseMaterial3D
+	var leaf := Forest.leaves(_leaf_material(), "res://assets/nature/probe.glb", "leaves")
 	var leaf_a := _mesh(leaf, true, false)
 	var leaf_a2 := _mesh(leaf, true, false)  # the same make as leaf_a
 	var leaf_b := _mesh(leaf, false, true)
@@ -156,6 +156,7 @@ func _leaf_material() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.resource_name = Forest.LEAF_NAMES[0] + "_probe"
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED  # as the nature set's leaves are (leaf_material.gd draws only those)
 	return m
 
 

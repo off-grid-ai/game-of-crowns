@@ -1,8 +1,8 @@
 extends SceneTree
 ## Headless proof for the hidden-spike fixes (docs/perf/spikes-hidden.md): code paths, not timings.
 ##   godot --headless --path . -s tools/hidden_probe.gd
-## 1. H4 season: a leaf turn stepped over a 10 s settle at 60 fps redraws its two textures only when the 8-bit colour
-##    moves (Forest.set_turn), and lands on the same colour as before.
+## 1. H4 season: a leaf turn stepped over a 10 s settle at 60 fps writes its turn parameter only when the 8-bit colour
+##    moves (Forest.set_turn; no texture since proposal 15), and lands on the same colour as before.
 ## 2. H2 fps meter: the scene count of 30,000 people is spread over frames by the frame's budget and gives the same
 ##    count as one pass (G4).
 ## 3. H1 pool: the lanes our low-priority tasks may take, the play nav cap, and what stays free for the engine's
@@ -11,11 +11,13 @@ extends SceneTree
 func _initialize() -> void:
 	await process_frame
 	var fails := 0
-	# 1. season turn
+	# 1. season turn: a leaf (forest.gd leaves, leaf_material.gd) takes its turn as a shader parameter, written only
+	# when its 8-bit colour moves; no texture is drawn at all (proposal 15: there was a detail layer of two textures).
 	var Forest := load("res://scripts/forest.gd")
-	var mat := StandardMaterial3D.new()
-	mat.detail_albedo = Forest._flat(Color.BLACK)
-	mat.detail_mask = Forest._flat(Color.BLACK)
+	var src := StandardMaterial3D.new()
+	src.resource_name = "Leaves_probe"
+	src.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mat: ShaderMaterial = Forest.leaves(src, "res://assets/nature/probe.glb", "leaves")
 	Forest.set_turn(mat, Color(0, 0, 0, 0))
 	var w0: int = Forest.turn_writes
 	var was := Color(0.80, 0.55, 0.20, 0.0)
@@ -24,9 +26,13 @@ func _initialize() -> void:
 	for i in steps + 1:
 		Forest.set_turn(mat, was.lerp(goal, float(i) / steps))
 	var writes: int = Forest.turn_writes - w0
-	var img_col: Color = (mat.detail_mask as GradientTexture2D).gradient.get_color(0)
-	var ok1: bool = writes < steps and Color(img_col.r, img_col.r, img_col.r).to_rgba32() == Color(goal.a, goal.a, goal.a).to_rgba32()  # the same 8-bit pixel
-	print("%s season: %d set_turn calls over the settle, %d texture redraws (before: %d); last mask %.3f, goal %.3f (same 8-bit texel)" % ["PASS" if ok1 else "FAIL", steps + 1, writes, 2 * (steps + 1), img_col.r, goal.a])
+	var got: Color = mat.get_shader_parameter("turn")
+	var textures := 0
+	for u: Dictionary in mat.shader.get_shader_uniform_list():
+		if mat.get_shader_parameter(u["name"]) is Texture2D and String(u["name"]) != "texture_albedo":
+			textures += 1
+	var ok1: bool = writes < steps and got.to_rgba32() == goal.to_rgba32() and textures == 0  # the same 8-bit colour
+	print("%s season: %d set_turn calls over the settle, %d turn writes (a parameter; textures redrawn: 0, was up to %d), last %s, goal %s (same 8-bit colour)" % ["PASS" if ok1 else "FAIL", steps + 1, writes, 2 * (steps + 1), got, goal])
 	fails += 0 if ok1 else 1
 	# 2. fps meter count, sliced
 	var Meter := load("res://scripts/fps_meter.gd")
