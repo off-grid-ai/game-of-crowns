@@ -1,11 +1,12 @@
 extends Node3D
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const Jobs := preload("res://scripts/jobs.gd")  # a chunk made a node on a worker (a Jobs ticket, polled from _process)
 const PerfTools := preload("res://scripts/perf_tools.gd")
 ## The realm outside the towns, built once and saved (Mac, 2026-11-19: play only loads it). One layer of what stands
 ## still on the land (the woods, the wild cover) is cut into CELL-square chunks of the map, each a Godot PackedScene kept
 ## through kept.gd (tools/bake.gd makes them; a land never baked is made once and kept in the player's copy). Play
 ## streams them by distance: Jobs reads a chunk on its loader threads (Jobs.request), a
-## WorkerThreadPool task makes it a node off the tree (instantiate, its batches filled, settled on the graded ground,
+## worker (a Jobs ticket) makes it a node off the tree (instantiate, its batches filled, settled on the graded ground,
 ## the edits replayed), and it joins the tree on the one frame budget (ViewTier.spend_ok). Nothing is built in play.
 ##
 ## A chunk holds batches (batch.gd: each keeps where its copies stand), packed with an empty MultiMesh and no mesh: its
@@ -184,8 +185,7 @@ func _exit_tree() -> void:
 	for c in _chunks:
 		var ch: Dictionary = _chunks[c]
 		if ch["state"] == MAKING:
-			WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
-			ch.erase("scene")
+			(ch["task"] as Jobs.Ticket).wait()
 			_drop_made(ch)
 
 
@@ -274,13 +274,12 @@ func _step(c: Vector2i, ch: Dictionary) -> void:
 			ch["edits_done"] = edits.size()
 			ch["regrade"] = []
 			ch["out"] = []
-			ch["task"] = preload("res://scripts/perf_tools.gd").task("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
-			ch["scene"] = scene  # held past the task's wait, let go after it (kept.gd _held: a scene freed inside the wait deadlocks)
+			# The ticket holds its payload (the scene) past the wait, let go after it on the main thread (a scene freed
+			# inside the pool's wait deadlocks: Jobs.Ticket, kept.gd _held).
+			ch["task"] = Jobs.start("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), "chunk %s %s" % [layer, c])
 			ch["state"] = MAKING
 		MAKING:
-			if WorkerThreadPool.is_task_completed(int(ch["task"])):
-				WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
-				ch.erase("scene")
+			if (ch["task"] as Jobs.Ticket).done():
 				ch["state"] = MADE
 		MADE:
 			if not ch.get("want", false):
