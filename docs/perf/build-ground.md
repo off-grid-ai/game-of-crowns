@@ -143,7 +143,7 @@ it for an hour).
 
 - **Snow (side_winter_d24).** Snow-cover fraction per region (12 regions, luma > 0.42 and bluish; snowfrac.sh),
   main vs this branch on the same world: d24 every region within 0.0005 (largest r0c2 0.0147 vs 0.0151), d9 every
-  region within 0.0004; item 1 alone (425f17ab) within 0.0103 at d24, 0.0012 at d9. The earlier loss was the reign's
+  region within 0.0004; item 1 alone (425f17ab) within 0.0103 at d24, 0.0012 at d9. With the finer levels (76eb7981) no region loses snow: d24 r0c0 0.1274 -> 0.1387 (more), the rest within 0.006; d9 within 0.0007. The earlier loss was the reign's
   weather and haze, not the paint. Kept in ground_paint_probe (each stamp thinned once by the snow; cover per kind).
 - **Trees in the square (side_summer_d9).** On the held world, main's own frame has the same trees in Kingsmere's
   market (the town was sacked in winter 305: the reign's state, both builds). Counted from the bakes, headless:
