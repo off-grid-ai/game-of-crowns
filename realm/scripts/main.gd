@@ -1259,8 +1259,7 @@ static func _changed(d: Dictionary, keys: Array) -> bool:
 
 ## The next step in this frame while ViewTier's budget lasts, else in the next.
 func _sync_step() -> void:
-	if not preload("res://scripts/view_tier.gd").spend_ok(&"main.sync"):
-		await PerfTools.next_frame(&"main:sync")
+	await preload("res://scripts/view_tier.gd").pace(&"main.sync", &"main:sync")
 
 
 func _sync_pass(d: Dictionary) -> void:

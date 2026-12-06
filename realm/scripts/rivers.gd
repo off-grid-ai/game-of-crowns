@@ -74,8 +74,7 @@ func build(terrain: Node3D) -> void:
 		var t0 := Time.get_ticks_usec()
 		_lay(plans[i], surfs[i])
 		PerfTools.add("rivers.make", Time.get_ticks_usec() - t0)
-		if not ViewTier.spend_ok(&"rivers"):
-			await PerfTools.next_frame(&"rivers")
+		await ViewTier.pace(&"rivers", &"rivers")
 	# Land graded later (a town's square, a plot) keeps the water on it: the rivers there are laid on the land again,
 	# only their rims inside the graded ground, on the frame's budget.
 	if terrain and terrain.has_signal("ground_changed"):

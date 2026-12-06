@@ -288,8 +288,7 @@ func _raise(key: String, w: Array) -> void:
 ## lowered meanwhile (_lower marks its root, or it is gone): its building stops.
 var _raising := false
 func _step(root: Node3D) -> bool:
-	if not ViewTier.spend_ok(&"decisions"):
-		await PerfTools.next_frame(&"decisions")
+	await ViewTier.pace(&"decisions", &"decisions")
 	# Its folk's and arms' files on the scenes' ticket (scenes.gd assets_in): every piece waits for them, never reads.
 	while main.scenes != null and not main.scenes.assets_in() and is_instance_valid(root):
 		await PerfTools.next_frame(&"decisions")

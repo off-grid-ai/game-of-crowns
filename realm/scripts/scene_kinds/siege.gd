@@ -337,8 +337,7 @@ static func _block(c: Vector3, toward: Vector3, hw: float, hd: float) -> PackedV
 ## Waits for the next frame when this one's staging pot is spent; false once the siege is gone meanwhile (broken
 ## up, the town razed), so its pitching stops.
 func _pace(root: Node3D) -> bool:
-	while not ViewTier.spend_ok(&"siege"):
-		await PerfTools.next_frame(&"siege:pitch")
+	await ViewTier.pace(&"siege", &"siege:pitch", true)
 	return is_instance_valid(root) and root.is_inside_tree()
 
 
