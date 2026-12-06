@@ -169,7 +169,7 @@ func _ready() -> void:
 	Ground.towns = towns  # the one answer to where a body may stand
 	Ground.terrain = terrain
 	Real.warm()  # the towns' models read on worker threads while the land forms
-	preload("res://scripts/town_life.gd").warm()  # and the props a town's life sets down
+	preload("res://scripts/scene_cache.gd").warm()  # and every body, horse, beast, prop and troop play makes (held ahead)
 	preload("res://scripts/dressing.gd").warm()  # and the dressing's meshes baked ahead, their detail levels on worker threads
 	preload("res://scripts/people.gd").warm()  # and the people's one baked library of moves (tools/anim_library_bake.gd)
 	await _boot_step("land and towns set up")
@@ -267,13 +267,11 @@ func _ready() -> void:
 	# What the camera opens on standing (the land round it, the towns on screen and their life, the armies placed); the
 	# rest of the realm streams in behind as it is played, loaded from the bake (Mac 2026-11-20: "most games just render
 	# what's around them"). The card waited for every town, road and field in the realm: ~33 s after Continue.
-	intro.ready_check = func(): return terrain.built and not terrain.chunks_loading() and towns != null and towns.settled() and units != null and units.placed
-	intro.forming = func() -> String:
-		var n: Vector2i = towns.standing() if towns else Vector2i.ZERO
-		if not terrain.built or n.y == 0:
-			return "The realm is forming…"
-		# Every town stands (they load whole from the bake): what is left is the roads' map, so say that.
-		return "The towns are rising: %d of %d" % [n.x, n.y] if n.x < n.y else "The roads are opening…"
+	var stands := func(): return terrain.built and not terrain.chunks_loading() and towns != null and towns.settled() and units != null and units.placed and preload("res://scripts/scene_cache.gd").done()
+	intro.ready_check = stands
+	# The towns load whole from the bake, never built here (Mac 2026-11-20: "there should not be any towns rising"):
+	# the card says the realm is loading, no count of towns.
+	intro.forming = func() -> String: return "The realm is forming…"
 	add_child(intro)
 	_keep_running(intro)
 	intro.finished.connect(_hold_world)  # a realm saved paused holds once it is shown
@@ -497,7 +495,9 @@ func _ready() -> void:
 			bridge.edit_character(spec, cb)
 	add_child(title)
 	_keep_running(title)
-	title.began.connect(func(): story._intro_due = true)
+	title.began.connect(func():
+		story._intro_due = true
+		_hold_bridge())  # held from Begin until the loading card comes off (intro_story.gd holds)
 	# The player's own portraits (likeness.gd, bridge likeness.js): laid over the dealt faces once a chronicle opens.
 	var likeness: Node = preload("res://scripts/likeness.gd").new()
 	add_child(likeness)
@@ -513,7 +513,8 @@ func _ready() -> void:
 		if title.visible and control and control.active:
 			control.stop()
 		ui.visible = not title.visible and not _shot.has("clean")
-		labels.visible = not title.visible and not _shot.has("clean"))
+		labels.visible = not title.visible and not _shot.has("clean")
+		_hold_bridge())  # the menu up: the realm only peeked, never played (bridge.gd world_path)
 	# Continuing or beginning a chronicle wakes the realm, and the intro plays
 	# over it as it comes up (any key skips).
 	# Choosing a chronicle starts the intro at once, as the loading screen,
@@ -530,7 +531,8 @@ func _ready() -> void:
 			if awareness.rec("turn") == null:
 				story._intro_due = true
 			else:
-				story._tell_the_story())
+				story._tell_the_story()
+		_hold_bridge())  # the story still to come (the new realm not read yet): held through the gap to the card
 	# From the menu, the introduction and the lore come back to the menu after.
 	title.watch_intro.connect(func():
 		story._back_to_menu = true
@@ -546,6 +548,7 @@ func _ready() -> void:
 		title.visible = false
 	ui.visible = not title.visible and not _shot.has("clean")
 	labels.visible = ui.visible
+	_hold_bridge()
 	if _shot.has("new"):
 		title.show_new.call_deferred()
 	if _shot.has("settings"):
@@ -736,6 +739,12 @@ var _menu_held := false  # the pause menu holds the realm (the King hadn't pause
 ## realm's turns on the bridge. Paused when the King paused it (ui.paused, the realm's own word from /world) or the
 ## Esc menu holds it. Never while the loading screen is up: the realm is still being raised (a chronicle saved paused
 ## left its towns at "0 of 35" behind the card for good; every RTS loads its map before the pause can hold it).
+## The realm held (bridge.gd held: the world poll only peeks) while the King isn't in it: the menu, Begin to the loading
+## card's end, the story from the menu (intro_story.gd holds).
+func _hold_bridge() -> void:
+	bridge.held = story.holds(title.visible)
+
+
 func _hold_world() -> void:
 	get_tree().paused = (ui.paused or _menu_held) and not preload("res://scripts/view_tier.gd").loading
 
@@ -1151,8 +1160,12 @@ func _on_realm_changed() -> void:
 	units.sync({})  # the store's records are clear: no companies
 	roads.sync()  # the store's records are clear: no roads
 	ui.clear_chronicle()
+	_first_batch = []  # the new realm's first chronicle batch is its opening (the digest), not news to be told
+	_digest_done = false
 	_selected = -1
 	_framed = false
+	_sync_dirty = {"*": true}  # a new realm: every view reads it afresh
+	_land_painted = false
 
 
 func _on_map(map: Dictionary) -> void:
@@ -1165,14 +1178,54 @@ func _on_map(map: Dictionary) -> void:
 
 var roads_laid := false  # the roads and the countryside laid once (the loading card waits for it)
 var _laying := false  # roads and countryside are being laid out, a frame at a time
+## The world read, staged (Mac 2026-12-03: "the main thread never calculates; it only applies finished results"; 144 fps).
+## Measured that day: every /world (1 s) re-ran every view in one go, 300-760 ms hitches in the ui.set_world stage,
+## resume.main 869 ms over 8 resumes. Now the bridge's worker parses and diffs the world (awareness.prepare), each view
+## runs only when a key it reads changed (awareness.dirty, gathered here across syncs), and the steps run one after
+## another under ViewTier's frame budget (spend_ok), so no frame holds two dear steps. "*": everything (a new realm).
+var _sync_dirty := {"*": true}
+var _sync_running := false
+var _sync_again := false
+var _land_painted := false  # the borders and scars once drawn on a land that was ready for them
 func _on_synced() -> void:
 	# The story needs only the houses and seats, not the land: it can begin
 	# before the map has come.
 	if story._intro_due:
 		story._intro_due = false
+		story._telling = true  # held through the frame before it starts (intro_story.gd holds)
 		story._tell_the_story.call_deferred()
+	_sync_dirty.merge(awareness.dirty)
 	if terrain.width == 0:
 		return
+	_sync_again = true
+	if _sync_running:
+		return  # the pass under way takes these changes up when it ends
+	_sync_running = true
+	while _sync_again:
+		_sync_again = false
+		var d := _sync_dirty
+		_sync_dirty = {}
+		await _sync_pass(d)
+	_sync_running = false
+
+
+## Whether any of `keys` changed in the syncs this pass covers.
+static func _changed(d: Dictionary, keys: Array) -> bool:
+	if d.has("*"):
+		return true
+	for k in keys:
+		if d.has(k):
+			return true
+	return false
+
+
+## The next step in this frame while ViewTier's budget lasts, else in the next.
+func _sync_step() -> void:
+	if not preload("res://scripts/view_tier.gd").spend_ok(&"main.sync"):
+		await PerfTools.next_frame(&"main:sync")
+
+
+func _sync_pass(d: Dictionary) -> void:
 	director.set_process(not _shot.has("path") or _shot.get("director", false))
 	if _shot.get("director", false) and not director.active:
 		director.start()
@@ -1182,35 +1235,39 @@ func _on_synced() -> void:
 	_houses.clear()
 	_houses.merge(awareness.houses_by_id())  # in place: the views hold this one
 	if not terrain.built:
-		return  # the land is still forming; the next report raises the towns on it
-	preload("res://scripts/nav_world.gd").start(terrain, roads)  # once: every chunk baked on workers, or read back kept
-	var tt := Time.get_ticks_msec()
-	Engine.set_meta("stage", "towns.sync")
-	var t_towns_sync := Time.get_ticks_usec()
-	towns.sync(_houses)
-	var t_land := Time.get_ticks_usec()
-	land_use.sync()  # the land each town works, as Freeciv has it this season (drawn as each town stands)
-	PerfTools.add("towns.sync", t_land - t_towns_sync)
-	PerfTools.add("land_use.sync", Time.get_ticks_usec() - t_land)
-	if Time.get_ticks_msec() - tt > 500:
-		print_verbose("BUILD towns %d ms" % (Time.get_ticks_msec() - tt))
+		_sync_dirty.merge(d)  # the land is still forming; the next report raises the towns on it, with these changes
+		return
+	preload("res://scripts/world_store.gd").check_bake()  # the world is restored from the bake from here: said at once if stale
+	preload("res://scripts/nav_world.gd").start(terrain, roads)  # once: laid from the bake's pack (or baked, no pack)
+	if _changed(d, ["cities", "roads", "players"]):
+		Engine.set_meta("stage", "towns.sync")
+		PerfTools.timed("towns.sync", func(): towns.sync(_houses))
+		await _sync_step()
+	if _changed(d, ["worked", "tilled", "cities"]):
+		Engine.set_meta("stage", "land_use.sync")
+		PerfTools.timed("land_use.sync", func(): land_use.sync())  # the land each town works, as Freeciv has it this season
+		await _sync_step()
 	# The companies on the map as soon as the towns stand: the first reading's road and countryside laying below waits
 	# over frames, and companies synced after it had no figure, or figures no company, all that while (reign replay).
-	Engine.set_meta("stage", "units.sync")
-	var t_units_sync := Time.get_ticks_usec()
-	units.sync(_houses)
-	PerfTools.add("units.sync", Time.get_ticks_usec() - t_units_sync)
-	# The land's borders, scars and ruins, from the mirror (awareness.gd), not from /world.
+	if _changed(d, ["units", "players", "hosts", "raids", "cities"]):
+		Engine.set_meta("stage", "units.sync")
+		PerfTools.timed("units.sync", func(): units.sync(_houses))
+		await _sync_step()
+	# The land's borders, scars and ruins, from the mirror (awareness.gd), not from /world. Drawn on every reading till
+	# the land was ready for them once (they wait for the 3D land, and say nothing when it isn't).
+	var land_ready: bool = terrain.land3d != null and terrain.land3d.get("land") != null and terrain.get("_land_mat") != null
+	var paint := not _land_painted
+	_land_painted = _land_painted or land_ready
 	var realm_bb: Blackboard = awareness.realm
-	var pt := Time.get_ticks_usec()
-	terrain.politics.set_realm(realm_bb.get_var(&"owners", []), realm_bb.get_var(&"houses", []), realm_bb.get_var(&"intrigue", [], false), realm_bb.get_var(&"vassals", [], false), awareness.rec("cities", []), awareness.rec("kingWars") if awareness.rec("kingWars") is Array else [])
-	PerfTools.add("borders", Time.get_ticks_usec() - pt)
-	pt = Time.get_ticks_usec()
-	terrain.politics.set_marks(realm_bb.get_var(&"marks", []), int(realm_bb.get_var(&"turn", 0)))
-	PerfTools.add("scars", Time.get_ticks_usec() - pt)
-	pt = Time.get_ticks_usec()
-	ruins.show_marks(realm_bb.get_var(&"marks", []), int(realm_bb.get_var(&"turn", 0)))
-	PerfTools.add("ruins", Time.get_ticks_usec() - pt)
+	if paint or _changed(d, ["owners", "players", "intrigue", "vassals", "cities.place", "kingWars"]):
+		Engine.set_meta("stage", "borders")
+		PerfTools.timed("borders", func(): terrain.politics.set_realm(realm_bb.get_var(&"owners", []), realm_bb.get_var(&"houses", []), realm_bb.get_var(&"intrigue", [], false), realm_bb.get_var(&"vassals", [], false), awareness.rec("cities", []), awareness.rec("kingWars") if awareness.rec("kingWars") is Array else []))
+		await _sync_step()
+	if paint or _changed(d, ["marks", "turn"]):
+		Engine.set_meta("stage", "scars")
+		PerfTools.timed("scars", func(): terrain.politics.set_marks(realm_bb.get_var(&"marks", []), int(realm_bb.get_var(&"turn", 0))))
+		PerfTools.timed("ruins", func(): ruins.show_marks(realm_bb.get_var(&"marks", []), int(realm_bb.get_var(&"turn", 0))))
+		await _sync_step()
 	# The weather, shown (weather_fx.gd): the bridge rolls it, the mirror carries it.
 	if weather_fx == null and sky3d:
 		weather_fx = preload("res://scripts/weather_fx.gd").new()
@@ -1224,46 +1281,45 @@ func _on_synced() -> void:
 	var season := look_season()
 	if season != terrain.season or towns.towns.size() != _snowed:
 		_snowed = towns.towns.size()
+		Engine.set_meta("stage", "season")
 		terrain.set_season(season, towns.towns.values().map(func(t): return t["node"]), 0.1 if _film_snap else season_settle())
+		await _sync_step()
 	_film_snap = false
-	# Roads and the countryside each in a frame of their own, so laying them
-	# out never holds the window for seconds at once.
-	if not _laying:
+	# Roads and the countryside each in a frame of their own, so laying them out never holds the window for seconds at
+	# once; and only when the roads or the towns' places changed (each has its own signature too).
+	if not roads_laid or _changed(d, ["roads", "cities.place"]):
 		_laying = true
+		var tt := Time.get_ticks_msec()
 		Engine.set_meta("stage", "roads.sync")
-		var t_roads_sync := Time.get_ticks_usec()
-		roads.sync()
-		PerfTools.add("roads.sync", Time.get_ticks_usec() - t_roads_sync)
-		await PerfTools.next_frame(&"main:1145")
-		tt = Time.get_ticks_msec()
+		PerfTools.timed("roads.sync", func(): roads.sync())
+		await PerfTools.next_frame(&"main:roads")
 		Engine.set_meta("stage", "kings_road")
-		var t_kings_road := Time.get_ticks_usec()
-		roads.kings_road()
-		PerfTools.add("kings_road", Time.get_ticks_usec() - t_kings_road)
-		await PerfTools.next_frame(&"main:1151")
+		PerfTools.timed("kings_road", func(): roads.kings_road())
+		await PerfTools.next_frame(&"main:kings_road")
 		# The lanes through the woods are the roads' own (roads.gd _cut_lanes: kept by cell, cut once no road is mid-paint).
 		Engine.set_meta("stage", "countryside")
-		var t_countryside := Time.get_ticks_usec()
-		countryside.build(awareness.rec("cities", []))
-		PerfTools.add("countryside", Time.get_ticks_usec() - t_countryside)
+		PerfTools.timed("countryside", func(): countryside.build(awareness.rec("cities", [])))
 		PerfTools.mark("roads")
 		roads_laid = true
 		if Time.get_ticks_msec() - tt > 500:
 			print_verbose("BUILD roads+countryside %d ms" % (Time.get_ticks_msec() - tt))
 		await PerfTools.next_frame(&"main:countryside")  # the countryside's own frame; the scenes and the panels in the next
 		_laying = false
-	Engine.set_meta("stage", "scenes.sync")
-	var t_scenes_sync := Time.get_ticks_usec()
-	scenes.sync(_houses)
-	PerfTools.add("scenes.sync", Time.get_ticks_usec() - t_scenes_sync)
-	Engine.set_meta("stage", "ui.set_world")
-	var t_ui_set_world := Time.get_ticks_usec()
-	ui.set_world(_houses)
-	PerfTools.add("ui.set_world", Time.get_ticks_usec() - t_ui_set_world)
-	if ui.minimap.terrain == null:
-		ui.minimap.terrain = terrain
-		ui.minimap.rig = rig
-	ui.minimap.refresh(_houses)
+	if _changed(d, ["scenes", "cities", "players"]):
+		Engine.set_meta("stage", "scenes.sync")
+		PerfTools.timed("scenes.sync", func(): scenes.sync(_houses))
+		await _sync_step()
+	# The panels: whatever changed, they read most of the world (ui.gd set_world); nothing changed, nothing redrawn.
+	if not d.is_empty():
+		Engine.set_meta("stage", "ui.set_world")
+		PerfTools.timed("ui.set_world", func(): ui.set_world(_houses))
+		await _sync_step()
+		if ui.minimap.terrain == null:
+			ui.minimap.terrain = terrain
+			ui.minimap.rig = rig
+		Engine.set_meta("stage", "minimap")
+		PerfTools.timed("minimap", func(): ui.minimap.refresh(_houses))
+		await _sync_step()
 	# Each season, and every reading while the court sits (the realm holds its
 	# turn then, so a sitting that opened after this season's fetch still comes in).
 	if int(awareness.rec("turn", 0)) != _court_turn or awareness.rec("sitting") != null:
@@ -1347,8 +1403,9 @@ func _on_chronicle(entries: Array) -> void:
 		_try_digest()
 	elif _digest_done and not entries.is_empty():
 		_mark_seen(entries)
-		# The King's swings, as moments (the bridge's moment on a line: moments.js; moment_banner.gd): the latest one.
-		for i in range(entries.size() - 1, -1, -1):
+		# The King's swings, as moments (the bridge's moment on a line: moments.js; moment_banner.gd): the latest one,
+		# only once he is in his realm (moment_banner.gd heard): never under the menu or the loading card.
+		for i in (range(entries.size() - 1, -1, -1) if ui.moment.heard(self) else []):
 			var mo = entries[i].get("moment")
 			if mo is Dictionary:
 				var town: Dictionary = awareness.city(int(entries[i].get("city", -1))) if entries[i].get("city") != null else {}

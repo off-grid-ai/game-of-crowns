@@ -18,9 +18,10 @@ extends RefCounted
 ## The land (dry, walkable) is a mask of physics.land_cell cells, a cell dry only where its four corners are, made once
 ## from the realm's heightmap and river images on worker threads and kept under kept/land/ (land_bake.gd: read back in
 ## one read on the next start); until it is held the terrain is asked itself. A change to the land
-## (terrain.ground_changed: a square levelled, a ford laid) is read again off the terrain on the main thread. tools/rules_check.sh keeps every
+## (terrain.ground_changed: a square levelled, a ford laid) is read again from the land's images and fords on Jobs and
+## swapped in on the main thread (_land_read). tools/rules_check.sh keeps every
 ## other script from asking the terrain or the footprints itself; tools/occupancy_probe.gd guards the answers.
-##   is_clear(p, radius), area_free(poly), nearest_clear(p, radius, max_dist), obstacle_shapes(area): the asks.
+##   is_clear(p, radius), clear_points(points), area_free(poly), nearest_clear(p, radius, max_dist), obstacle_shapes(area): the asks.
 ##   walkable(p), on_land(p), height(p), inside(p), area_clear(poly): the land under a step, a footprint, a site.
 ##   stands(root, area), gone(root), open_floor(root, poly): a builder outside a town says what it set down.
 ##   blocked_by(source), unblocked_by(source), forget(area): a keeper of many small things (the woods' trunks) answers
@@ -28,6 +29,7 @@ extends RefCounted
 ##   claim(id, poly, kind), release(id), claims_in(area, kinds): ground held while a body stands.
 ##   obstacle_shapes(area, mask): every shape standing over an area, for the navigation's bake.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe
 const NavGround := preload("res://scripts/nav_ground.gd")
 const TownNav := preload("res://scripts/town_nav.gd")
@@ -43,6 +45,8 @@ static var terrain: Node3D:
 			terrain.ground_changed.disconnect(_land_changed)
 		terrain = t
 		_land_reset()
+		_load_parts()
+		_load_outlines()
 		if not _sources.is_empty():
 			forget(_realm_rect())  # the woods read again over the new land
 		if t and t.has_signal("ground_changed"):
@@ -58,6 +62,7 @@ const AROUND: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(0.70710678
 const LandBake := preload("res://scripts/land_bake.gd")
 const TownStore := preload("res://scripts/town_store.gd")  # a kept town's file: its outlines are kept by it
 const Kept := preload("res://scripts/kept.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # a piece's outlines worked out instead of restored is named there
 
 static var TALL: float = Data.num("ground", "physics.tall", 100.0)  # half the height of every obstacle's prism
 static var CHUNK: float = Data.num("ground", "physics.chunk", 16.0)  # world units of a source's (the woods') body
@@ -75,6 +80,11 @@ static var _pq := PhysicsPointQueryParameters3D.new()
 static var _sq := PhysicsShapeQueryParameters3D.new()
 static var _spheres := {}  # radius (snapped) -> a sphere shape asked with
 static var _cyls := {}  # radius (snapped) -> a trunk's cylinder, shared by every trunk that size
+## Shape RID -> [PhysicsServer3D.ShapeType, its data], kept as each shape is made or resized here (shape_info), so the
+## navigation's reads on workers never ask PhysicsServer3D: off its own thread every shape_get_* waits for the main
+## thread to flush the physics queue, and with the render thread on (thread_model 2) a read the render thread picked
+## up while yielding held it there, the main thread waiting on the render thread: the bake and the game froze (2026-12-03).
+static var _shape_data := {}
 static var _ask_box := RID()  # a box asked with (obstacle_shapes' area)
 static var _ask_hull := RID()  # a prism asked with (area_free)
 static var _owner := {}  # body RID -> [what ("town", "life", "tree", "claim"), key, where its shapes lie (Rect2, world XZ)]
@@ -88,6 +98,14 @@ static var _roots := {}  # root instance id -> {root, clip (world Rect2), town, 
 static var _dirty := {}  # root instance id -> true: something set down, taken away, turned or hidden under it
 static var _hooked := {}  # instance id -> true: a root (or its Life) whose changes mark it dirty
 static var _reads := 0  # pieces read off what stands since the realm loaded (stamp_reads)
+static var _flying := {}  # root instance id -> true: its read is all handed out, pieces still being binned on Jobs
+static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's reading["flight"])
+## Every piece's outlines as the bake read them (Mac 2026-12-04: "bake all of it, nothing built at load"): piece key
+## (_piece_key) -> [its place in its root (Transform3D), its child count, its outlines (town-local)]. Filled while
+## baking, written by keep_outlines(), read back in one read when the realm loads (terrain set): a piece that matches
+## is laid from it, never read off itself, towns, their lives and places alike.
+static var _outl := {}
+static var _built := 0  # pieces whose outlines were worked out since the realm loaded (outlines_built): 0 on a baked load
 static var _towns_frame := -1  # the frame the realm's towns were last read (Ground.towns)
 static var _claims := {}  # id -> [kind, outline (world XZ), its bounds (Rect2), body, shapes]
 static var _claim_cells := {}  # cell (Vector2i, SHAPES_CELL) -> {claim id: true}: the claims whose bounds cover it
@@ -97,8 +115,10 @@ static var _src_bodies := {}  # chunk (Vector2i) -> {source instance id: [body, 
 static var _src_dirty := {}  # chunk (Vector2i) -> true: its trunks are read again (before an ask over it, or on the budget)
 static var shapes_rev := 0  # counts bodies filled and freed (what stands changed): the navigation reads again only then (nav_world.gd)
 static var shapes_at := {}  # cell (Vector2i, SHAPES_CELL world units) -> how many times what stands over it changed
+static var cells_changed := {}  # the same cells changed since nav_world.gd last drained them: it judges only their chunks
 const SHAPES_CELL := 16.0  # nav_world.gd's chunk (ground.json nav.chunk): a chunk asks only its own cells (shapes_rev_in)
 static var claims_rev := 0  # counts claims made and released: a fight's crowd (army_melee.gd) lays the held ground afresh after
+static var claims_changed := {}  # claim ids made, moved or let go since nav_world.gd last drained them (_hold looks at those only)
 
 # --- the land ---------------------------------------------------------------------------------------------------------
 static var _lw := 0  # land cells across (x)
@@ -109,6 +129,11 @@ static var _land_todo: Array = []  # Rect2: land changed since the images were c
 static var _land_asked := false  # the bake has been started (or there is no heightmap to bake from)
 static var _bake: RefCounted  # land_bake.gd: the mask being made, then kept, off the main thread
 static var _bakes_let_go: Array = []  # bakes of an earlier land still running on a worker, waited for once done
+static var _land_src: RefCounted  # the held bake's inputs (land_bake.gd reader): what changed is read again from them
+static var _land_gen := 0  # moves on with each land: re-reads of an earlier one are dropped when they land
+static var _land_seq := 0  # numbers each re-read: a block takes only a newer read than the one it holds
+static var _land_seq_of := {}  # block index -> the re-read it holds
+static var _land_out := 0  # re-reads still out on Jobs
 
 
 ## Whether something reaching `radius` all round may stand at `p` (world): on dry land and in no shape.
@@ -181,6 +206,60 @@ static func _area_free(poly: PackedVector2Array, props: bool, free_of: Variant, 
 		if not _st.intersect_shape(_sq, 1).is_empty():
 			return false
 	return true
+
+
+## is_clear(p, 0.0, props, null, open_kinds) for every point of `points` (world XZ) in one ask: 1 where clear, 0 where
+## not, the same answers. What stands is brought up to date once over all of them (is_clear did it per point), and a
+## point under no shape's bounds that the ask minds (the index's own cells, _cell_bodies and _claim_cells) is answered
+## from the land alone; only the points under a shape's bounds ask the engine. 2026-12-03, a reign at war in Kingsmere:
+## SLOW-FRAME 757 ms (resume.battle:field 361, ground.is_clear 82 over hundreds of one-point asks) and 309 ms
+## (battle:field 298, is_clear 61), a battlefield search's every sample asked alone.
+static func clear_points(points: PackedVector2Array, props := true, open_kinds: Array = []) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(points.size())
+	if points.is_empty():
+		return out
+	var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
+	_sp()
+	var box := _bounds(points)
+	_fresh(box)
+	if not _src_dirty.is_empty():
+		_clean_sources(box.grow(0.01))
+	var need := WALK if "ford" in open_kinds else DRY
+	var mask := _mask(props, open_kinds)
+	var excl := _exclude(null, open_kinds)
+	var near := {}  # cell (SHAPES_CELL) -> the bounds (Rect2) of every body and claim over it this ask minds
+	for i in points.size():
+		var v := points[i]
+		if not _land_ok(v.x, v.y, 0.0, need):
+			continue
+		var c := Vector2i(floori(v.x / SHAPES_CELL), floori(v.y / SHAPES_CELL))
+		if not near.has(c):
+			var rects: Array[Rect2] = []
+			for body: RID in (_cell_bodies.get(c, {}) as Dictionary):
+				var o: Array = _owner.get(body, [])
+				if int(_layer_of.get(body, 0)) & mask != 0 and o.size() > 2 and o[2] is Rect2:
+					rects.append(o[2])
+			for id in (_claim_cells.get(c, {}) as Dictionary):
+				var cl: Array = _claims.get(id, [])
+				if cl.size() > 3 and int(_layer_of.get(cl[3], 0)) & mask != 0:
+					rects.append(cl[2])
+			near[c] = rects
+		var under := false
+		for r: Rect2 in near[c]:
+			if r.grow(0.01).has_point(v):
+				under = true
+				break
+		if under:
+			_pq.position = Vector3(v.x, 0.0, v.y)
+			_pq.collision_mask = mask
+			_pq.exclude = excl
+			if not _st.intersect_point(_pq, 1).is_empty():
+				continue
+		out[i] = 1
+	if PerfTools.probing:
+		PerfTools.add("ground.clear_points", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
+	return out
 
 
 ## Whether a piece set down over `poly` (world XZ: a building site, a camp's tent) stands on dry land at every
@@ -278,8 +357,9 @@ static func claim(id: Variant, poly: PackedVector2Array, kind := "body") -> void
 		var shapes: Array = []
 		var old: Array = was[4]
 		var box := _box(poly)
-		if not box.is_empty() and old.size() == 1 and PhysicsServer3D.shape_get_type(old[0][1]) == PhysicsServer3D.SHAPE_BOX:
+		if not box.is_empty() and old.size() == 1 and int(shape_info(old[0][1])[0]) == PhysicsServer3D.SHAPE_BOX:
 			PhysicsServer3D.shape_set_data(old[0][1], box[1])
+			_shape_data[old[0][1]] = [PhysicsServer3D.SHAPE_BOX, box[1]]
 			shapes = [[box[0], old[0][1], _bounds(poly)]]
 			PhysicsServer3D.body_clear_shapes(body)
 			PhysicsServer3D.body_add_shape(body, shapes[0][1], shapes[0][0])
@@ -293,6 +373,7 @@ static func claim(id: Variant, poly: PackedVector2Array, kind := "body") -> void
 		_claims[id] = [kind, poly, _bounds(poly), body, shapes]
 		_claim_index(id)
 		claims_rev += 1
+		claims_changed[id] = true
 		return
 	release(id)
 	var shapes: Array = []
@@ -305,6 +386,7 @@ static func claim(id: Variant, poly: PackedVector2Array, kind := "body") -> void
 		_kind_ids[kind] = {}
 	_kind_ids[kind][id] = body
 	claims_rev += 1
+	claims_changed[id] = true
 
 
 ## The body has left that ground.
@@ -320,6 +402,7 @@ static func release(id: Variant) -> void:
 		_kind_ids.erase(c[0])
 	_free_body(c[3], c[4])
 	claims_rev += 1
+	claims_changed[id] = true
 
 
 ## Every claim over `area` (world XZ) whose kind is in `kinds` (or begins "host " when "host" is): id -> [kind,
@@ -519,11 +602,15 @@ static func _tick() -> void:
 		var iid: int = _dirty.keys()[0]
 		_dirty.erase(iid)
 		var whole := true
-		if _roots.has(iid):
-			whole = _stamp(_roots[iid], true)
+		var rec: Dictionary = _roots.get(iid, {})
+		if not rec.is_empty():
+			whole = _stamp(rec, true)
 		if PerfTools.probing:
 			PerfTools.add("ground.stand", Time.get_ticks_usec() - t0)
 		if not whole:
+			if _waiting(rec):
+				_flying[iid] = true  # all handed to Jobs: looked at again when the last batch lands (_landed)
+				continue
 			_dirty[iid] = true  # read on over the next frames (a town and its life: up to 1.2 s in one frame, 2026-11-20)
 			break
 
@@ -556,13 +643,14 @@ static func _fresh(area: Rect2) -> void:
 	var f := Engine.get_process_frames()
 	if f != _towns_frame:
 		_sync_towns(f)
-	if not _dirty.is_empty():
+	if not _dirty.is_empty() or not _flying.is_empty():
 		var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
-		for iid: int in _dirty.keys():
+		for iid: int in _dirty.keys() + _flying.keys():
 			var rec: Dictionary = _roots.get(iid, {})
 			if not rec.is_empty() and not (rec["clip"] as Rect2).intersects(area, true):
 				continue  # not over the ask's ground
 			_dirty.erase(iid)
+			_flying.erase(iid)  # pieces still out on Jobs for it are read here, for the ask (_recall)
 			# Only the life pieces near the ask are read for it (the rest on the frame's budget, _tick): a town's whole
 			# life read for one stall's ask was the 200-450 ms ground.stand frames after Continue (2026-11-20).
 			if not rec.is_empty() and not _stamp(rec, false, area):
@@ -571,11 +659,11 @@ static func _fresh(area: Rect2) -> void:
 			PerfTools.add("ground.stand", Time.get_ticks_usec() - t0)  # pieces read and their bins refilled: its share of the frame
 
 
-## Whether the land's mask is held (made on the workers or read back from kept/; a guard waits for it:
-## tools/occupancy_probe.gd).
+## Whether the land's mask is held (made on the workers or read back from kept/) and every change to it read again
+## (_land_read, on Jobs); a guard waits for it: tools/occupancy_probe.gd.
 static func land_ready() -> bool:
 	_fresh_land()
-	return not _land.is_empty()
+	return not _land.is_empty() and _land_todo.is_empty() and _land_out == 0
 
 
 ## The ground's space made and the land's read started (what changed on it re-read).
@@ -588,6 +676,10 @@ static func _fresh_land() -> void:
 
 ## How many pieces have been read off what stands (a guard's count: tools/occupancy_probe.gd keeps it linear in the
 ## pieces set down, never pieces x asks).
+static func outlines_built() -> int:
+	return _built
+
+
 static func stamp_reads() -> int:
 	return _reads
 
@@ -621,15 +713,24 @@ static func _add_root(root: Node3D, clip: Rect2, town: bool, kept := "") -> void
 	_sp()
 	var iid := root.get_instance_id()
 	var file := Kept.path("ground", kept) if kept != "" else ""
-	if file != "" and Kept.has(file) and ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(file)
+	if file != "" and Kept.has(file) and Loader.status(file) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(file)
 	# kids: piece instance id -> ["town" or "life", the bins its shapes lie in]; bins: Vector3i (x, z by BIN, 0 its
 	# builders' or 1 its life's) -> {body, pieces: {piece id: shapes}}; new: pieces set down since, read at the next ask;
 	# on: whether its builders' and its life's bodies stand in the space (shown) or out of it (hidden).
 	_roots[iid] = {"iid": iid, "root": root, "clip": clip, "town": town, "sig": [], "kids": {}, "bins": {}, "new": {},
-		"refill": {}, "on": {"town": false, "life": false}, "kept": file}
+		"refill": {}, "on": {"town": false, "life": false}, "kept": file, "gen": 0,
+		"name": kept if kept != "" else _place_name(root, clip, town)}
 	_dirty[iid] = true
 	_hook(root, iid)
+
+
+## A root's name in the baked outlines when it is no kept town: its own name (a made-up one, @Node3D@15322, by its class:
+## Godot's counter differs from the bake's run to play's) and the ground its builder gave it (`clip`, set by where it
+## stands: many places stand at the origin with their pieces placed under them, so five inns were all "Inn@(0, 0, 0)").
+static func _place_name(root: Node3D, clip: Rect2, town: bool) -> String:
+	var nm := String(root.name)
+	return "%s:%s@%s" % ["town" if town else "place", root.get_class() if "@" in nm else nm, clip.position.snapped(Vector2.ONE * 0.01)]
 
 
 ## A root's whole record let go: its pieces' shapes and its bodies freed.
@@ -679,7 +780,7 @@ static func _lift(rec: Dictionary, k: int) -> bool:
 		return false
 	for bk: Vector3i in e[1]:
 		var bin: Dictionary = rec["bins"][bk]
-		_free_shapes(bin["pieces"][k])
+		_doomed.append_array(bin["pieces"][k])  # freed once the bin is refilled (_free_doomed)
 		(bin["pieces"] as Dictionary).erase(k)
 		rec["refill"][bk] = true
 	(rec["kids"] as Dictionary).erase(k)
@@ -716,29 +817,42 @@ static func _stamp(rec: Dictionary, budgeted := false, near: Rect2 = Rect2()) ->
 		rec["yards"] = _yards(sig[1], sig[2])
 		var steps: Array = []
 		for c in [root] + root.get_children():
-			if c != life:
+			if c != life and not c.has_meta("not_world"):
 				steps.append([c, "town", c != root, "." if c == root else String(c.name)])
 		if life:
 			steps.append([life, "life", false, ""])
 			for c in life.get_children():
 				steps.append([c, "life", true, ""])
-		rec["reading"] = {"steps": steps, "i": 0, "file": file, "got": _kept_outlines(file), "missed": false}
+		rec["reading"] = {"steps": steps, "i": 0, "file": file, "got": _kept_outlines(file), "missed": false, "flight": {}}
 	elif not rec.has("reading") and not news.is_empty():
 		var pieces := news.values()
 		news.clear()
+		var steps: Array = []  # on the frame's budget the new pieces are read as a root's read is (_reading: on Jobs)
 		for c in pieces:
 			if not is_instance_valid(c) or not (c as Node).is_inside_tree():
 				continue
 			var up := (c as Node).get_parent()
+			if (c as Node).has_meta("not_world"):
+				continue  # the camera's own bodies (camera_rig.gd LensBodies): not the world's
 			if up == root and c != life:
-				_read(rec, root, c, "town")
+				steps.append([c, "town", true, ""])
 			elif life and up == life:
-				_read(rec, root, c, "life")
+				steps.append([c, "life", true, ""])
 			elif c == life:
-				_hook(life, rec["iid"])
-				_read(rec, root, life, "life", false)
+				steps.append([life, "life", false, ""])
 				for l in life.get_children():
-					_read(rec, root, l, "life")
+					steps.append([l, "life", true, ""])
+		if budgeted and not steps.is_empty():
+			rec["reading"] = {"steps": steps, "i": 0, "file": "", "got": {}, "missed": false, "flight": {}}
+		else:
+			for e: Array in steps:
+				if e[1] == "town":
+					_read(rec, root, e[0], "town")
+				elif not bool(e[2]):
+					_hook(e[0], rec["iid"])
+					_read(rec, root, e[0], "life", false)
+				else:
+					_read(rec, root, e[0], "life")
 	if rec.has("reading") and not _reading(rec, root, budgeted, near):
 		if near.has_area():
 			_switch(rec, on)
@@ -750,20 +864,26 @@ static func _stamp(rec: Dictionary, budgeted := false, near: Rect2 = Rect2()) ->
 
 
 ## A root's read (_stamp) carried on a piece at a time; with `budgeted`, only while the frame's budget lasts (at least
-## one piece a call). Whether it is done (its outlines kept when any were missing).
+## one piece a call), each piece only snapped here (_snap_piece: node reads) and binned on Jobs (_send), laid when the
+## batch lands (_landed). Unbudgeted (an ask over it), every piece is read here and now, those still out on Jobs too
+## (_recall). Whether it is done (its outlines kept when any were missing).
 const NEAR_READ := 3.0  # world units round an ask within which a town's life pieces are read for it (a stall is < 1)
 static func _reading(rec: Dictionary, root: Node3D, budgeted: bool, near: Rect2 = Rect2()) -> bool:
 	var r: Dictionary = rec["reading"]
+	if not budgeted and not (r["flight"] as Dictionary).is_empty():
+		_recall(rec)
 	var steps: Array = r["steps"]
 	var got: Dictionary = r["got"]
 	var file: String = r["file"]
 	var i := int(r["i"])
 	var later: Array = []  # life pieces away from the ask (`near`): read on the frame's budget after it
 	var wide := near.grow(NEAR_READ)
+	var batch: Array = []  # budgeted: [step, snapped piece] each, binned on Jobs
+	var spent := false
 	while i < steps.size():
 		if budgeted and i > int(r["i"]) and not ViewTier.spend_ok(&"ground"):
-			r["i"] = i
-			return false
+			spent = true
+			break
 		var e: Array = steps[i]
 		i += 1
 		var c: Variant = e[0]
@@ -776,26 +896,123 @@ static func _reading(rec: Dictionary, root: Node3D, budgeted: bool, near: Rect2 
 				continue
 		if e[1] == "town":
 			var key: String = e[3]
-			if file != "" and not got.has(key):
+			var miss := file != "" and not got.has(key)
+			if budgeted:
+				# a piece missing from the kept outlines is read off it (its outlines kept when it lands), else as kept
+				var item := _snap_piece(rec, root, c, "town", e[2], null if miss else got.get(key, null), not miss)
+				item["key"] = key if miss else ""
+				batch.append([e, item])
+				continue
+			if miss and c != root and c.owner == null:
+				WorldStore.played_on("outlines")  # set on the restored town in play (its particles relit, a banner): not its file's
+			elif miss:
+				_built += 1
+				WorldStore.built("outlines", "not in its town file: %s" % key)
 				got[key] = NavGround.piece(c, root, terrain, c != root)
 				r["missed"] = bool(r["missed"]) or not (got[key] as Array).is_empty()  # a piece with nothing in the way (a fire's sparks) never has it kept again
 			# what the root itself carries (a place's bulk-drawn dressing), then each piece under it
 			_read(rec, root, c, "town", e[2], got.get(key, null))
 		elif not bool(e[2]):
 			_hook(c, rec["iid"])
+			if budgeted:
+				batch.append([e, _snap_piece(rec, root, c, "life", false)])
+				continue
 			_read(rec, root, c, "life", false)
 		else:
+			if budgeted:
+				batch.append([e, _snap_piece(rec, root, c, "life", true)])
+				continue
 			_read(rec, root, c, "life")
+	r["i"] = i
+	_send(rec, batch)
+	if spent:
+		return false
 	if not later.is_empty():
 		r["steps"] = later
 		r["i"] = 0
 		return false
+	if not (r["flight"] as Dictionary).is_empty():
+		return false  # its last pieces still being binned on Jobs (_landed looks at it again)
 	rec.erase("reading")
 	if bool(r["missed"]):
 		var keep := Resource.new()
 		keep.set_meta("outlines", got)
 		Kept.keep(keep, file)  # read off once: every later start reads it back (written on a worker)
 	return true
+
+
+## Whether a root's read is all handed out and only waits on Jobs (_tick leaves it till its batches land).
+static func _waiting(rec: Dictionary) -> bool:
+	var r: Dictionary = rec.get("reading", {})
+	return not r.is_empty() and int(r["i"]) >= (r["steps"] as Array).size() and not (r["flight"] as Dictionary).is_empty()
+
+
+## The Jobs autoload (jobs.gd): the one way work leaves the main thread.
+static func _jobs() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root.get_node("Jobs")
+
+
+## A batch of snapped pieces binned across the cores (Jobs.group: _bin_piece each), laid on the main thread when it
+## lands (_landed). The root's place, area and yards as they are now go with it; a root turned or let go since
+## (its "gen" moved on) drops the result.
+static func _send(rec: Dictionary, batch: Array) -> void:
+	if batch.is_empty():
+		return
+	_job_seq += 1
+	var jid := _job_seq
+	rec["reading"]["flight"][jid] = batch
+	var items: Array = []
+	for b: Array in batch:
+		items.append(b[1])
+	var xf: Transform3D = rec["xf"]
+	var clip: Rect2 = rec["clip"]
+	var yards: Array = rec["yards"]
+	var K: Dictionary = _nav_k()
+	var gen := int(rec["gen"])
+	_jobs().group(items, func(item: Dictionary) -> Dictionary: return _bin_piece(item, xf, clip, yards, K),
+		func(res: Array) -> void: _landed(rec, gen, jid, res), "ground.stand")
+
+
+## A batch binned on Jobs laid in its root's bins (main thread: only the shapes made, _lay); the root looked at again,
+## so its read finishes (its bins committed) or carries on.
+static func _landed(rec: Dictionary, gen: int, jid: int, res: Array) -> void:
+	var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
+	if not is_same(_roots.get(rec["iid"]), rec) or int(rec["gen"]) != gen or not rec.has("reading"):
+		return  # turned, read again or let go since: dropped
+	var r: Dictionary = rec["reading"]
+	var batch: Array = r["flight"].get(jid, [])
+	(r["flight"] as Dictionary).erase(jid)
+	for n in batch.size():
+		var item: Dictionary = batch[n][1]
+		var c: Variant = item["node"]
+		if not is_instance_valid(c) or not (c as Node).is_inside_tree():
+			continue
+		var out: Dictionary = res[n]
+		if String(item.get("key", "")) != "":
+			r["got"][item["key"]] = out["polys"]
+			r["missed"] = bool(r["missed"]) or not (out["polys"] as Array).is_empty()
+		_lay(rec, item, out)
+	if (r["flight"] as Dictionary).is_empty():
+		_flying.erase(rec["iid"])
+		_dirty[rec["iid"]] = true
+	if PerfTools.probing:
+		PerfTools.add("ground.stand.lay", Time.get_ticks_usec() - t0)
+
+
+## An ask needs a root whose pieces are still out on Jobs: their results dropped, the pieces read again here.
+static func _recall(rec: Dictionary) -> void:
+	var r: Dictionary = rec["reading"]
+	var back: Array = []
+	for jid in r["flight"]:
+		for b: Array in r["flight"][jid]:
+			back.append(b[0])
+			if bool(b[1].get("counted", false)):
+				_reads -= 1  # read once all the same (stamp_reads)
+	(r["flight"] as Dictionary).clear()
+	rec["gen"] = int(rec["gen"]) + 1
+	r["steps"] = back + (r["steps"] as Array).slice(int(r["i"]))
+	r["i"] = 0
+	_flying.erase(rec["iid"])
 
 
 ## A root's builders' and life's bodies put in the space or taken out of it as `on` says, its shapes kept.
@@ -814,22 +1031,73 @@ static func _switch(rec: Dictionary, on: Dictionary) -> void:
 		PhysicsServer3D.body_set_space(body, _space if want else RID())
 
 
-## One piece's outlines (nav_ground.gd piece: it and all under it, `deep`) as prisms in its root's bins (BIN world
+## One piece's outlines (nav_ground.gd: it and all under it, `deep`) as prisms in its root's bins (BIN world
 ## units a side, by each outline's middle), in place of what it stood on before. An outline outside the root's area
 ## is left out, its open floor (yards) clipped out of it.
 ## `kept`: its outlines as kept (_kept_outlines), not read off it.
+## In three parts (2026-12-04 frame report: ground.stand read every piece's outlines on the main thread): _snap_piece
+## (main thread, node reads), _bin_piece (any thread: outlines placed, clipped, cut into prisms by bin) and _lay (main
+## thread: the shapes made in their bins). Here all three at once, for an ask; a read on the frame's budget bins on Jobs.
 static func _read(rec: Dictionary, root: Node3D, n: Node, what: String, deep := true, kept: Variant = null) -> void:
-	var k := n.get_instance_id()
-	_lift(rec, k)
-	var polys: Array = kept if kept is Array else NavGround.piece(n, root, terrain, deep)
-	if not kept is Array:
+	var item := _snap_piece(rec, root, n, what, deep, kept)
+	_lay(rec, item, _bin_piece(item, rec["xf"], rec["clip"], rec["yards"], _nav_k()))
+
+
+static func _nav_k() -> Dictionary:
+	return Data.value("towns", "nav", {})
+
+
+## The main thread's share of a piece's read: its kept outlines, or what it has on the ground as plain data
+## (NavGround.snap: meshes and places, never a node or a Mesh), for _bin_piece on any thread. `count`: a read off it
+## (stamp_reads).
+static func _snap_piece(rec: Dictionary, root: Node3D, n: Node, what: String, deep := true, kept: Variant = null, count := true) -> Dictionary:
+	var item := {"node": n, "k": n.get_instance_id(), "what": what}
+	if kept is Array:
+		item["kept"] = kept
+		return item
+	var key := _piece_key(rec, root, n, what, deep)
+	var local := root.global_transform.affine_inverse() * (n as Node3D).global_transform if n is Node3D else Transform3D.IDENTITY
+	var baked: Array = _outl.get(key, [])
+	# A Life piece is matched by what came back from its baked file: the nodes Godot instanced from it are owned by the
+	# Life; what the reign set under it since (a tool taken up, a scene put right: town_life.gd _restate) is not, and is
+	# the reign's own. Town pieces count every child (a kept town's pieces come back whole).
+	var children := n.get_child_count() if what != "life" or Kept.baking else n.get_children().filter(func(c: Node) -> bool: return c.owner != null).size()
+	if not baked.is_empty() and (baked[0] as Transform3D).is_equal_approx(local) and (not deep or int(baked[1]) == children):  # a shallow read is of the piece alone, whatever is set under it since
+		item["kept"] = baked[2]  # as the bake read it: nothing worked out
+		return item
+	if Kept.baking:
+		item["bake"] = [key, local, n.get_child_count()]
+	elif n != root and n.owner == null and (what != "life" or deep):  # not from its file (a root's pieces are owned by it)
+		WorldStore.played_on("outlines")  # set on a restored town or Life by the reign (_restate, banners, sounds): its own
+	else:
+		var why := "no key" if baked.is_empty() else ("moved" if not (baked[0] as Transform3D).is_equal_approx(local) else "children %d -> %d" % [int(baked[1]), n.get_child_count()])
+		WorldStore.built("outlines", "%s: %s" % [why, key])
+		_built += 1  # outlines_built: a piece the bake should have had, never the reign's own
+	if count:
 		_reads += 1
-	if polys.is_empty():
-		return
-	var xf: Transform3D = rec["xf"]
-	var clip: Rect2 = rec["clip"]
-	var layer := 1 if what == "life" else 0
-	var keys: Array = []
+		item["counted"] = true
+	var entries: Array = []
+	var meshes := {}
+	NavGround.snap(n, root, root.get_node_or_null("Life"), terrain, _nav_k(), entries, meshes, deep)
+	item["entries"] = entries
+	item["meshes"] = meshes
+	item["to_town"] = root.global_transform.affine_inverse()
+	return item
+
+
+## A snapped piece's outlines (town-local, "polys") and its prisms by bin ("bins": Vector3i -> [[Transform3D, box half
+## extents (Vector3) or hull points (PackedVector3Array), bounds]]), placed by the root's `xf`, kept to its `clip`,
+## its `yards` cut out. Pure: any thread (Jobs' workers), no node, no server.
+static func _bin_piece(item: Dictionary, xf: Transform3D, clip: Rect2, yards: Array, K: Dictionary) -> Dictionary:
+	var polys: Array
+	if item.has("kept"):
+		polys = item["kept"]
+	else:
+		var out := {"town": [], "life": []}
+		NavGround.outline_from(item["entries"], item["meshes"], item["to_town"], K, out)
+		polys = (out["town"] as Array) + (out["life"] as Array)
+	var layer := 1 if item["what"] == "life" else 0
+	var bins := {}
 	for fp: PackedVector2Array in polys:
 		if fp.size() < 3:
 			continue
@@ -840,13 +1108,31 @@ static func _read(rec: Dictionary, root: Node3D, n: Node, what: String, deep := 
 		var box := _bounds(w)
 		if not box.intersects(clip, true):
 			continue
-		var shapes: Array = []
-		for part: PackedVector2Array in _minus_yards(w, rec["yards"]):
-			_prisms(part, shapes)
-		if shapes.is_empty():
+		var specs: Array = []
+		for part: PackedVector2Array in _minus_yards(w, yards):
+			_prism_specs(part, specs)
+		if specs.is_empty():
 			continue
 		var mid := box.get_center()
 		var bk := Vector3i(floori(mid.x / BIN), floori(mid.y / BIN), layer)
+		if not bins.has(bk):
+			bins[bk] = []
+		(bins[bk] as Array).append_array(specs)
+	return {"polys": polys, "bins": bins}
+
+
+## A binned piece laid in its root's bins (main thread: its shapes made, its old ones lifted).
+static func _lay(rec: Dictionary, item: Dictionary, binned: Dictionary) -> void:
+	var k: int = item["k"]
+	var what: String = item["what"]
+	if item.has("bake"):
+		var b: Array = item["bake"]
+		_outl[b[0]] = [b[1], b[2], binned["polys"]]  # kept with the bake (keep_outlines)
+	_lift(rec, k)
+	var keys: Array = []
+	for bk: Vector3i in binned["bins"]:
+		var shapes: Array = []
+		_make_prisms(binned["bins"][bk], shapes)
 		if not rec["bins"].has(bk):
 			rec["bins"][bk] = {"body": _body(_bit(what if what == "life" else "building"), what, rec["iid"]), "pieces": {}}
 		var pieces: Dictionary = rec["bins"][bk]["pieces"]
@@ -868,9 +1154,9 @@ static func _read(rec: Dictionary, root: Node3D, n: Node, what: String, deep := 
 static func _kept_outlines(file: String) -> Dictionary:
 	if file == "" or not Kept.has(file):
 		return {}
-	if ResourceLoader.load_threaded_get_status(file) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(file)
-	var got := ResourceLoader.load_threaded_get(file)  # waits only if its read hasn't finished
+	if Loader.status(file) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(file)
+	var got := Loader.take(file)  # waits only if its read hasn't finished
 	if got == null or not got.has_meta("outlines"):
 		return {}
 	return (got.get_meta("outlines") as Dictionary).duplicate()
@@ -900,18 +1186,25 @@ static func _commit(rec: Dictionary) -> void:
 			continue
 		_fill(bin["body"], shapes, rec["on"]["life" if bk.z == 1 else "town"])
 	refill.clear()
+	_free_doomed()  # the lifted pieces' shapes, no longer held by any refilled body
 
 
 static func _unstamp(rec: Dictionary) -> void:
+	# Each bin's body freed before its pieces' shapes: no body holds them then, so no compound is rebuilt per shape
+	# (_free_doomed). Lifted shapes still waiting go with them.
 	for bin: Dictionary in (rec["bins"] as Dictionary).values():
-		for s: Array in (bin["pieces"] as Dictionary).values():
-			_free_shapes(s)
 		_free_body(bin["body"], [])
+		for s: Array in (bin["pieces"] as Dictionary).values():
+			_doomed.append_array(s)
+	_free_doomed()
 	(rec["bins"] as Dictionary).clear()
 	(rec["kids"] as Dictionary).clear()
 	(rec["new"] as Dictionary).clear()
 	(rec["refill"] as Dictionary).clear()
 	rec["sig"] = []
+	rec["gen"] = int(rec.get("gen", 0)) + 1  # batches still out on Jobs for it are dropped when they land (_landed)
+	rec.erase("reading")
+	_flying.erase(rec["iid"])
 
 
 ## A root's yards (its open floor: a castle's bailey), placed in the world.
@@ -1124,6 +1417,7 @@ static func _changed_at(body: RID) -> void:
 		for z in range(floori(r.position.y / SHAPES_CELL), floori(r.end.y / SHAPES_CELL) + 1):
 			var c := Vector2i(x, z)
 			shapes_at[c] = int(shapes_at.get(c, 0)) + 1
+			cells_changed[c] = true
 
 
 ## How many times what stands over `area` (world XZ) changed: a reader keeps what it read while this holds.
@@ -1162,28 +1456,72 @@ static func _box(poly: PackedVector2Array) -> Array:
 ## Frees the shapes made for one thing (never a shared trunk's or a sphere asked with).
 static func _free_shapes(shapes: Array) -> void:
 	for s: Array in shapes:
+		_shape_data.erase(s[1])
 		PhysicsServer3D.free_rid(s[1])
+
+
+## A shape's [type, data] (_shape_data), on the main thread: as kept when it was made here, else asked of the server
+## once (on this thread a direct read) and kept.
+static func shape_info(shape: RID) -> Array:
+	var got: Array = _shape_data.get(shape, [])
+	if got.is_empty():
+		got = [PhysicsServer3D.shape_get_type(shape), PhysicsServer3D.shape_get_data(shape)]
+		_shape_data[shape] = got
+	return got
+
+
+## A lifted piece's shapes (_lift) are let go after its bins are refilled (_commit) or its bodies freed (_unstamp), not
+## while its bin's body still holds them: a shape freed while a body holds it is taken off that body there and then,
+## and Jolt rebuilds the body's compound for each (2026-12-03 play profile: _free_shapes 4.0 ms a frame). Asks never
+## see them in between: an ask brings the roots over its ground up to date first (_fresh -> _stamp -> _commit), and
+## the refill clears the body's shapes before laying the kept ones.
+static var _doomed: Array = []  # shapes ([Transform3D, shape RID, bounds] each) waiting to be freed
+
+
+static func _free_doomed() -> void:
+	if _doomed.is_empty():
+		return
+	_free_shapes(_doomed)
+	_doomed.clear()
 
 
 ## `poly` (world XZ) as prisms appended to `out` ([Transform3D, shape RID, its bounds (Rect2, world XZ)] each): a rectangle a box, any other convex
 ## outline a convex hull, a concave one cut into convex pieces first.
 static func _prisms(poly: PackedVector2Array, out: Array) -> void:
+	var specs: Array = []
+	_prism_specs(poly, specs)
+	_make_prisms(specs, out)
+
+
+## _prisms' shapes worked out, not made: [Transform3D, a box's half extents (Vector3) or a hull's points
+## (PackedVector3Array), bounds] each. Pure: any thread (_bin_piece on Jobs).
+static func _prism_specs(poly: PackedVector2Array, out: Array) -> void:
 	var rect := _box(poly)
 	if not rect.is_empty():
-		var box := PhysicsServer3D.box_shape_create()
-		PhysicsServer3D.shape_set_margin(box, 0.0)
-		PhysicsServer3D.shape_set_data(box, rect[1])
-		out.append([rect[0], box, _bounds(poly)])
+		out.append([rect[0], rect[1], _bounds(poly)])
 		return
 	if not _convex(poly):
 		for part in convex_parts(poly):
 			if _convex(part):
-				_prisms(part, out)
+				_prism_specs(part, out)
 		return
-	var hull := PhysicsServer3D.convex_polygon_shape_create()
-	PhysicsServer3D.shape_set_margin(hull, 0.0)
-	PhysicsServer3D.shape_set_data(hull, _prism_points(poly))
-	out.append([Transform3D.IDENTITY, hull, _bounds(poly)])
+	out.append([Transform3D.IDENTITY, _prism_points(poly), _bounds(poly)])
+
+
+## The shapes of `specs` (_prism_specs) made on the physics server (main thread), appended to `out` as [Transform3D,
+## shape RID, bounds].
+static func _make_prisms(specs: Array, out: Array) -> void:
+	for sp: Array in specs:
+		var shape: RID
+		if sp[1] is Vector3:
+			shape = PhysicsServer3D.box_shape_create()
+			_shape_data[shape] = [PhysicsServer3D.SHAPE_BOX, sp[1]]
+		else:
+			shape = PhysicsServer3D.convex_polygon_shape_create()
+			_shape_data[shape] = [PhysicsServer3D.SHAPE_CONVEX_POLYGON, sp[1]]
+		PhysicsServer3D.shape_set_margin(shape, 0.0)
+		PhysicsServer3D.shape_set_data(shape, sp[1])
+		out.append([sp[0], shape, sp[2]])
 
 
 static func _prism_points(poly: PackedVector2Array) -> PackedVector3Array:
@@ -1213,7 +1551,9 @@ static func _cyl(r: float) -> RID:
 	if not s.is_valid():
 		s = PhysicsServer3D.cylinder_shape_create()
 		PhysicsServer3D.shape_set_margin(s, 0.0)
-		PhysicsServer3D.shape_set_data(s, {"radius": key, "height": TALL * 2.0})
+		var d := {"radius": key, "height": TALL * 2.0}
+		PhysicsServer3D.shape_set_data(s, d)
+		_shape_data[s] = [PhysicsServer3D.SHAPE_CYLINDER, d]
 		_cyls[key] = s
 	return s
 
@@ -1230,33 +1570,178 @@ static func _bounds(poly: PackedVector2Array) -> Rect2:
 ## A footprint as convex parts. A polygon that isn't simple (a repeated corner, a crossing edge, a spike: towns
 ## and props make them) is first cleaned by Clipper's union, which Godot's decomposer needs (it fails on them:
 ## "Convex decomposing failed!"). Holes the union finds are left out: a footprint's whole outline stands.
+## Kept per outline (2026-12-03 play profile: convex_parts 6.2 ms a frame, _convex 5.0 ms over 916 calls): the same
+## outline (a regiment's place asked again, a town's pieces read again, a claim laid each step) always cuts into the
+## same parts, so each is cut once. Keyed by the outline itself (a packed array hashes and compares by its points);
+## emptied whole when it grows past PARTS_KEPT. Callers get their own Array (the parts themselves are copy-on-write).
+## Asked from the navigation's bakes on worker threads too (nav_world.gd _obstruct), so the two are read and written
+## under one lock.
+const PARTS_KEPT := 8192
+static var _parts_lock := Mutex.new()
+static var _parts := {}  # outline -> its convex parts
+static var _convexes := {}  # outline -> whether it is convex
+## The same two tables as the bake left them (2026-12-03, Mac: "everything that can be computed at build time is"):
+## every outline the starting realm's towns, farmsteads, roads and navigation cut while tools/bake.gd laid them, cut
+## once there and read back in one read when the realm loads (terrain set), never emptied, read without the lock (filled
+## on the main thread before any ask or navigation bake). An outline the bake never saw (a host's claim, a town
+## built in play) is cut and kept as before. Keyed by the outline's own points: a town read back from the bake has
+## the bake's exact floats.
+static var _baked_parts := {}
+static var _baked_convexes := {}
+
+
+## Where the bake keeps the cut outlines (kept.gd: versioned by realm/data/kept.json).
+static func parts_path() -> String:
+	return Kept.path("ground", "convex_parts", "bin")
+
+
+## The bake's cut outlines read back once (no-op while baking: the bake fills the live tables and keeps them, keep_parts).
+static func _load_parts() -> void:
+	if Kept.baking or not _baked_parts.is_empty():
+		return
+	var path := parts_path()
+	if not Kept.has(path):
+		return
+	var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
+	if got is Dictionary and (got as Dictionary).get("parts") is Dictionary and (got as Dictionary).get("convex") is Dictionary:
+		_baked_parts = got["parts"]
+		_baked_convexes = got["convex"]
+
+
+## tools/bake.gd, after the starting realm is laid: every outline cut so far, kept for the next load (_load_parts).
+## How many outlines.
+static func keep_parts() -> int:
+	_parts_lock.lock()
+	var out := {"parts": _parts.duplicate(), "convex": _convexes.duplicate()}
+	_parts_lock.unlock()
+	Kept.keep_bytes(parts_path(), var_to_bytes(out))
+	return (out["parts"] as Dictionary).size() + (out["convex"] as Dictionary).size()
+
+
+## A piece's name in the baked outlines: its root's (a kept town's name, else its kind, name and place), whose it is
+## ("town" or "life"), how deep it was read, and its path under the root; a piece with a made-up name (@...) by its
+## class and place instead, which the bake and a load lay alike.
+static func _piece_key(rec: Dictionary, root: Node3D, n: Node, what: String, deep: bool) -> String:
+	var at := String(root.get_path_to(n))
+	if what == "life":
+		# A Life comes back from its baked file with the bake's own names, Godot's made-up ones saved as "_Node3D_75" for
+		# "@Node3D@75" (2026-12-04 load probe: 1,544 life pieces missed on that alone): keyed by the name as saved.
+		at = at.replace("@", "_")
+	elif "@" in at:
+		# A name Godot made up (@Node3D@81, by a counter of its own) differs from the bake's run to play's: the piece is
+		# named by its nearest ancestor with a name of its own, its class and where it stands in its root.
+		var anc := n.get_parent()
+		while anc and anc != root and "@" in String(anc.name):
+			anc = anc.get_parent()
+		var o: Vector3 = (n as Node3D).global_position - root.global_position if n is Node3D else Vector3.ZERO
+		at = "%s|%s@%s" % [String(root.get_path_to(anc)) if anc else "", n.get_class(), o.snapped(Vector3.ONE * 0.001)]
+	return "%s|%s|%s|%s" % [rec.get("name", ""), what, "d" if deep else "s", at]
+
+
+## Where the bake keeps every piece's outlines (kept.gd: versioned by realm/data/kept.json): the realm's own (`part`
+## ""), and each lives slice's (its Lives' and their dressing's: "lives_<start>_<from>").
+static func outlines_path(part := "") -> String:
+	return Kept.path("ground", "outlines" + ("_" + part if part != "" else ""), "bin")
+
+
+## A root read whole now, every piece of it and of its Life, unbudgeted (the bake, before a Life is saved).
+static func read_now(root: Node3D) -> void:
+	var iid := root.get_instance_id()
+	var f := Engine.get_process_frames()
+	if f != _towns_frame:
+		_sync_towns(f)
+	var rec: Dictionary = _roots.get(iid, {})
+	if rec.is_empty():
+		return
+	_dirty[iid] = true
+	_fresh(rec["clip"])
+
+
+## The bake's outlines read back once (no-op while baking: the bake fills them, keep_outlines).
+static func _load_outlines() -> void:
+	if Kept.baking or not _outl.is_empty():
+		return
+	# The realm's and every lives slice's, merged (outlines_path): one read each.
+	var dir := outlines_path().get_base_dir()
+	for f in DirAccess.get_files_at(dir):
+		if f.begins_with("outlines") and f.ends_with("_%s.bin" % Kept.code()):
+			var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(dir.path_join(f)))
+			if got is Dictionary:
+				_outl.merge(got)
+
+
+## tools/bake.gd, after the starting realm is laid (beside keep_parts): every root still to be read read now (its pieces
+## and its life's, at once), then every piece's outlines kept for the next load (_load_outlines). How many pieces.
+static func keep_outlines(part := "", read_rest := true) -> int:
+	var r := _realm_rect()
+	if read_rest and r.has_area():  # a lives slice reads each town before its Life is saved, never after (read_now)
+		_fresh(r.grow(64.0))
+	Kept.keep_bytes(outlines_path(part), var_to_bytes(_outl))
+	return _outl.size()
+
+
 static func convex_parts(poly: PackedVector2Array) -> Array:
 	if poly.size() < 3:
 		return []
-	if _convex(poly):
-		return [poly]
+	var baked: Variant = _baked_parts.get(poly)
+	if baked != null:
+		return (baked as Array).duplicate()
+	_parts_lock.lock()
+	var kept: Variant = _parts.get(poly)
+	_parts_lock.unlock()
+	if kept != null:
+		return (kept as Array).duplicate()
 	var out := []
-	for g: PackedVector2Array in Geometry2D.merge_polygons(poly, PackedVector2Array()):
-		if g.size() < 3 or Geometry2D.is_polygon_clockwise(g):
-			continue
-		out.append_array([g] if _convex(g) else Geometry2D.decompose_polygon_in_convex(g))
-	return out
+	if _convex(poly):
+		out = [poly]
+	else:
+		for g: PackedVector2Array in Geometry2D.merge_polygons(poly, PackedVector2Array()):
+			if g.size() < 3 or Geometry2D.is_polygon_clockwise(g):
+				continue
+			out.append_array([g] if _convex(g) else Geometry2D.decompose_polygon_in_convex(g))
+	_parts_lock.lock()
+	if _parts.size() >= PARTS_KEPT and not Kept.baking:  # the bake keeps every one it cuts (keep_parts)
+		_parts.clear()
+	_parts[poly] = out
+	_parts_lock.unlock()
+	return out.duplicate()
 
 
 static func _convex(poly: PackedVector2Array) -> bool:
+	var baked: Variant = _baked_convexes.get(poly)
+	if baked != null:
+		return baked
+	_parts_lock.lock()
+	var kept: Variant = _convexes.get(poly)
+	_parts_lock.unlock()
+	if kept != null:
+		return kept
 	var sign := 0
 	var n := poly.size()
-	for i in n:
-		var a := poly[(i + 1) % n] - poly[i]
-		var b := poly[(i + 2) % n] - poly[(i + 1) % n]
-		var c := a.cross(b)
-		if absf(c) < 1e-9:
-			continue
-		var sg := 1 if c > 0.0 else -1
-		if sign != 0 and sg != sign:
-			return false
-		sign = sg
-	return true
+	var ok := true
+	if n > 0:
+		var p0 := poly[0]
+		var p1 := poly[1 % n]
+		var a := p1 - p0
+		for i in n:
+			var p2 := poly[(i + 2) % n]
+			var b := p2 - p1
+			var c := a.cross(b)
+			a = b
+			p1 = p2
+			if absf(c) < 1e-9:
+				continue
+			var sg := 1 if c > 0.0 else -1
+			if sign != 0 and sg != sign:
+				ok = false
+				break
+			sign = sg
+	_parts_lock.lock()
+	if _convexes.size() >= PARTS_KEPT and not Kept.baking:
+		_convexes.clear()
+	_convexes[poly] = ok
+	_parts_lock.unlock()
+	return ok
 
 
 # --- the land ---------------------------------------------------------------------------------------------------------
@@ -1278,6 +1763,10 @@ static func _land_reset() -> void:
 	_lblocks = PackedByteArray()
 	_land_todo.clear()
 	_land_asked = false
+	_land_src = null
+	_land_gen += 1
+	_land_seq_of.clear()
+	_land_out = 0
 
 
 ## The land changed over `area` (terrain.ground_changed): its cells read again before the next ask.
@@ -1319,62 +1808,76 @@ static func _land_fresh() -> void:
 			return
 		_land = _bake.cells
 		_lblocks = _bake.blocks
+		_land_src = _bake.reader(null)
+	if _land_todo.is_empty():
+		return
 	var todo := _land_todo.duplicate()
 	_land_todo.clear()
-	for a: Rect2 in todo:
-		_land_read(a)
+	_land_read(todo)
 
 
-## The land of `area` (world XZ) read again off the terrain, fords and all.
-static func _land_read(area: Rect2) -> void:
-	if _land.is_empty():
+## The land of `areas` (world XZ) read again, fords and all: the blocks over them read on Jobs from the land as it is
+## now (land_bake.gd reader: the heightmap's bytes taken, no copy) and swapped into the mask on the main thread when
+## they land (2026-12-04 frame report: every corner of every changed block asked of terrain.is_land on the frame).
+static func _land_read(areas: Array) -> void:
+	if _land.is_empty() or _land_src == null:
 		return
 	var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
+	var bw := ceili(float(_lw) / _lb)
+	var bs := _lb * _lc
+	var seen := {}
+	var blocks: Array = []
+	for area: Rect2 in areas:
+		for bz in range(maxi(0, floori(area.position.y / bs)), mini(ceili(float(_lh) / _lb) - 1, floori(area.end.y / bs)) + 1):
+			for bx in range(maxi(0, floori(area.position.x / bs)), mini(bw - 1, floori(area.end.x / bs)) + 1):
+				var b := Vector2i(bx, bz)
+				if not seen.has(b):
+					seen[b] = true
+					blocks.append(b)
+	if blocks.is_empty():
+		return
+	var reader: RefCounted = _land_src.call("reader", terrain)
+	_land_seq += 1
+	var seq := _land_seq
+	var gen := _land_gen
+	_land_out += 1
+	_jobs().group(blocks, func(b: Vector2i) -> Array: return reader.call("read_block", b.x, b.y),
+		func(res: Array) -> void: _land_landed(gen, seq, blocks, res), "ground.land")
+	if PerfTools.probing:
+		PerfTools.add("ground.land", Time.get_ticks_usec() - t0)  # the blocks listed and handed out: its share of the frame
+
+
+## Re-read blocks swapped into the mask (main thread): each takes only a read newer than the one it holds.
+static func _land_landed(gen: int, seq: int, blocks: Array, res: Array) -> void:
+	if gen != _land_gen:
+		return  # a new land since
+	_land_out -= 1
+	var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
 	var cells := _land
-	var blocks := _lblocks
+	var bits := _lblocks
 	_land = PackedByteArray()  # the writer's own copies while it writes
 	_lblocks = PackedByteArray()
 	var bw := ceili(float(_lw) / _lb)
-	var bs := _lb * _lc
-	for bz in range(maxi(0, floori(area.position.y / bs)), mini(ceili(float(_lh) / _lb) - 1, floori(area.end.y / bs)) + 1):
-		for bx in range(maxi(0, floori(area.position.x / bs)), mini(bw - 1, floori(area.end.x / bs)) + 1):
-			blocks[bz * bw + bx] = _land_block(terrain, cells, bx, bz, true)
-	_land = cells
-	_lblocks = blocks
-	if PerfTools.probing:
-		PerfTools.add("ground.land", Time.get_ticks_usec() - t0)  # what changed read again: its share of the frame (GOC_PERF_PROBE)
-
-
-## One block's cells read off the terrain into `cells`: a cell is dry (or walkable) only where all four of its corners
-## are. A block the terrain says is dry all over (terrain.gd dry_rect, read at the land's own resolution) is dry at
-## every corner; else each corner is asked (is_land; `fords`: walkable too). Returns the bits every cell has.
-static func _land_block(land: Node3D, cells: PackedByteArray, bx: int, bz: int, fords: bool) -> int:
-	var x0 := bx * _lb
-	var z0 := bz * _lb
-	var w := mini(_lb, _lw - x0)
-	var h := mini(_lb, _lh - z0)
-	if land.has_method("dry_rect") and land.dry_rect(x0 * _lc, z0 * _lc, w * _lc, h * _lc):
+	for n in blocks.size():
+		var b: Vector2i = blocks[n]
+		var bi := b.y * bw + b.x
+		if int(_land_seq_of.get(bi, 0)) > seq:
+			continue
+		_land_seq_of[bi] = seq
+		var got: PackedByteArray = res[n][0]
+		var x0 := b.x * _lb
+		var z0 := b.y * _lb
+		var w := mini(_lb, _lw - x0)
+		var h := mini(_lb, _lh - z0)
 		for j in h:
+			var row := (z0 + j) * _lw + x0
 			for i in w:
-				cells[(z0 + j) * _lw + x0 + i] = DRY | WALK
-		return DRY | WALK
-	var corner := PackedByteArray()
-	corner.resize((w + 1) * (h + 1))
-	for j in h + 1:
-		for i in w + 1:
-			var x := (x0 + i) * _lc
-			var z := (z0 + j) * _lc
-			var c := DRY | WALK
-			if not land.is_land(x, z):
-				c = WALK if fords and land.walkable(x, z) else 0
-			corner[j * (w + 1) + i] = c
-	var all := DRY | WALK
-	for j in h:
-		for i in w:
-			var c := corner[j * (w + 1) + i] & corner[j * (w + 1) + i + 1] & corner[(j + 1) * (w + 1) + i] & corner[(j + 1) * (w + 1) + i + 1]
-			cells[(z0 + j) * _lw + x0 + i] = c
-			all &= c
-	return all
+				cells[row + i] = got[j * w + i]
+		bits[bi] = int(res[n][1])
+	_land = cells
+	_lblocks = bits
+	if PerfTools.probing:
+		PerfTools.add("ground.land", Time.get_ticks_usec() - t0)  # what changed swapped in: its share of the frame
 
 
 ## Whether a body reaching `r` round (x, z) stands on land with the bits `need` asks: every land cell its disc touches.

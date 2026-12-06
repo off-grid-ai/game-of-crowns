@@ -56,7 +56,7 @@ import * as PeopleRoutes from "./routes_people.js";
 import * as StoryRoutes from "./routes_stories.js";
 import * as Book from "./favourbook.js";
 import { theirs } from "./favourbook.js";
-import { moodFrom, isWatched } from "./claude.js";
+import { moodFrom, isWatched, forget, turnClock } from "./claude.js";
 import * as Season from "./season.js";
 import * as Garrison from "./garrison.js";
 import * as Rulings from "./rulings.js";
@@ -342,9 +342,11 @@ async function switchTo(id) {
   // The last realm's matters are not this one's: the Hand reads the new realm afresh (gameplay review #4).
   counselNow = [];
   counselStale = true;
+  forget();  // the new realm waits for the King's own poll: the menu's watch of the last one doesn't run it (claude.js)
   await stopFreeciv();
   if (meta) chron.saveMeta(meta);
   load(id);
+  away = meta?.status === "running";  // and the 5 s round (Raids.first, Reign.tick) waits with it, not 5 s later
   chron.setActive(id);
   startFreeciv();
   switching = false;
@@ -596,7 +598,7 @@ function onEvent(line) {
     const loser = world?.players?.find((p) => p.id === Number(ev.owner));
     // Who fought, how many and who won (battles.js); one battle per tile a season.
     const f = Battles.fields(world, ev);
-    if (!Battles.merge(scenes, f, world?.turn ?? 0)) scene("battle", { ...f, house: loser ? houseFor(loser).name : null });
+    if (!Battles.merge(scenes, f, world?.turn ?? 0)) scene("battle", { ...f, ...(loser ? { house: houseFor(loser).name } : {}) });  // an unknown loser: no house field, never null (the view read it as "<null>")
     const card = Battles.card(meta, world, f, world?.turn ?? 0, crownNow()?.id);  // the King's battles as result cards (battles.js)
     Siegecraft.killed(meta, ev);  // a besieger's storm that failed (siegecraft.js)
     Captains.fell({ meta, world, record }, { ...ev, x: Number(ev.x), y: Number(ev.y) }, card);  // a crown company's captain falls (captains.js)
@@ -793,7 +795,7 @@ function counsel(players, cities, threat) { return Counsel.counsel(realmCtx(), p
 // here: the realm's matters and whether the King is away.
 let counselNow = [];  // the realm's matters, as the last reading of the world found them
 let away = false;  // no window is watching: the realm waits for the King (every strategy game pauses when the player isn't there)
-const timeoutNow = () => (paused || away ? 0 : turnSeconds);  // only the King's own pause stops time; the court sits while it runs (Mac 2026-11-15)
+const timeoutNow = () => turnClock(paused || away, turnSeconds);  // only the King's own pause stops time; the court sits while it runs (Mac 2026-11-15)
 const courtYearOf = () => Sittings.courtYearOf(realmCtx());
 const heardCtx = () => Sittings.heardCtx(realmCtx());
 function courtSeason(turn, force = false) { return Sittings.courtSeason(realmCtx(), turn, force); }

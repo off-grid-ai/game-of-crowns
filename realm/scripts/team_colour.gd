@@ -19,6 +19,8 @@ var _members := {}  # a town geometry's instance id -> [GeometryInstance3D, town
 static var _one: Node  # the realm's one, for take()
 var _shown := {}  # a geometry's instance id -> the colour it shows now
 var _tick := 0.0
+var _dirty := true  # something may differ from what is shown: a new piece, a /world, a colour still easing
+var _hooked: Node = null  # the store whose synced marks a change of hands
 
 
 static func cfg() -> Dictionary:
@@ -51,11 +53,15 @@ static func take(node: Node) -> void:
 		_one._take_all(node)
 
 
+## The town a take stands in is found once, by walking up from `node` (Mac 2026-12-04: work only on what changed; the
+## frame report had towns.season and life.team_colour map every town's root again for each geometry taken). A take
+## above the towns (the realm's first, at _ready) finds each piece's own.
 func _take_all(node: Node) -> void:
+	var town := _town_of(node)
 	if node is GeometryInstance3D:
-		_take(node)
+		_take(node, town)
 	for g in node.find_children("*", "GeometryInstance3D", true, false):
-		_take(g)
+		_take(g, town if town >= 0 else _town_of(g))
 
 
 func _mesh_of(g: GeometryInstance3D) -> Mesh:
@@ -115,7 +121,7 @@ func _team_mat(src: BaseMaterial3D, amount: float, mask: Texture2D = null) -> Sh
 	return m
 
 
-func _take(g: GeometryInstance3D) -> void:
+func _take(g: GeometryInstance3D, town: int) -> void:
 	var mesh := _mesh_of(g)
 	if mesh == null:
 		return
@@ -148,10 +154,10 @@ func _take(g: GeometryInstance3D) -> void:
 	var rank := _rank_of(g)
 	if rank < 2:
 		g.set_instance_shader_parameter("team_rank", float(rank))
-	# Which town it stands in: the town whose node holds it (towns.gd keeps each town's root).
-	var town := _town_of(g)
+	# Which town it stands in (`town`, _take_all): the town whose node holds it (towns.gd keeps each town's root).
 	if town >= 0:
 		_members[g.get_instance_id()] = [g, town]
+		_dirty = true
 
 
 static var _masks := {}  # Meshy piece name -> its team mask, or null where it has none or a blank one
@@ -200,17 +206,17 @@ static func _v4(a, fallback: Vector4) -> Vector4:
 
 
 
+## The town whose root holds `n` (towns.gd marks each root with its city, meta "city"), or -1: a walk up its parents.
+var town_lookups := 0  # parents looked at (the probe counts them)
 func _town_of(n: Node) -> int:
 	var ts: Dictionary = main.towns.towns if main.get("towns") else {}
-	var roots := {}
-	for id in ts:
-		var node = ts[id].get("node")
-		if node is Node and is_instance_valid(node):
-			roots[node.get_instance_id()] = int(id)
 	var p := n
 	while p:
-		if roots.has(p.get_instance_id()):
-			return roots[p.get_instance_id()]
+		town_lookups += 1
+		if p.has_meta("city"):
+			var id := int(p.get_meta("city"))
+			if (ts.get(id, {}) as Dictionary).get("node") == p:
+				return id
 		p = p.get_parent()
 	return -1
 
@@ -233,6 +239,17 @@ func _process_timed(delta: float) -> void:
 		return  # the realm's mirror isn't made yet (main.gd makes it after the view): nothing to colour by
 	var dt := _tick
 	_tick = 0.0
+	# Walked only while something may differ (Mac 2026-12-03: the main thread only applies; team_colour was 97 ms over
+	# ~14k frames in Kingsmere, every roof of every town looked at twice a second with every colour settled): a new
+	# piece, a /world (the store's synced: a town changing hands), or a colour still easing.
+	if main.awareness != _hooked:
+		_hooked = main.awareness
+		_hooked.synced.connect(func(): _dirty = true)
+		_dirty = true
+	if not _dirty:
+		return
+	var easing := false
+	var colour_of := {}  # owner -> its house colour, once a walk
 	var owner_of := {}
 	for c in main.awareness.rec("cities", []):
 		owner_of[int(c.get("id", -1))] = int(c.get("owner", -1))
@@ -246,13 +263,19 @@ func _process_timed(delta: float) -> void:
 			_shown.erase(key)
 			continue
 		var g: GeometryInstance3D = m[0]
-		var house: Dictionary = main._houses.get(owner_of.get(int(m[1]), -1), {})
-		var target := Color(1, 1, 1, 0) if house.is_empty() or house.get("wild", false) else house_colour(house)
+		var owner: int = owner_of.get(int(m[1]), -1)
+		if not colour_of.has(owner):
+			var house: Dictionary = main._houses.get(owner, {})
+			colour_of[owner] = Color(1, 1, 1, 0) if house.is_empty() or house.get("wild", false) else house_colour(house)
+		var target: Color = colour_of[owner]
 		var now: Color = _shown.get(key, target)  # a new town takes its colour at once; a change of hands eases
 		var next := now.lerp(target, step) if now != target and _shown.has(key) else target
 		if not _shown.has(key) or next != now:
 			g.set_instance_shader_parameter("team_color", next)
 			_shown[key] = next
+		if next != target:
+			easing = true
+	_dirty = easing
 
 
 ## A house's team colour, as everything of its holder wears it (its towns' roofs here; its ships' sails, units.gd).

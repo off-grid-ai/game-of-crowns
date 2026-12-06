@@ -44,7 +44,7 @@ static func _box(bg: Color, border: Color, radius := 10, pad := 16) -> StyleBoxF
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
-	sb.set_border_width_all(1)
+	sb.set_border_width_all(0 if border.a <= 0.0 or border == HAIRLINE else 1)  # no outline unless asked (Mac 2026-12-04: the white borders "look really very bad")
 	sb.set_corner_radius_all(radius)
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
@@ -67,8 +67,8 @@ static func primary(b: Button, on := true) -> void:
 
 
 static func secondary(b: Button, on := true) -> void:
-	_look(b, {"normal": _box(Color(1, 1, 1, 0.05), Color(1, 0.95, 0.85, 0.28), 8, 10),
-		"hover": _box(Color(1, 1, 1, 0.11), Color(1, 0.95, 0.85, 0.45), 8, 10)}, on)
+	_look(b, {"normal": _box(Color(1, 0.95, 0.85, 0.09), Color.TRANSPARENT, 8, 10),
+		"hover": _box(Color(1, 0.95, 0.85, 0.17), Color.TRANSPARENT, 8, 10)}, on)
 
 
 static func _look(b: Button, looks: Dictionary, on: bool) -> void:
@@ -101,14 +101,12 @@ static func get_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font = sans
 	t.default_font_size = SIZE_BODY
-	var panel := _box(SURFACE, HAIRLINE, 12, 18)
-	panel.border_width_top = 1
-	panel.border_color = HAIRLINE
+	var panel := _box(SURFACE, Color.TRANSPARENT, 12, 18)
 	# No stylebox shadow: the glass shader would paint its blur into the shadow too.
 	t.set_stylebox("panel", "PanelContainer", panel)
 	# Hover tips sit in their own window, out of the glass: solid smoked warm, so
 	# what's under them never shows through the words.
-	t.set_stylebox("panel", "TooltipPanel", _box(Color(0.11, 0.10, 0.085, 0.97), HAIRLINE, 8, 10))
+	t.set_stylebox("panel", "TooltipPanel", _box(Color(0.11, 0.10, 0.085, 0.97), Color.TRANSPARENT, 8, 10))
 	t.set_color("font_color", "TooltipLabel", TEXT)
 	t.set_font_size("font_size", "TooltipLabel", SIZE_DESC)
 	# Buttons: quiet text until hovered; the accent only when active.

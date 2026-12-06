@@ -1,4 +1,5 @@
 extends RefCounted
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every model a town's life sets down, read ahead and held
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const Particles := preload("res://scripts/particles.gd")  # smoke and fire on the GPU
@@ -114,7 +115,7 @@ func update(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_staging = false
 	if is_instance_valid(root):
 		var t0 := Time.get_ticks_usec()
-		preload("res://scripts/team_colour.gd").take(root)  # its life's banners, stalls and sites in its holder's colours
+		preload("res://scripts/team_colour.gd").take(root.get_node_or_null("Life"))  # its life's banners, stalls and sites in its holder's colours: the Life alone, the town's own were taken as it stood
 		PerfTools.add("life.team_colour", Time.get_ticks_usec() - t0)  # GOC_PERF_PROBE
 
 
@@ -162,6 +163,7 @@ func _pace(step: String) -> void:
 
 var _step_at := 0
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 
 
 ## Whether a staging paused over frames should stop: its town gone or dressed anew meanwhile. Untyped: after an await
@@ -203,6 +205,7 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if not is_instance_valid(root):
 			return
 	var life: Node3D = root.get_node_or_null("Life")
+	var opening := life == null  # the town's first staging this run (the bake's kept Life may stand in: _world_key)
 	if life and life.get_meta("sig", "") == sig:
 		# Only the work moved on: the site grows where it stands, and the
 		# townsfolk carry on, rather than the whole scene being rebuilt.
@@ -239,17 +242,24 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 	var color := Color.from_string(String(house.get("color", "#888888")), Color.GRAY)
 	_house_col = Color.from_string(String(house.get("color", "#8a2a1e")), Color(0.55, 0.16, 0.12))
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(c["id"])
+	rng.seed = hash(TownStore.at_of(c))  # by its tile, as the bake saw it: a new game numbers its cities afresh
 	# The realm's snapshot (people_store.gd; docs/REALM_SNAPSHOT.md, The people): the Life the bake staged for these very
 	# facts is read back whole, its people made again from their records and their minds given back their thought,
 	# instead of cast anew. The bake itself always stages (and keeps what it staged under this key).
 	var reg: Dictionary = towns_node.get("towns") if towns_node else {}
 	var town_file := TownStore.kept_name(root, String((reg.get(_town_id, {}) as Dictionary).get("path", "")))
-	var kept_key := PeopleStore.key(_town_id, _cast_facts(root, c, kind, building) + [int(c.get("size", 1)), String(house.get("color", "")), String(root.get_meta("rank", "town")), town_file, _town_on])
-	life.set_meta("kept_key", kept_key)
-	var kept := "" if Kept.baking or town_file == "" else PeopleStore.source(kept_key)
+	var world_key := _world_key(c, town_file)
+	life.set_meta("kept_key", world_key)  # one key (world_store.gd): the world's facts, the bake's and play's alike
+	# A town's first staging restores the bake's Life for its world facts, its passing states put right (_restate: a
+	# new reign's story facts, a levy, its favour, what it builds, are never the bake's). Staged again later (the town
+	# changed) it is an edit: cast (world_store.gd).
+	var kept := PeopleStore.source(world_key) if opening and not Kept.baking and town_file != "" else ""
 	if kept != "":
 		var read: Node3D = await PeopleStore.read(kept)
+		_step_at = Time.get_ticks_usec()  # the read's frames were the loader's, not a step of ours
+		if read != null and not People.measured():
+			await People.measures_settled()  # its bodies made again with their measures in hand (people.gd warm_measures)
+			_step_at = Time.get_ticks_usec()
 		if read != null and not _gone(root, life):
 			_fields(root, hungry)
 			await PeopleStore.remake(read, root, self, _pace.bind("kept"))
@@ -259,8 +269,13 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 			root.remove_child(life)
 			life.free()
 			read.name = "Life"
+			read.set_meta("kept_from", kept)  # read back, not cast (tools/kept_load_probe.gd)
 			read.visible = false  # shown whole (_swap)
-			root.add_child(read)
+			# Into the tree a body at a time on the pot (people_store.gd join), each drawn near only as it joins: the
+			# whole Life added in one go entered every body at once (2026-12-04 new chronicle: life.kept 1.03 s a frame).
+			await PeopleStore.join(read, root, _pace.bind("kept"), _near_one)
+			if _gone(root, read):
+				return
 			life = read
 			await PeopleStore.live(life, root, self, _pace.bind("kept"))
 			if _gone(root, life):
@@ -269,7 +284,9 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 				await _restate(root, life, c, sig)  # kept for other passing states: its scenes put right, never cast whole
 				if _gone(root, life):
 					return
-			_near_only(life)
+			await _near_paced(root, life)
+			if _gone(root, life):
+				return
 			_pin(life, center)
 			_swap(root, life)
 			await _pace("pin")
@@ -279,6 +296,12 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		if _gone(root, life):
 			return
 
+	if opening:  # the town's first staging: its Life should have been restored from the bake
+		var built: Array = (c.get("buildings", []) as Array).duplicate() if c.get("buildings") is Array else []
+		built.sort()
+		WorldStore.built("life", "%s: town file '%s', world key %s (owner %s, buildings %s)" % [String(root.get_meta("title", root.name)), town_file, world_key, c.get("owner", -1), built])
+	else:
+		WorldStore.edited("life")  # staged again because the town changed
 	_fields(root, hungry)
 	await _pace("fields")
 	if _gone(root, life):
@@ -319,14 +342,14 @@ func _stage_town(root: Node3D, c: Dictionary, house: Dictionary) -> void:
 		_step_at = Time.get_ticks_usec()  # the pin step timed from here, not across the casting's frames
 		if _gone(root, life):
 			return
-	_near_only(life)
+	await _near_paced(root, life)
+	if _gone(root, life):
+		return
 	_pin(life, center)
 	_swap(root, life)
 	await _pace("pin")
 	if Kept.baking and keep_lives and not _gone(root, life):
 		_keep_life(root, life)
-	elif not Kept.baking and town_file != "" and not _gone(root, life):
-		_keep_own(root, life)
 
 
 ## What fixes who a town's Life casts and dresses (its kept key, with size, holder, rank, town file and minds): its
@@ -343,6 +366,16 @@ func _cast_facts(root: Node3D, c: Dictionary, kind: String, building: String) ->
 	return [kind, building, bool(c.get("famine", false)), bool(c.get("atWar", false)), bool(c.get("grief", false)),
 		bool(c.get("prosperity", false)), bool(c.get("grasping", false)), ",".join(works),
 		",".join(royal_done_of(int(c.get("id", -1)))), ruling, hash(root.get_meta("works", {}))]
+
+
+## What a town's opening Life is kept by in the bake, the world's facts alone (Mac 2026-12-04: "bake all of it, nothing
+## built at load"): its tile, its town file (with its edition: town_store.gd kept_name), the buildings it stands with,
+## the house holding it, and whether its scenes run minds. Never a reign's story facts (_cast_facts): every new
+## chronicle opens on the same world, so every town of it finds its Life kept.
+func _world_key(c: Dictionary, town_file: String) -> String:
+	var built: Array = (c.get("buildings", []) as Array).duplicate() if c.get("buildings") is Array else []
+	built.sort()
+	return PeopleStore.key(TownStore.at_of(c), ["world", town_file, ",".join(built.map(func(b: Variant) -> String: return str(b))), int(c.get("owner", -1)), _town_on])
 
 
 ## A kept Life read back for other passing states put right for these (`sig`): each scene row it cast that these
@@ -380,26 +413,47 @@ func _restate(root: Node3D, life: Node3D, c: Dictionary, sig: String) -> void:
 		PerfTools.add("life.restate", Time.get_ticks_usec() - t0)
 	if director:
 		await director.stage(root, life, c, states, self)  # only the rows these states meet that it never cast
+		_step_at = Time.get_ticks_usec()  # the casting's frames were the director's (town_scenes.*), not the next step's
 
 
-## A Life staged in play because none was kept for its facts (a town grown or changed since the bake, in this reign):
-## kept in the player's folder under the same kept_key (people_store.gd source reads it), so the next launch reads it
-## back instead of casting it again (Kingsmere 2.6 s frames: life.work_site, life.works, town_scenes.cast, every
-## launch). The live Life is never taken apart: a copy is (people_store.gd save takes its tick and thought off the
-## live one), packed here and written on a worker (Kept.keep).
-func _keep_own(root: Node3D, life: Node3D) -> void:
+## A copy of a cast Life kept under its key in user://kept/lives, a child at a time on the frame's pot, the Life left
+## standing: what the bake's _keep_life does without taking it apart. Play never calls it (one key, world_store.gd:
+## play restores the bake's Lives and casts an edit); tools/life_frame_probe.gd keeps its cast town with it.
+func keep_copy(root: Node3D, life: Node3D) -> void:
 	var key := String(life.get_meta("kept_key", ""))
 	if key == "":
 		return
 	var path := PeopleStore.path_of(key)
 	if FileAccess.file_exists(path):
 		return
-	var t0 := Time.get_ticks_usec()
-	var copy := life.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS | Node.DUPLICATE_USE_INSTANTIATION) as Node3D
-	var why := PeopleStore.save(root, copy, path, self, life) if copy != null else "not copied"
-	if copy != null:
+	# Copied a child at a time on the frame's pot (the whole Life copied in one step held a frame 66 ms in
+	# tools/life_frame_probe.gd); a Life staged anew or gone meanwhile is not kept.
+	var flags := Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS | Node.DUPLICATE_USE_INSTANTIATION
+	var copy := Node3D.new()
+	copy.name = life.name
+	copy.transform = life.transform
+	for m in life.get_meta_list():
+		copy.set_meta(m, life.get_meta(m))
+	for n in life.get_children():
+		if not ViewTier.spend_ok(&"town_life"):
+			await PerfTools.next_frame(&"town_life.keep_copy")
+		if _gone(root, life) or not is_instance_valid(n) or n.get_parent() != life:
+			copy.free()
+			return
+		var c0 := Time.get_ticks_usec()
+		var dup := n.duplicate(flags)
+		if dup != null:
+			copy.add_child(dup)
+		PerfTools.add("life.keep_copy", Time.get_ticks_usec() - c0)
+	if not ViewTier.spend_ok(&"town_life"):
+		await PerfTools.next_frame(&"town_life.keep_copy")
+	if _gone(root, life):
 		copy.free()
-	PerfTools.add("life.keep_own", Time.get_ticks_usec() - t0)
+		return
+	var t0 := Time.get_ticks_usec()
+	var why := PeopleStore.save(root, copy, path, self, life)
+	copy.free()
+	PerfTools.add("life.keep_copy", Time.get_ticks_usec() - t0)
 	print_verbose("LIFE kept %s %s in %d ms" % [String(root.get_meta("title", root.name)), "whole" if why == "" else "not: " + why, (Time.get_ticks_usec() - t0) / 1000])
 
 
@@ -412,6 +466,7 @@ static var lives_not := 0
 
 
 func _keep_life(root: Node3D, life: Node3D) -> void:
+	Ground.read_now(root)  # its pieces' outlines, and its dressing's, read whole before the save takes it apart (tools/bake.gd _lives_of)
 	var why := PeopleStore.save(root, life, PeopleStore.path_of(String(life.get_meta("kept_key", ""))), self)
 	if why == "":
 		lives_kept += 1
@@ -840,6 +895,7 @@ func _bonfire(life: Node3D, center: Vector3) -> void:
 	light.omni_range = float(B.get("range", 1.4))
 	light.position = fire_at + Vector3(0, 0.2, 0)
 	life.add_child(light)
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 
 
 const RING_SCALE := 1.4  # the fire pit's stones, a little larger than the model's own
@@ -957,10 +1013,32 @@ static func crown_market() -> Dictionary:
 ## The town's life is street-level detail: drawn only within a short walk of the camera.
 static func _near_only(life: Node) -> void:
 	for g in life.find_children("*", "GeometryInstance3D", true, false):
-		if g.visibility_range_end == 0.0:
-			g.visibility_range_end = 30.0
-			g.visibility_range_end_margin = 4.0
-			g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		_near_only_one(g as GeometryInstance3D)
+
+
+static func _near_only_one(g: GeometryInstance3D) -> void:
+	if g.visibility_range_end == 0.0:
+		g.visibility_range_end = 30.0
+		g.visibility_range_end_margin = 4.0
+		g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
+## _near_only over a Life a child at a time on the frame's pot: walked whole, a big town's every mesh was set in one
+## step (2026-12-04 new chronicle: life.pin 2.76 s in one frame, with the restaging's frames counted into it).
+func _near_paced(root: Node3D, life: Node3D) -> void:
+	for n in life.get_children():
+		await _pace("near")
+		if _gone(root, life):
+			return
+		if is_instance_valid(n):
+			_near_one(n)
+
+
+## _near_only for one of a Life's children: it (when drawn itself) and everything under it.
+static func _near_one(n: Node) -> void:
+	if n is GeometryInstance3D:
+		_near_only_one(n as GeometryInstance3D)
+	_near_only(n)
 
 
 ## What a town is busy with, as its people would say it: "Raising settlers for
@@ -1127,24 +1205,8 @@ func raise_site(town_node: Node3D, plot: Transform3D, building: String, seasons:
 ## behaviour is their minds' (npc_mind.gd); this is only what's set out.
 const PROPS := "res://assets/props/%s.gltf"
 const PROP_SCALE := Units.M  # the props kit is in metres; a person here stands about 0.2
-static var _prop_cache := {}
 
 
-## Every prop file starts loading on Godot's own background loader (ResourceLoader's threaded loading) as the realm
-## boots, so a town's life finds its props read and only places them (fps6: life.dress 852 ms, life.works 339 ms, the
-## props read from disk the first time a town used them). A prop asked for before its load is done waits for that
-## load, never reads it twice. Called by main beside realistic.gd warm.
-static func warm() -> void:
-	var dir := PROPS.get_base_dir()
-	var asked := {}
-	for f in DirAccess.get_files_at(dir):
-		var name := f.trim_suffix(".remap").trim_suffix(".import")
-		if not name.ends_with(".gltf") or asked.has(name):
-			continue
-		asked[name] = true
-		var path := dir.path_join(name)
-		if not ResourceLoader.has_cached(path):
-			ResourceLoader.load_threaded_request(path)
 ## What people sit on, eat at and work at (people.json furniture: benches, tables and what's on them, the
 ## anvil) is drawn at the people's own size (readable), so a drinker sits on the bench and not proud of it.
 ## --furniture=off draws it life size, as before.
@@ -1160,9 +1222,7 @@ static func _furn_scale() -> float:
 
 
 func _prop(life: Node3D, center: Vector3, name: String, at: Vector3, yaw := 0.0, scale := 1.0, lift := 0.0) -> Node3D:
-	if not _prop_cache.has(name):
-		_prop_cache[name] = load(PROPS % name) if ResourceLoader.exists(PROPS % name) else null
-	var scene: PackedScene = _prop_cache[name]
+	var scene := SceneCache.of(PROPS % name) as PackedScene  # read ahead and held (scene_cache.gd: assets/props)
 	if scene == null:
 		return null
 	var n: Node3D = scene.instantiate()
@@ -1305,11 +1365,14 @@ func _works(root: Node3D, life: Node3D, center: Vector3, c: Dictionary, rng: Ran
 	tick.make_prop = func(name: String, at: Vector3, yaw: float, lift: float) -> Node3D: return _work_prop(life, center, name, at, yaw, lift)
 	life.add_child(tick)
 	var n := func(what: String) -> int: return Works.count(what, active, size)
+	if not SceneCache.done() or not People.measured():  # its horses', beasts' and props' files still on the loader threads, or its bodies' measures on Jobs (people.gd warm_measures): wait, never do either here
+		await SceneCache.settled()
+		await People.measures_settled()
 	await _pace("works")
 	if _gone(root, life):
 		return
 	if all.has("forge"):
-		_forge(root, life, center, all["forge"], tick, n.call("smiths"), rng)
+		await _forge(root, life, center, all["forge"], tick, n.call("smiths"), rng)
 	await _pace("works")
 	if _gone(root, life):
 		return
@@ -1413,6 +1476,7 @@ func _door_lamps(root: Node3D, life: Node3D, center: Vector3, tick: Works.Tick, 
 		light.position = Vector3(at.x, _y(center, at) + float(L.get("lift", 0.2)), at.z) + face * 0.04
 		light.visible = false
 		life.add_child(light)
+		preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 		tick.lights.append(light)
 		lit += 1
 
@@ -1487,6 +1551,9 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	var posts: Array = [sp.get("smith", anvil + _front(b) * 0.08), bellows]
 	var floor_half := float(Data.num("towns", "forge.floor_half", 0.09))
 	for i in mini(smiths, posts.size()):
+		await _pace("works")  # a body per look at the pot
+		if _gone(root, life):
+			return
 		var at: Vector3 = posts[i]
 		Ground.open_floor(root, _rect(at, Vector2(floor_half, floor_half) * 2.0, 0.0))
 		var s := _stand(root, life, center, posts[i], "townsfolk", "Hammer_Swing" if i == 0 else "Pushing", rng.randi(), Color.WHITE, 0.12, "smith" if i == 0 else "")
@@ -1512,6 +1579,7 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	glow.position = Vector3(inside.x, _y(center, hearth) + float(g.get("height", 0.12)), inside.z)
 	glow.shadow_enabled = false
 	life.add_child(glow)
+	preload("res://scripts/fade.gd").light(glow)  # dims out past fade.light_from, then culled (fade.gd)
 	tick.glow = glow
 	# The hearth's fire, seen through the open front (01-town: a bright orange forge): the game's own flames (fire.gd,
 	# as a house burns and the feast's bonfire), small, in the hearth (works.json forge.fire).
@@ -1526,23 +1594,9 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	# Sparks off the anvil's face as the hammer strikes: a burst each stroke (works.Tick restarts it), never a
 	# steady stream. Drawn at their real size in the quad itself: the GPU copy (Particles.to_gpu) loses a CPU
 	# effect's scale, so 0.25-wide additive quads stacked into a white ball at the smith's feet (batch 7).
+	# Made straight on the GPU (2026-12-03: it was a CPU effect, converted).
 	var k: Dictionary = Data.value("works", "forge.sparks", {})
-	var p := CPUParticles3D.new()
-	p.amount = maxi(1, int(float(k.get("amount", 14)) * (float(k.get("war", 2.0)) if tick.hot else 1.0)))
-	p.one_shot = true
-	p.explosiveness = 0.85
-	p.lifetime = float(k.get("life", 0.45))
-	p.direction = Vector3.UP
-	p.spread = 70
-	p.gravity = Vector3(0, -0.9, 0)
-	var speed: Array = k.get("speed", [0.25, 0.6])
-	p.initial_velocity_min = float(speed[0])
-	p.initial_velocity_max = float(speed[1])
 	var size: Array = k.get("size", [0.008, 0.016])
-	var grad := Gradient.new()
-	grad.set_color(0, Color(1.0, 0.68, 0.28, float(k.get("bright", 0.8))))  # orange, never white: added, it blooms
-	grad.set_color(1, Color(0.9, 0.25, 0.05, 0.0))
-	p.color_ramp = grad
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE * (float(size[0]) + float(size[1])) * 0.5
 	var m := StandardMaterial3D.new()
@@ -1553,10 +1607,20 @@ func _forge(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Wo
 	m.vertex_color_use_as_albedo = true
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	q.material = m
-	p.mesh = q
-	p.emitting = false
-	p.position = Vector3(anvil.x, _y(center, anvil) + float(k.get("height", 0.1)), anvil.z)
-	var gpu := Particles.to_gpu(p, 25.0)
+	var gpu := Particles.make(int(float(k.get("amount", 14)) * (float(k.get("war", 2.0)) if tick.hot else 1.0)), float(k.get("life", 0.45)), q, 25.0)
+	gpu.one_shot = true
+	gpu.explosiveness = 0.85
+	var pm := Particles.pm(gpu)
+	pm.direction = Vector3.UP
+	pm.spread = 70
+	pm.gravity = Vector3(0, -0.9, 0)
+	var speed: Array = k.get("speed", [0.25, 0.6])
+	pm.initial_velocity_min = float(speed[0])
+	pm.initial_velocity_max = float(speed[1])
+	pm.color_ramp = Particles.fade(Color(1.0, 0.68, 0.28, float(k.get("bright", 0.8))), Color(0.9, 0.25, 0.05, 0.0))  # orange, never white: added, it blooms
+	Particles.fit(gpu)
+	gpu.emitting = false
+	gpu.position = Vector3(anvil.x, _y(center, anvil) + float(k.get("height", 0.1)), anvil.z)
 	life.add_child(gpu)
 	tick.sparks = gpu
 
@@ -1695,7 +1759,7 @@ func _dress_rotor(root: Node3D, b: Dictionary, turner: Node3D, kind: String) -> 
 	var tex_path := String(paint.get("texture", ""))
 	if tex_path != "" and ResourceLoader.exists(tex_path):
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = load(tex_path)
+		m.albedo_texture = SceneCache.of(tex_path) as Texture2D
 		m.albedo_color = Data.colour(paint.get("tint"), Color.WHITE)
 		m.uv1_triplanar = true
 		m.uv1_world_triplanar = false
@@ -1830,6 +1894,7 @@ func _inn(root: Node3D, life: Node3D, center: Vector3, b: Dictionary, tick: Work
 		light.position = Vector3(w.x, _y(center, w) + w.y, w.z)
 		light.visible = false
 		life.add_child(light)
+		preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 		tick.lights.append(light)
 
 
@@ -1940,7 +2005,7 @@ static func shoulder_sack(p: Node3D, on: bool) -> void:
 	at.name = "ShoulderSack"
 	at.bone_name = "RightShoulder"
 	skel.add_child(at)
-	var bag: Node3D = (load(PROPS % "Bag") as PackedScene).instantiate()
+	var bag: Node3D = (SceneCache.of(PROPS % "Bag") as PackedScene).instantiate()
 	bag.position = Vector3(0, float(S2[0]), float(S2[1]))
 	bag.scale = Vector3.ONE * float(S2[2])
 	bag.rotation.z = 0.5
@@ -1949,14 +2014,19 @@ static func shoulder_sack(p: Node3D, on: bool) -> void:
 
 ## A horse and cart in one piece (scenes.gd's road cart, facing +z as the town's people do): the wagon, the
 ## horse between its shafts and the carter at the horse's head.
-static func horse_cart(people: Object, rng: RandomNumberGenerator, load_key := "cart.load") -> Node3D:
+## carter false: the cart without its carter, who is set on it after (cart_carter), so a staging makes the horse and the
+## man on two looks at the frame's pot (town_scenes.gd _cart); he is the last made either way, so both give the same cart.
+static func horse_cart(people: Object, rng: RandomNumberGenerator, load_key := "cart.load", carter := true) -> Node3D:
 	var was := [rng.seed, rng.state, (people.get("_recent") as Array).duplicate() if people.get("_recent") != null else []]
 	var holder := _horse_cart(people, rng, load_key)
 	if holder != null:
+		if carter:
+			cart_carter(holder, people, rng)
 		# The record it was made by (people_store.gd): a kept Life makes it again from it, horse, carter, load and all.
-		var metas := PackedStringArray()
+		var metas := PackedStringArray(["carter"])  # set with him, now or after: made again with the cart
 		for m in holder.get_meta_list():
-			metas.append(String(m))
+			if m != &"carter":
+				metas.append(String(m))
 		holder.set_meta("made", {"by": "res://scripts/town_life.gd", "args": [load_key], "seed": was[0], "state": was[1], "recent": was[2],
 			"dress": [People._town_rank, People._town_house, People._town_mourning], "metas": metas})
 		for c in holder.get_children():
@@ -2000,12 +2070,6 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 	var horse: Node3D = Horse.new(rng.randi() % Horse.COATS.size())
 	horse.rotation.y = PI
 	hitch.add_child(horse)
-	var carter: Node3D = people.make(rng, "peasant", Color.WHITE, "adult", "", "male")
-	carter.position = Vector3(0.09, 0, -0.16) * big
-	carter.rotation.y = PI
-	carter.name = "Carter"
-	rig.add_child(carter)
-	holder.set_meta("carter", carter)
 	# Its load: sacks in the bed (crowd.json cart.load: how many, how high the bed stands, how far it runs back; another
 	# load_key, its own: the plague's dead cart, the bundles drawn out long and lying along the bed, wrapped in shrouds).
 	var L: Dictionary = Data.value("crowd", load_key, {})
@@ -2015,7 +2079,7 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 		shroud.albedo_color = Data.colour(L["tint"], Color.WHITE)
 		shroud.roughness = 1.0
 	if ResourceLoader.exists(PROPS % "Bag"):
-		var bag_scene: PackedScene = load(PROPS % "Bag")
+		var bag_scene := SceneCache.of(PROPS % "Bag") as PackedScene
 		var nb := int(L.get("sacks", 3))
 		for i in nb:
 			var bag: Node3D = bag_scene.instantiate()
@@ -2031,6 +2095,19 @@ static func _horse_cart(people: Object, rng: RandomNumberGenerator, load_key: St
 					(mi as MeshInstance3D).material_override = shroud
 			rig.add_child(bag)
 	return holder
+
+
+## The carter on his cart's seat (horse_cart), the last of it made.
+static func cart_carter(holder: Node3D, people: Object, rng: RandomNumberGenerator) -> void:
+	var rig := holder.get_node_or_null("Rig") as Node3D
+	if rig == null:
+		return
+	var carter: Node3D = people.make(rng, "peasant", Color.WHITE, "adult", "", "male")
+	carter.position = Vector3(0.09, 0, -0.16) * float(Data.num("people", "readable", 1.0))
+	carter.rotation.y = PI
+	carter.name = "Carter"
+	rig.add_child(carter)
+	holder.set_meta("carter", carter)
 
 
 ## Whether the square's people are agents on errands (villagers.gd _slot, npc_mind's shopper, water carrier and

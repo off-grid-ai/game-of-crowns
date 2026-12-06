@@ -69,7 +69,7 @@ func _mirror() -> void:
 
 ## The painting's zoom that shows as much of the realm as the camera saw from its distance (CK3's map switch at one scale).
 func _matched_zoom() -> float:
-	var seen: float = 2.0 * float(main.rig.distance) * tan(deg_to_rad(main.rig.cam.fov / 2.0)) / main.terrain.TILE
+	var seen: float = 2.0 * float(main.rig.distance) * main.rig.tan_up() / main.terrain.TILE
 	return clampf(_over_map.tiles().y / maxf(seen, 1.0), _over_map.min_zoom(), _over_map.max_zoom)
 
 

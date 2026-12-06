@@ -19,10 +19,28 @@ const GAP := 6.0  # pixels kept clear around every name
 
 var _tags := {}  # city id -> {box: Control, name: Label, house: Label, sigil: TextureRect}
 var _laid: Array = []  # what the names were last laid out by (_process_timed): unchanged, the layout stands
-var _order: Array = []  # the towns most important first (_rank), kept until their records change
-var _ranked_for := -1  # the towns' records the order was made for
 var _root: Control
-
+## Incremental (Mac 2026-12-04: work only on what changed, only within the view; the frame report had every caption
+## projected and every town walked each frame): a town's label is looked at again when its record changed (the
+## store's record_changed), the houses changed, or a town was raised or fell; the names are laid out again only when
+## the lens, the window, the interface, a caption or one of those moved; and a layout places only the towns under the
+## frame (a grid of cells by where each town stands), never every town.
+const CELL := 24.0  # world units a side of the grid's cells
+const REACH := 420.0  # the farthest a name is ever read from (a seat's 400, and a cell's lead)
+var _grid := {}  # Vector2i cell -> {town id: true}
+var _cell_of := {}  # town id -> its cell
+var _rank_of := {}  # town id -> how important (_rank): seats first, then by size
+var _rank_dirty := {}  # town ids whose rank is read again at the next layout
+var _gen := 0  # bumped whenever a label's words may have changed: a town's record, the houses, a town raised or fallen
+var _members_n := -1  # how many towns stood at the last look (a change: tags made or let go)
+var _members_dirty := true
+var _hooked: Node = null
+var _houses_sig := 0
+var _shown := {}  # town id -> true: names standing after the last layout
+var _thoughtful := false  # a name standing shows a town's talk, which turns over every cycle_sec
+var layouts := 0  # layouts made (the probe counts them)
+var laid_out := 0  # towns looked at by layouts
+var refreshed := 0  # tags whose words were rewritten
 
 func _ready() -> void:
 	layer = 0  # under the interface, over the world
@@ -46,19 +64,20 @@ func _process_timed(_delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null or towns == null or rig == null:
 		return
-	# Tags for towns that appeared, gone with towns that fell.
-	for id in towns.towns:
-		if not _tags.has(id):
-			_tags[id] = _make(id)
-	for id in _tags.keys():
-		if not towns.towns.has(id):
-			_tags[id]["box"].queue_free()
-			_tags.erase(id)
+	var st: Node = preload("res://scripts/awareness.gd").store()
+	if st != _hooked:
+		_hooked = st
+		_members_dirty = true
+		if st:
+			st.record_changed.connect(_on_record)
+			st.synced.connect(_on_synced)
+	if _members_dirty or towns.towns.size() != _members_n:
+		_members()
 	var d: float = rig.distance
 	var view := get_viewport().get_visible_rect()
 	var placed: Array[Rect2] = []
 	# The interface first: a name never sits under a bar, a card or the minimap.
-	if ui == null:
+	if ui == null and get_tree().current_scene:
 		ui = get_tree().current_scene.get("ui") as CanvasLayer
 	if ui and ui.has_method("covered"):
 		placed.append_array(ui.covered())
@@ -72,26 +91,110 @@ func _process_timed(_delta: float) -> void:
 			var at: Vector2 = cam.unproject_position(cap.global_position)
 			var w: float = cap.text.length() * 9.0
 			placed.append(Rect2(at - Vector2(w * 0.5, 22.0), Vector2(w, 44.0)))
-	# Laid out again only when something it is laid out by changed: the lens, the window, the towns (their records:
-	# a sync), the interface or a caption, or the next of a town's thoughts (FPS audit 2026-11-15 item 5: map_labels
-	# 1.2-1.9 ms a frame, every name placed afresh each frame with the lens still).
-	var towns_sig := 0
-	for id in towns.towns:
-		towns_sig = hash([towns_sig, id, (towns.towns[id]["data"] as Dictionary).hash()])
-	var tick := int(Time.get_ticks_msec() / 1000.0 / float(_thought_cfg().get("cycle_sec", 6.0)))
-	var key := [cam.global_transform, cam.fov, view, d, towns_sig, houses.hash(), placed, tick]
+	# Laid out again only when something it is laid out by changed: the lens, the window, the towns' words (_gen), the
+	# interface or a caption, or the next of a shown town's thoughts (FPS audit 2026-11-15 item 5).
+	var tick := int(Time.get_ticks_msec() / 1000.0 / float(_thought_cfg().get("cycle_sec", 6.0))) if _thoughtful else 0
+	var key := [cam.global_transform, cam.fov, view, d, _gen, placed, tick]
 	if key == _laid:
 		return
 	_laid = key
-	# Most important first: seats, then by size; ranked again only when the towns' records changed.
-	if towns_sig != _ranked_for:
-		_ranked_for = towns_sig
-		var rank := {}
-		for id in _tags:
-			rank[id] = _rank(id)
-		_order = _tags.keys()
-		_order.sort_custom(func(a, b): return rank[a] > rank[b])
-	for id in _order:
+	_layout(cam, view, d, placed.duplicate())  # a copy: the layout adds each name it places, the key keeps what it was
+
+
+## A town's record changed: its words and rank are read again at the next layout; one new or gone, the tags too.
+func _on_record(kind: String, id: int, now: Dictionary, was: Dictionary) -> void:
+	if kind != "cities":
+		return
+	_rank_dirty[id] = true
+	_gen += 1
+	if now.is_empty() or was.is_empty():
+		_members_dirty = true
+
+
+## The houses (their names, colours, sigils) are main's, kept from the players: looked at when the players changed.
+func _on_synced() -> void:
+	preload("res://scripts/perf_tools.gd").live("map_labels", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
+	var dt: Variant = _hooked.get("dirty")
+	if dt is Dictionary and not (dt as Dictionary).has("players"):
+		return
+	var sig := houses.hash()
+	if sig != _houses_sig:
+		_houses_sig = sig
+		_gen += 1
+
+
+## Tags for towns that appeared, gone with towns that fell; each new town into the grid by where it stands.
+func _members() -> void:
+	_members_dirty = false
+	_members_n = towns.towns.size()
+	_gen += 1
+	for id in towns.towns:
+		if _tags.has(id):
+			continue
+		var node = towns.towns[id].get("node")
+		if not (node is Node3D) or not is_instance_valid(node):
+			_members_n = -1  # looked at again next frame, once it stands
+			continue
+		_tags[id] = _make(id)
+		var p: Vector3 = (node as Node3D).global_position
+		var cell := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+		_cell_of[id] = cell
+		if not _grid.has(cell):
+			_grid[cell] = {}
+		_grid[cell][id] = true
+		_rank_dirty[id] = true
+	for id in _tags.keys():
+		if not towns.towns.has(id):
+			_tags[id]["box"].queue_free()
+			_tags.erase(id)
+			(_grid.get(_cell_of.get(id), {}) as Dictionary).erase(id)
+			_cell_of.erase(id)
+			_rank_of.erase(id)
+			_shown.erase(id)
+
+
+## The towns under the frame: the ground its corners cast onto (the sea's level, out to REACH), grown by a cell, and the
+## grid's towns in those cells.
+func _in_view(cam: Camera3D, view: Rect2) -> Array:
+	var eye := cam.global_position
+	var box := Rect2(Vector2(eye.x, eye.z), Vector2.ZERO)
+	for s in [view.position, Vector2(view.end.x, view.position.y), view.end, Vector2(view.position.x, view.end.y), view.get_center()]:
+		var o := cam.project_ray_origin(s)
+		var n := cam.project_ray_normal(s)
+		var hit := Vector2(o.x, o.z) + Vector2(n.x, n.z).normalized() * REACH
+		if n.y < -0.0001:
+			hit = Vector2(o.x, o.z) + Vector2(n.x, n.z) * (o.y / -n.y)
+		box = box.expand(Vector2(eye.x, eye.z) + (hit - Vector2(eye.x, eye.z)).limit_length(REACH))
+	box = box.grow(CELL)
+	var out: Array = []
+	var lo := Vector2i(floori(box.position.x / CELL), floori(box.position.y / CELL))
+	var hi := Vector2i(floori(box.end.x / CELL), floori(box.end.y / CELL))
+	if (hi.x - lo.x + 1) * (hi.y - lo.y + 1) > _grid.size():
+		for cell in _grid:  # the frame covers more cells than hold towns: the towns' cells, each asked once
+			if cell.x >= lo.x and cell.x <= hi.x and cell.y >= lo.y and cell.y <= hi.y:
+				out.append_array((_grid[cell] as Dictionary).keys())
+		return out
+	for x in range(lo.x, hi.x + 1):
+		for y in range(lo.y, hi.y + 1):
+			var c: Variant = _grid.get(Vector2i(x, y))
+			if c != null:
+				out.append_array((c as Dictionary).keys())
+	return out
+
+
+func _layout(cam: Camera3D, view: Rect2, d: float, placed: Array[Rect2]) -> void:
+	layouts += 1
+	for id in _rank_dirty:
+		if towns.towns.has(id) and _tags.has(id):
+			_rank_of[id] = _rank(id)
+	_rank_dirty.clear()
+	# Most important first: seats, then by size.
+	var order := _in_view(cam, view)
+	order.sort_custom(func(a, b): return float(_rank_of.get(a, 0.0)) > float(_rank_of.get(b, 0.0)))
+	var now := {}
+	_thoughtful = false
+	for id in order:
+		laid_out += 1
 		var tag: Dictionary = _tags[id]
 		var box: Control = tag["box"]
 		var data: Dictionary = towns.towns[id]["data"]
@@ -124,6 +227,13 @@ func _process_timed(_delta: float) -> void:
 		box.position = rect.position.round()
 		box.size = size
 		box.modulate.a = a
+		now[id] = true
+		_thoughtful = _thoughtful or (tag["thought"] as Label).visible
+	# The names that stood and are out of the frame now go.
+	for id in _shown:
+		if not now.has(id) and _tags.has(id):
+			_tags[id]["box"].visible = false
+	_shown = now
 
 
 ## What the King started in this town, with the seasons it has left: his own
@@ -150,6 +260,7 @@ func _rank(id: int) -> float:
 func _make(_id: int) -> Dictionary:
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.visible = false  # until a layout places it (only the towns under the frame are laid out)
 	box.alignment = BoxContainer.ALIGNMENT_END
 	box.add_theme_constant_override("separation", 0)
 	_root.add_child(box)
@@ -239,6 +350,7 @@ func _refresh(tag: Dictionary, data: Dictionary) -> void:
 	if tag["sig"] == sig:
 		return
 	tag["sig"] = sig
+	refreshed += 1
 	var name: Label = tag["name"]
 	name.text = String(data.get("title", data.get("name", "")))
 	name.add_theme_font_size_override("font_size", 16 if cap else _font_for(int(data.get("size", 1))))

@@ -47,6 +47,10 @@ func _build_chronicle() -> void:
 	_scroll = ScrollContainer.new()
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# Its bar's width always kept (the list is sized "less the scroll bar" in _fit): with the bar coming and going,
+	# the cards' wrapped height flipped it back and forth inside one message flush until the queue ran out of memory
+	# and the game crashed (2026-12-04, flood_gdb.cmd: VScrollBar visibility -> minimum size -> sort -> _refit, forever).
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	v.add_child(_scroll)
 	_list = VBoxContainer.new()
 	_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -248,9 +252,11 @@ func _refit() -> void:
 	if _refit_due:
 		return
 	_refit_due = true
-	(func():
+	# Next frame, not call_deferred: a deferred call runs inside the same flush, so a fit that changes what it measures
+	# fed itself without end (the crash above); a frame apart, the worst a feedback can do is settle a frame later.
+	(Engine.get_main_loop() as SceneTree).process_frame.connect(func():
 		_refit_due = false
-		_fit()).call_deferred()
+		_fit(), CONNECT_ONE_SHOT)
 
 
 func _fit() -> void:
@@ -351,6 +357,25 @@ func regate() -> void:
 			var g: Dictionary = ui.act_gate(b.get_meta("act"))
 			b.disabled = not bool(g["enabled"])
 			b.tooltip_text = String(g["why"])
+			b.set_meta("why", String(g["why"]))
+		_gate_line(card)
+
+
+## The card's line under its buttons: each reason a greyed answer can't be given, once ("Needs 35,000 crowns; the
+## treasury holds 0 crowns." and "No royal seal is left…"); hidden when every answer is open.
+func _gate_line(card: Control) -> void:
+	var gate: Label = card.find_child("Gate", true, false)
+	if gate == null:
+		return
+	var why := PackedStringArray()
+	for b in card.find_children("*", "Button", true, false):
+		if not (b as Button).disabled:
+			continue
+		for said in String(b.get_meta("why", "")).split("\n", false):
+			if not why.has(said):
+				why.append(said)
+	gate.text = "\n".join(why)
+	gate.visible = not why.is_empty()
 
 
 ## Two pieces of news about one thing: the same town, or the same story.
@@ -420,6 +445,12 @@ func _card(e: Dictionary, loss: bool, watch := Callable()) -> Control:
 	here.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(here)
 	v.add_child(acts)
+	# Why an answer is greyed, in words under the buttons (Mac 2026-12-04, colour-blind: every order on "Raiders fall
+	# on Rosegarden" greyed with no reason read as broken). Kept in step by regate.
+	var gate := _wrap("", T.SIZE_DESC - 1, T.TEXT)
+	gate.name = "Gate"
+	v.add_child(gate)
+	_gate_line(card)
 	# Answered: the card goes (the order's word comes back as the line above the cards).
 	for b in acts.get_children():
 		if (b as Button).has_meta("answer"):
@@ -548,6 +579,7 @@ func _actions(e: Dictionary) -> HFlowContainer:
 			b.set_meta("act", r["act"])  # gated again as the seals and the purse change (regate)
 		b.set_meta("go", String(r["verb"]) == "go")
 		b.tooltip_text = String(r["why"]) if String(r["why"]) != "" else String(r["tip"])
+		b.set_meta("why", String(r["why"]))  # said under the buttons while it is greyed (_gate_line)
 		b.add_theme_font_size_override("font_size", T.SIZE_DESC)
 		_wrap_long(b)
 		flow.add_child(b)

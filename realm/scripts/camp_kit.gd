@@ -12,7 +12,7 @@ static func cloth(c: Color) -> StandardMaterial3D:
 	var m: StandardMaterial3D = null
 	var path := "res://assets/props/Banner_1.gltf"
 	if ResourceLoader.exists(path):
-		var n: Node = (load(path) as PackedScene).instantiate()
+		var n: Node = (preload("res://scripts/scene_cache.gd").of(path) as PackedScene).instantiate()
 		for mi in n.find_children("*", "MeshInstance3D", true, false):
 			var msh: Mesh = (mi as MeshInstance3D).mesh
 			for s in (msh.get_surface_count() if msh else 0):

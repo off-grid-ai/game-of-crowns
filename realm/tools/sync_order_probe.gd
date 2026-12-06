@@ -17,13 +17,13 @@ func _check(ok: bool, what: String) -> void:
 
 func _init() -> void:
 	var src := FileAccess.get_file_as_string("res://scripts/main.gd")
-	var at := src.find("func _on_synced(")
+	var at := src.find("func _sync_pass(")  # the world read runs as one pass a reading (2026-12-03: staged by what changed)
 	var body := src.substr(at, src.find("\nfunc ", at + 10) - at)
 	var towns := body.find("towns.sync(")
-	var laying := body.find("if not _laying:")
+	var laying := body.find("if not roads_laid or _changed(d, [\"roads\", \"cities.place\"]):")
 	var units := body.find("units.sync(")
 	var scenes := body.find("scenes.sync(")
-	_check(towns >= 0 and laying > towns, "main._on_synced syncs the towns, then lays the roads and the countryside")
+	_check(towns >= 0 and laying > towns, "main._sync_pass syncs the towns, then lays the roads and the countryside")
 	_check(units > towns and units < laying, "the companies are synced before the laying's awaits (units.sync at %d, laying at %d)" % [units, laying])
 	_check(body.count("units.sync(") == 1, "the companies are synced once a reading (%d)" % body.count("units.sync("))
 	_check(scenes > laying, "the scenes, which walk the roads, after the roads are laid")

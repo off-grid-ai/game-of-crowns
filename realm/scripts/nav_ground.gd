@@ -15,6 +15,7 @@ const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 
 static var _cache := {}  # town root instance id -> [signature, {"town": [...], "life": [...]}]
 static var _foot := {}  # [mesh instance id, slice] -> [the mesh-local foot box (Rect2, XZ), its lowest y, its height]
+static var _lock := Mutex.new()  # _foot and _cells: filled on Jobs' workers (ground.gd's reads) and the main thread
 
 
 ## The town's outlines in its own space (town-local XZ, PackedVector2Array each): "town" for what its builders set
@@ -130,7 +131,19 @@ static func piece(n: Node, root: Node3D, terrain: Node3D = null, deep := true) -
 
 
 static func _walk(n: Node, root: Node3D, life: Node3D, to_town: Transform3D, terrain: Node3D, K: Dictionary, out: Dictionary, deep := true) -> void:
-	for g in K.get("skip_groups", ["people", "animals", "horses"]):
+	var entries: Array = []
+	var meshes := {}
+	snap(n, root, life, terrain, K, entries, meshes, deep)
+	outline_from(entries, meshes, to_town, K, out)
+
+
+## The main thread's share of a piece's read (ground.gd hands the rest to Jobs, 2026-12-04 frame report): what `n`
+## (and, `deep`, all under it) has that may stand on the ground, node reads only. Appends [key ("town" or "life"),
+## mesh instance id, its place (Transform3D, world), the ground's height under its foot] to `entries`, and each mesh's
+## [aabb, its surfaces' arrays] to `meshes` (by mesh instance id): plain data a worker reads (outline_from), never a
+## node or a Mesh. A mesh whose foot is known to be empty or under a shin is left out here (no height asked for it).
+static func snap(n: Node, root: Node3D, life: Node3D, terrain: Node3D, K: Dictionary, entries: Array, meshes: Dictionary, deep := true) -> void:
+	for g in K.get("skip_groups", ["people", "animals", "horses", "crops"]):
 		if n.is_in_group(String(g)):
 			return
 	if n is Skeleton3D:
@@ -147,19 +160,45 @@ static func _walk(n: Node, root: Node3D, life: Node3D, to_town: Transform3D, ter
 	var key := "life" if life and (n == life or life.is_ancestor_of(n)) else "town"
 	if n.has_meta("bulk"):  # what it draws through bulk.gd (a town's dressing): [mesh, place in the town's frame, ...]
 		for e in n.get_meta("bulk"):
-			_add(e[0], root.global_transform * (e[1] as Transform3D), to_town, terrain, K, out[key])
+			_snap_one(key, e[0], root.global_transform * (e[1] as Transform3D), terrain, K, entries, meshes)
 	if n is MeshInstance3D and (n as MeshInstance3D).mesh:
 		var mi := n as MeshInstance3D
-		_add(mi.mesh, mi.global_transform, to_town, terrain, K, out[key])
+		_snap_one(key, mi.mesh, mi.global_transform, terrain, K, entries, meshes)
 	elif n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh and (n as MultiMeshInstance3D).multimesh.mesh:
 		var mm := (n as MultiMeshInstance3D).multimesh
 		var base := (n as MultiMeshInstance3D).global_transform
 		for xf: Transform3D in instances(n as MultiMeshInstance3D):
-			_add(mm.mesh, base * xf, to_town, terrain, K, out[key])
+			_snap_one(key, mm.mesh, base * xf, terrain, K, entries, meshes)
 	if not deep:
 		return
 	for c in n.get_children():
-		_walk(c, root, life, to_town, terrain, K, out)
+		snap(c, root, life, terrain, K, entries, meshes)
+
+
+static func _snap_one(key: String, mesh: Mesh, xf: Transform3D, terrain: Node3D, K: Dictionary, entries: Array, meshes: Dictionary) -> void:
+	var id := mesh.get_instance_id()
+	var m: Array = meshes.get(id, [])
+	if m.is_empty():
+		m = [mesh.get_aabb(), _surfs(mesh)]
+		meshes[id] = m
+	var up := maxf(xf.basis.y.length(), 0.0001)
+	var aabb: AABB = m[0]
+	_lock.lock()
+	var known: Variant = _foot.get([id, snappedf(float(K.get("slice", 0.12)) / up, 0.001)])
+	_lock.unlock()
+	if known is Array and ((known as Array).is_empty() or float(known[2]) * up < float(K.get("tall", 0.04))):
+		return  # nothing on the ground, or lower than a shin: _add leaves it out before asking the height
+	var bottom: Vector3 = xf * Vector3(0, aabb.position.y, 0)
+	var ground: float = terrain.height_at(bottom.x, bottom.z) if terrain and terrain.has_method("height_at") else bottom.y
+	entries.append([key, id, xf, ground])
+
+
+## The rest of a piece's read, on any thread: each entry snap() took turned into its outline on the ground (town-local
+## XZ, appended to out["town"] or out["life"] by its key), as _walk always read them.
+static func outline_from(entries: Array, meshes: Dictionary, to_town: Transform3D, K: Dictionary, out: Dictionary) -> void:
+	for e: Array in entries:
+		var m: Array = meshes[e[1]]
+		_add(int(e[1]), m[0], m[1], e[2], float(e[3]), to_town, K, out[e[0]])
 
 
 ## Where a batch's copies stand, in its own frame: a Batch (batch.gd) owns them; any other MultiMesh is read back from
@@ -175,16 +214,16 @@ static func instances(mmi: MultiMeshInstance3D) -> Array:
 	return out
 
 
-## One placed mesh's outline on the ground, if it stands there and is tall enough to be in the way.
-static func _add(mesh: Mesh, xf: Transform3D, to_town: Transform3D, terrain: Node3D, K: Dictionary, into: Array) -> void:
+## One placed mesh's outline on the ground, if it stands there and is tall enough to be in the way. `ground`: the
+## land's height under its foot (snap). Any thread: the mesh is read from its arrays (`surfs`), never the Mesh.
+static func _add(id: int, aabb: AABB, surfs: Array, xf: Transform3D, ground: float, to_town: Transform3D, K: Dictionary, into: Array) -> void:
 	var up := maxf(xf.basis.y.length(), 0.0001)
-	var foot := _foot_of(mesh, float(K.get("slice", 0.12)) / up)  # the lowest metre or so, in the mesh's own units
+	var foot := _foot_from(id, aabb, surfs, float(K.get("slice", 0.12)) / up)  # the lowest metre or so, in the mesh's own units
 	if foot.is_empty():
 		return
 	if float(foot[2]) * up < float(K.get("tall", 0.04)):
 		return  # lower than a shin: walked over
 	var bottom: Vector3 = xf * Vector3(0, float(foot[1]), 0)
-	var ground: float = terrain.height_at(bottom.x, bottom.z) if terrain and terrain.has_method("height_at") else bottom.y
 	if bottom.y - ground > float(K.get("off_ground", 0.05)):
 		return  # hung up in the air: apples in a crown, a banner on a wall
 	var r: Rect2 = foot[0]
@@ -198,29 +237,46 @@ static func _add(mesh: Mesh, xf: Transform3D, to_town: Transform3D, terrain: Nod
 	# Bigger than any one building (a town wall's whole ring built as one mesh): its foot traced as the cells its low
 	# edges run through, so the ground inside the ring stays open.
 	var cell := float(K.get("cell", 0.08)) / maxf(xf.basis.x.length(), 0.0001)
-	for c: Vector2 in _cells_of(mesh, float(K.get("slice", 0.12)) / up, cell):
+	for c: Vector2 in _cells_of(id, aabb, surfs, float(K.get("slice", 0.12)) / up, cell):
 		into.append(_placed(Rect2(c, Vector2(cell, cell)), float(foot[1]), xf, to_town))
 
 
 ## A mesh's foot box: the XZ bounds of its vertices within `slice` (mesh units) of its lowest point (a tree's trunk,
 ## a house's walls, a stall's legs), its lowest y and its height, mesh-local; [] for a mesh with no triangles.
+## Kept per mesh and slice under _lock (read on Jobs' workers and the main thread alike).
 static func _foot_of(mesh: Mesh, slice: float) -> Array:
-	var id := [mesh.get_instance_id(), snappedf(slice, 0.001)]
-	if _foot.has(id):
-		return _foot[id]
-	var aabb := mesh.get_aabb()
+	return _foot_from(mesh.get_instance_id(), mesh.get_aabb(), _surfs(mesh), slice)
+
+
+## A mesh's surfaces' arrays (main thread: MeshCpu), for the readers that run anywhere.
+static func _surfs(mesh: Mesh) -> Array:
+	var out: Array = []
+	for s in mesh.get_surface_count():
+		out.append(MeshCpu.arrays(mesh, s))
+	return out
+
+
+## _foot_of off the mesh's own arrays (`surfs`): any thread.
+static func _foot_from(id: int, aabb: AABB, surfs: Array, slice: float) -> Array:
+	var key := [id, snappedf(slice, 0.001)]
+	_lock.lock()
+	var kept: Variant = _foot.get(key)
+	_lock.unlock()
+	if kept is Array:
+		return kept
 	var cut := aabb.position.y + slice
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for s in mesh.get_surface_count():
-		var arrays := MeshCpu.arrays(mesh, s)
+	for arrays: Array in surfs:
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		for v in verts:
 			if v.y <= cut:
 				lo = Vector2(minf(lo.x, v.x), minf(lo.y, v.z))
 				hi = Vector2(maxf(hi.x, v.x), maxf(hi.y, v.z))
 	var out: Array = [] if lo.x == INF else [Rect2(lo, hi - lo), aabb.position.y, aabb.size.y]
-	_foot[id] = out
+	_lock.lock()
+	_foot[key] = out
+	_lock.unlock()
 	return out
 
 
@@ -236,14 +292,16 @@ static func _placed(r: Rect2, y: float, xf: Transform3D, to_town: Transform3D) -
 static var _cells := {}  # [mesh instance id, slice, cell] -> the mesh-local cells (corners) its low edges run through
 ## The grid cells (mesh-local XZ, each `cell` square, by its lower corner) that the edges of a mesh's triangles near
 ## its floor run through: a long wall's foot as a chain of cells, not one box over all it encloses.
-static func _cells_of(mesh: Mesh, slice: float, cell: float) -> Array:
-	var id := [mesh.get_instance_id(), snappedf(slice, 0.001), snappedf(cell, 0.0001)]
-	if _cells.has(id):
-		return _cells[id]
-	var cut := mesh.get_aabb().position.y + slice
+static func _cells_of(id: int, aabb: AABB, surfs: Array, slice: float, cell: float) -> Array:
+	var key := [id, snappedf(slice, 0.001), snappedf(cell, 0.0001)]
+	_lock.lock()
+	var kept: Variant = _cells.get(key)
+	_lock.unlock()
+	if kept is Array:
+		return kept
+	var cut := aabb.position.y + slice
 	var seen := {}
-	for s in mesh.get_surface_count():
-		var arrays := MeshCpu.arrays(mesh, s)
+	for arrays: Array in surfs:
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 		var count := idx.size() if idx.size() > 0 else verts.size()
@@ -262,7 +320,9 @@ static func _cells_of(mesh: Mesh, slice: float, cell: float) -> Array:
 	var out: Array = []
 	for c: Vector2i in seen:
 		out.append(Vector2(c.x * cell, c.y * cell))
-	_cells[id] = out
+	_lock.lock()
+	_cells[key] = out
+	_lock.unlock()
 	return out
 
 

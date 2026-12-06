@@ -33,26 +33,38 @@ const SEA_Z := 27.0  # south of this the land falls into the sea
 
 ## The Terrain3D stand-in: its triangles over an area, every 0.25 units, at the land's height.
 class FakeTerrain3D extends Node3D:
+	## What nav_world.gd LandFaces reads of Terrain3D: its vertex spacing, its region size and its data's regions, each
+	## a height map (from the land's heights) and a control map (a hole past the made-up realm's edge).
 	var land: Node3D
-	func generate_nav_mesh_source_geometry(box: AABB, _require_nav: bool) -> PackedVector3Array:
-		var out := PackedVector3Array()
-		var s := 0.25
-		var x0 := maxf(box.position.x, 0.0)
-		var z0 := maxf(box.position.z, 0.0)
-		var x1 := minf(box.end.x, SPAN)
-		var z1 := minf(box.end.z, SPAN)
-		var x := x0
-		while x < x1 - 0.001:
-			var z := z0
-			while z < z1 - 0.001:
-				var a := Vector3(x, land.height_at(x, z), z)
-				var b := Vector3(x + s, land.height_at(x + s, z), z)
-				var c := Vector3(x + s, land.height_at(x + s, z + s), z + s)
-				var d := Vector3(x, land.height_at(x, z + s), z + s)
-				out.append_array([a, b, c, a, c, d])  # Godot's winding: clockwise from above
-				z += s
-			x += s
-		return out
+	var vertex_spacing := 0.25
+	var region_size := 256
+	var data := FakeData.new(self)
+
+
+class FakeData extends RefCounted:
+	var t3d: FakeTerrain3D
+	func _init(owner: FakeTerrain3D) -> void:
+		t3d = owner
+	func get_region(loc: Vector2i) -> Variant:
+		if loc != Vector2i.ZERO:
+			return null
+		return FakeRegion.new(t3d)  # read afresh: the land may have changed since
+
+
+class FakeRegion extends RefCounted:
+	var h := Image.create_empty(256, 256, false, Image.FORMAT_RF)
+	var k := Image.create_empty(256, 256, false, Image.FORMAT_RF)
+	func _init(t3d: FakeTerrain3D) -> void:
+		var hole := PackedInt32Array([4]).to_byte_array().to_float32_array()[0]  # Terrain3D's hole bit, as its control map holds it
+		for z in 256:
+			for x in 256:
+				var wx := x * t3d.vertex_spacing
+				var wz := z * t3d.vertex_spacing
+				h.set_pixel(x, z, Color(t3d.land.height_at(wx, wz), 0, 0))
+				if wx > SPAN + 0.001 or wz > SPAN + 0.001:
+					k.set_pixel(x, z, Color(hole, 0, 0))
+	func get_map(type: int) -> Image:
+		return h if type == Terrain3DRegion.TYPE_HEIGHT else k
 
 
 ## The land (terrain.gd's face to the navigation): heights, tiles, rivers, fords and Terrain3D.
@@ -66,6 +78,8 @@ class FakeLand extends Node3D:
 	var built := true
 	var _fords := {}
 	var land3d: Node3D
+	func land_key() -> String:  # what names this land's nav pack (terrain.gd land_key)
+		return "nav_probe_%dx%d" % [width, height]
 	func height_at(x: float, z: float) -> float:
 		if z > SEA_Z:
 			return -1.0
@@ -220,7 +234,9 @@ func _run() -> void:
 		await process_frame
 	_check(arrived[0], "go() round the lake arrives and says so")
 	man.queue_free()
-	# 5. A second start reads every kept navmesh back.
+	# 5. A second start reads every kept navmesh back: the whole navigation written in one pack as the bake writes it
+	# (tools/bake.gd _pack), and laid from it.
+	NavWorld.write_pack()
 	NavWorld.stop()
 	NavWorld.start(_land, null)
 	await _until(func() -> bool: return _all_ready(), 120.0)

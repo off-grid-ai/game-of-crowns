@@ -90,8 +90,7 @@ func make() -> Dictionary:
 			var mmi := Chunks.batch(key, xfs)
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-			mmi.visibility_range_end = VEG_REACH if role in ["grass", "flowers"] else BUSH_REACH
-			mmi.visibility_range_end_margin = 3.0 if role in ["grass", "flowers"] else BUSH_REACH * 0.15
+			preload("res://scripts/fade.gd").out(mmi, VEG_REACH if role in ["grass", "flowers"] else BUSH_REACH)  # fades, never pops
 			if role == "bush":
 				# Its lighter level (bulk.gd lighter), its detail picked by the size it is drawn at (bulk.gd LOD_PX).
 				var big := 0.0
@@ -99,7 +98,7 @@ func make() -> Dictionary:
 					big = maxf(big, t.basis.get_scale().x)
 				mmi.set_meta("lod_bias", minf(big * Bulk._lod_k, 1.0))
 			else:
-				mmi.set_meta("lod_bias", float((Data.value("forest", "cover_lod_bias", {}) as Dictionary).get(role, 1.0)))  # under 1: each patch takes its coarser detail levels sooner (fps)
+				mmi.set_meta("lod_bias", float((Data.value("forest", "cover_lod_bias" if preload("res://scripts/batch.gd").SMOOTH else "cover_lod_bias_rich", {}) as Dictionary).get(role, 1.0)))  # under 1: each patch takes its coarser detail levels sooner (Smooth's fps; Beautiful and Finest draw it whole)
 			var cell := Chunks.cell_of((c.x + 0.5) * VEG_PATCH, (c.y + 0.5) * VEG_PATCH)
 			if not roots.has(cell):
 				roots[cell] = Node3D.new()

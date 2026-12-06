@@ -28,27 +28,29 @@ func burn(at: Vector3, seconds: float, scale := 1.0) -> void:
 		# take it. Shaded, the big smoke puffs inside the fire's own light were lit
 		# bright orange and read as glowing balls over a stormed town (review v14,
 		# Stormwatch); additive fire blooms into white orbs at this scale.
-		var fire: CPUParticles3D = stage.puffs(Color(1.0, 0.45, 0.1, 0.85), 18, 0.7, 0.05, 0.12)
-		fire.initial_velocity_min = 0.15
-		fire.initial_velocity_max = 0.35
+		var fire: GPUParticles3D = stage.puffs(Color(1.0, 0.45, 0.1, 0.85), 18, 0.7, 0.05, 0.12)
+		Particles.pm(fire).initial_velocity_min = 0.15
+		Particles.pm(fire).initial_velocity_max = 0.35
+		Particles.fit(fire)
 		fire.position = p + Vector3(0, 0.2, 0)
-		(fire.mesh.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		root.add_child(Particles.to_gpu(fire))
-		var smoke: CPUParticles3D = stage.puffs(Color(0.12, 0.11, 0.1, 0.75), 30, 6.0, 0.3, 0.8)
+		((fire.draw_pass_1 as QuadMesh).material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		root.add_child(fire)
+		var smoke: GPUParticles3D = stage.puffs(Color(0.12, 0.11, 0.1, 0.75), 30, 6.0, 0.3, 0.8)
 		smoke.position = p + Vector3(0, 0.6, 0)
-		(smoke.mesh.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		root.add_child(Particles.to_gpu(smoke))
+		((smoke.draw_pass_1 as QuadMesh).material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		root.add_child(smoke)
 		var light := OmniLight3D.new()
 		light.light_color = Color(1.0, 0.5, 0.2)
 		light.light_energy = 0.6
 		light.omni_range = 1.0
 		light.position = p + Vector3(0, 0.4, 0)
+		preload("res://scripts/fade.gd").light(light)  # dims out far off, then costs nothing
 		root.add_child(light)
 	var tw: Tween = stage.create_tween()
 	tw.tween_interval(seconds)
 	tw.tween_callback(func():
 		for c in root.get_children():
-			if c is CPUParticles3D or c is GPUParticles3D:  # the flames are GPU particles (Particles.to_gpu): they die down too
+			if c is GPUParticles3D:  # the flames and smoke (GPU particles): they die down too
 				c.emitting = false
 			elif c is OmniLight3D:
 				c.queue_free())

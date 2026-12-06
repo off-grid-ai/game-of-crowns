@@ -1214,11 +1214,16 @@ function realm_book(pid, source, amount)
 end
 
 -- Gold the bridge gives (or takes, negative) a house: a decree's price, a gift, a debt (lua.js gold and pay).
+-- Booked as what the purse really moved: Freeciv's change_gold stops at 0, so a war levy of 300 from a purse of 50
+-- takes 50, and booking 300 made the towns' row 250 richer next season (tools/war_purse_probe.mjs).
 function realm_gold(pid, amount)
   local p = realm_find_player(pid)
   amount = math.floor(tonumber(amount) or 0)
   if not p or amount == 0 then return end
+  local before = p:gold()
   edit.change_gold(p, amount)
+  amount = p:gold() - before
+  if amount == 0 then return end
   local dealt = book_read(GOC_DEALT)
   dealt[p.id] = (dealt[p.id] or 0) + amount
   GOC_DEALT = book_write(dealt)

@@ -132,7 +132,34 @@ static func frame_of(castle: Node3D) -> Transform3D:
 	return castle.global_transform * (castle.get_meta("castle_frame", Transform3D()) as Transform3D)
 
 
+## The lord's standards on castle `castle` of town `root`, each on a pole that stands on what holds it (Mac
+## 2026-12-04: "the flag is just floating in the fucking air"): on the very top of the keep's roof and of every
+## tower's cone (castle_builder.gd flag_sockets: the pieces' own peaks), and planted on the bailey's ground either
+## side of the carpet's way, inside the gate and at the foot of the keep's steps (castle.json banners.yard; the kit's
+## Banner_1 and Banner_2 stood in the bailey before, wall hangings with no pole, inside the gatehouse and the keep). Through
+## town_banners.gd stand, so they rise and fall with the house's favour as its other banners do.
+## tools/flag_pole_probe.gd checks every pole's foot against the geometry under it.
+static func stand_flags(banners: RefCounted, root: Node3D, castle: Node3D, house: Dictionary, colour: Color) -> void:
+	var sp := spec_of(castle)
+	if sp.is_empty():
+		return  # not our builder's castle: no frame to read its roofs from
+	var xf := frame_of(castle)
+	var scale := xf.basis.get_scale().x / S  # 1 at full size, less for a lesser hold
+	var bk: Dictionary = Data.value("castle", "banners", {})
+	for s in Builder.flag_sockets(sp):
+		banners.stand(root, root.to_local(xf * (s[0] as Vector3)), colour, house, float(bk.get(String(s[1]), 0.6)) * scale)
+	# Planted in the open bailey either side of the carpet's way: inside the gate and at the foot of the keep's steps.
+	var yd: Dictionary = bk.get("yard", {})
+	var hz := int(sp.get("d", 16)) * Builder.CELL / 2.0
+	for z in [hz - float(yd.get("gate_in", 4.0)), Builder.keep_front(sp) + float(yd.get("steps_out", 1.5))]:
+		for sx in [-1.0, 1.0]:
+			var w: Vector3 = xf * Vector3(sx * float(yd.get("across", 2.2)), 0, z)
+			w.y = Ground.height(w)
+			banners.stand(root, root.to_local(w), colour, house, float(yd.get("size", 0.4)) * scale)
+
+
 func _dress(id: int, root: Node3D, castle: Node3D) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("castle_life", castle)  # a reign piece (the house's guards and banners): kit models placed from the castle's spec, not a world piece (world_store.gd)
 	var sp := spec_of(castle)
 	var d := {"nodes": [], "torches": [], "city": id, "bulk": "castle:%d" % castle.get_instance_id()}  # bulk: its outcrop's owner key (bulk.gd)
 	_done[castle] = d
@@ -143,12 +170,9 @@ func _dress(id: int, root: Node3D, castle: Node3D) -> void:
 	var house := _house(root)
 	var colour := Heraldry.colour(house, Color(0.6, 0.15, 0.15))
 	d.merge({"xf": xf, "sp": sp, "colour": colour, "scale": scale, "walks": [], "gate": [], "door": []})
-	# The lord's standard on each corner and gate tower, over its cone.
-	var bk: Dictionary = Data.value("castle", "banners", {})
-	for t in Builder.towers(sp):
-		var top: Vector3 = xf * (t["at"] + Vector3(0, float(t["top"]) + float(bk.get("lift", 2.6)), 0))
-		if main.towns.get("banners") != null:  # town_banners.gd, the towns' banners (towns.gd banners)
-			main.towns.banners.stand(root, root.to_local(top), colour, house, float(bk.get("size", 0.32)) * scale)
+	# The lord's standards: on the keep and every tower, and planted in the bailey (stand_flags).
+	if main.towns.get("banners") != null:  # town_banners.gd, the towns' banners (towns.gd banners)
+		stand_flags(main.towns.banners, root, castle, house, colour)
 	# The house's painted arms where the kit hung plain cloth: down the keep's face, either side of the gate.
 	_arms(xf, sp, house, colour, d)
 	# Guards on each curtain's walk (castle.json guards.per_side), each pacing his own stretch of it: two given the
@@ -602,6 +626,7 @@ func _torch(at: Vector3, turn: Quaternion, k: Dictionary, scale: float) -> Node3
 	l.omni_range = float(k.get("range", 0.45)) * scale
 	l.position = Vector3(0, 0.08 * scale, 0.05)
 	l.shadow_enabled = false
+	preload("res://scripts/fade.gd").light(l)  # dims out far off, then costs nothing
 	n.add_child(l)
 	n.visible = false
 	return n

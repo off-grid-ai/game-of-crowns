@@ -275,7 +275,7 @@ func _build_top_bar() -> void:
 	# Under the date in the plane's realm slot: the state of the realm.
 	var state := _pill(ui.plane.realm_slot)
 	_top = [when.get_parent(), state.get_parent()]
-	_gold = ui.gauge(state, "coins", "Royal treasury, in crowns. The figure after it is what the tithe brings each season, less the court and the castles.", "Treasury")
+	_gold = ui.gauge(state, "coins", "Royal treasury, in crowns. The figure after it is what the tithe brings each season, less the court, the castles and the wars.", "Treasury")
 	# The royal seals in hand, beside the treasury at rest: a filled pip for each, a hollow one for each he could hold.
 	_seals = ui.gauge(state, "scroll", "Royal seals: every order you give takes one, a chronicle matter's too. A new one comes each season; saying no takes none.", "Seals")
 	_seals.add_theme_color_override("font_color", T.ACCENT)

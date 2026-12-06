@@ -17,6 +17,7 @@ extends RefCounted
 ##   CPU twins, turned back on load; node links in metas and records as paths from the town root.
 ## A Life holding anything else that runs and has no record is not kept: save() says why, and the bake prints it.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const Kept := preload("res://scripts/kept.gd")
 const TownStore := preload("res://scripts/town_store.gd")  # the threaded read every kept scene shares
 const Batch := preload("res://scripts/batch.gd")
@@ -32,9 +33,9 @@ const ROOT_METAS := ["keepers", "horses", "piles", "stock", "square_cast", "squa
 const THOUGHT := ["last_activity", "last_clip", "last_breaker", "topic", "moody", "at_post"]
 
 
-## The name a town's Life is kept under for these facts (town_life.gd kept_key: its sig, size, holder, rank, town file).
-static func key(id: int, facts: Array) -> String:
-	return "%d_%s" % [id, str(facts).md5_text().substr(0, 16)]
+## The name a town's Life is kept under for these facts (town_life.gd _world_key: its town file, buildings, holder).
+static func key(at: Vector2i, facts: Array) -> String:
+	return "%d_%d_%s" % [at.x, at.y, str(facts).md5_text().substr(0, 16)]
 
 
 ## The file a Life is written to (the bake's: res://baked/lives/).
@@ -43,7 +44,7 @@ static func path_of(kept_key: String) -> String:
 
 
 ## The Life kept for these facts, or "" (none: the town is staged for them): the bake's, else the player's own (kept
-## in play the first time a town that changed since the bake was staged: town_life.gd _keep_own).
+## by a probe: town_life.gd keep_copy).
 static func source(kept_key: String) -> String:
 	var p := Kept.path("lives", kept_key, "scn")
 	return p if FileAccess.file_exists(p) else ""
@@ -157,7 +158,7 @@ static func save(root: Node3D, life: Node3D, path: String, tl: Object, src: Node
 	var ok := scene.pack(life)
 	if ok != OK:
 		return "not packed (%s)" % error_string(ok)
-	Kept.keep(scene, path)
+	Kept.keep(scene, path, null, true)  # the bake's, or a probe's copy (town_life.gd keep_copy)
 	return ""
 
 
@@ -182,9 +183,14 @@ static func _inner(s: Script) -> bool:
 	return p == "" or p.contains("::") or not ResourceLoader.exists(p) or load(p) != s
 
 
-## Each node the Life packs, owned by it; a node made from a file (a prop's model) packed as a link to it.
+## Each node the Life packs, owned by it; a node made from a file (a prop's model) packed as a link to it. A scripted
+## node's own insides (a horse's model, owned by the horse: horse.gd _init makes it again) are its own, never packed:
+## packed too, a restored horse stood two models (2026-12-04 load probe: children 1 -> 2 on every kept horse).
 static func _owned(n: Node, life: Node, out: Array) -> Array:
 	for c in n.get_children():
+		var o := c.owner
+		if o != null and o != life and life.is_ancestor_of(o) and o.get_script() != null:
+			continue
 		c.owner = life
 		out.append(c)
 		if c.scene_file_path == "":
@@ -283,10 +289,10 @@ static func _take(path: String) -> Variant:
 		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
-	var st := ResourceLoader.load_threaded_get_status(path)
+	var st := Loader.status(path)
 	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return null
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+	var scene := Loader.take(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
 	if scene == null:
 		return false
 	var made: Array = []
@@ -294,7 +300,7 @@ static func _take(path: String) -> Variant:
 		var n := scene.instantiate() as Node3D
 		if n != null:
 			made.append(n)
-	_making[path] = [WorkerThreadPool.add_task(make, false, "life " + path.get_file()), made]
+	_making[path] = [preload("res://scripts/perf_tools.gd").task("people_store", make, false, "life " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 
@@ -302,6 +308,7 @@ static func _take(path: String) -> Variant:
 ## frame's pot), the particles lit, then every link turned back and the root's staging metas set. Its minds and what
 ## runs are given after it joins the tree (live).
 static func remake(life: Node3D, root: Node3D, tl: Object, pace: Callable) -> void:
+	preload("res://scripts/perf_tools.gd").read("life", life)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var stubs: Array = []
 	for n in _under(life, []):
 		if n.has_meta("made"):
@@ -402,6 +409,26 @@ static func _live(v: Variant, root: Node, life: Node, tl: Object) -> Variant:
 			d[k] = y
 		return d if changed else v
 	return v
+
+
+## A kept Life made whole off the tree put under `root` a child at a time, on `pace` (the frame's pot): added whole, its
+## every body entered the tree in one step (2026-12-04 new chronicle: life.kept 1.03 s in one frame). `each` is done to
+## each child before it joins (town_life.gd _near_one). Stops, its children not yet joined freed, once the Life is
+## gone from the town meanwhile (a restaging).
+static func join(life: Node3D, root: Node3D, pace: Callable, each: Callable) -> void:
+	var kids: Array[Node] = life.get_children()
+	for n in kids:
+		life.remove_child(n)
+	root.add_child(life)
+	for i in kids.size():
+		await pace.call()
+		if not is_instance_valid(life) or not is_instance_valid(root) or root.get_node_or_null(NodePath(life.name)) != life:
+			for n in kids.slice(i):
+				if is_instance_valid(n):
+					n.free()
+			return
+		each.call(kids[i])
+		life.add_child(kids[i])
 
 
 ## A kept Life, now in the tree, set going: the works' tick made again from its lists, each record run again (minds

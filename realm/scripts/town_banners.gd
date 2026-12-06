@@ -84,8 +84,8 @@ func map_seat(root: Node3D, pos: Vector3, color: Color, house: Dictionary, manor
 	seat.name = "MapSeat"
 	seat.position = pos
 	root.add_child(seat)
-	var top: float = seat.build(float(ms["keep"]), ms, manor)
-	stand(seat, Vector3(0, top, 0), color, house, float(ms.get("standard", 2.6)))
+	var top: Vector3 = seat.build(float(ms["keep"]), ms, manor)  # the top of its keep's roof: the pole stands on it
+	stand(seat, top, color, house, float(ms.get("standard", 2.6)))
 	var all: Array = root.get_meta("banners", [])
 	all.append_array(seat.get_meta("banners", []))
 	root.set_meta("banners", all)

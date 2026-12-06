@@ -44,7 +44,7 @@ func _process_timed(delta: float) -> void:
 		return
 	_line.text = text
 	reset_size()
-	var at := get_viewport().get_mouse_position() + Vector2(16, 18)
+	var at := preload("res://scripts/pointer.gd").at(get_viewport()) + Vector2(16, 18)
 	var room := get_viewport().get_visible_rect().size - size - Vector2(8, 8)
 	position = Vector2(minf(at.x, room.x), minf(at.y, room.y))
 	visible = true
@@ -62,7 +62,9 @@ func _under_cursor() -> String:
 		return ""
 	if (folk and folk.visible) or get_viewport().gui_get_hovered_control() != null or not main.ui.visible:  # the Hand holds the screen (his list may come up under a still cursor)
 		return ""
-	var p: Vector3 = main.rig._ground_under(get_viewport().get_mouse_position())
+	# The ground under the cursor is the rig's, kept while the lens and the cursor stay put (Mac 2026-12-03: the main
+	# thread never calculates; a still cursor marched up to 600 steps of the land every 0.15 s here and in folk_tip).
+	var p: Vector3 = main.rig.ground_under_cached(preload("res://scripts/pointer.gd").at(get_viewport()))
 	if p == Vector3.INF:
 		return ""
 	var host := _host_at(p)

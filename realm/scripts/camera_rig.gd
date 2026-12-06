@@ -101,6 +101,26 @@ func _ready() -> void:
 	cam.near = 0.02
 	cam.far = 2000
 	add_child(cam)
+	get_viewport().size_changed.connect(_fit_aspect)
+	_fit_aspect()
+
+
+## Portrait or landscape, the screen's narrow side keeps the lens's field (Mac 2026-12-03, on portrait monitors: "the
+## game should work in both portrait as well as landscape"). Godot's default holds the height, which squeezed a tall
+## screen's view to a slit 26° wide; held on the width, a tall screen sees the same breadth a wide one sees in height.
+func _fit_aspect() -> void:
+	var size := get_viewport().get_visible_rect().size
+	cam.keep_aspect = Camera3D.KEEP_WIDTH if size.x < size.y else Camera3D.KEEP_HEIGHT
+
+
+## The tangent of half the lens's field up and down, and across, whichever side the field is held on.
+func tan_up() -> float:
+	var t := tan(deg_to_rad(cam.fov * 0.5))
+	return t / maxf(get_viewport().get_visible_rect().size.aspect(), 0.01) if cam.keep_aspect == Camera3D.KEEP_WIDTH else t
+
+
+func tan_across() -> float:
+	return tan_up() * get_viewport().get_visible_rect().size.aspect()
 
 
 func focus(pos: Vector3, dist := -1.0) -> void:
@@ -173,7 +193,7 @@ func town_view(root: Node3D, turn := 0.0, scale := 1.0) -> Array:
 		if Vector2(to.x, to.z).length() > 0.01:
 			var away := atan2(-to.x, -to.z)  # the lens on the far side of the square from the castle
 			var want := knob("town_view.castle_x", 0.45)
-			var tv := tan(deg_to_rad(cam.fov * 0.5)) * knob("clarity.frame.aspect", 1.74)
+			var tv := tan_across()
 			var best := INF
 			var most := knob("town_view.castle_turn_most", 1.2)
 			for k in 25:
@@ -286,7 +306,7 @@ static var PITCH_NEAR: float = preload("res://scripts/data.gd").num("camera", "r
 static var PITCH_FAR: float = preload("res://scripts/data.gd").num("camera", "rig.pitch.far", 55.0)
 static var TOP_BELOW: float = preload("res://scripts/data.gd").num("camera", "rig.pitch.top_below", 6.0)
 func least_pitch() -> float:
-	return (cam.fov if cam else 45.0) * 0.5 + TOP_BELOW
+	return (rad_to_deg(atan(tan_up())) if cam and cam.is_inside_tree() else 22.5) + TOP_BELOW
 
 
 ## The lens's place from the point looked at, held oblique: past OBLIQUE degrees down it steps back along its line
@@ -469,7 +489,7 @@ func _drag_to(screen: Vector2, rel: Vector2, vel: Vector2) -> void:
 
 ## Ground units per screen pixel at the point looked at.
 func _ground_per_pixel() -> float:
-	return 2.0 * distance * tan(deg_to_rad(cam.fov / 2.0)) / maxf(get_viewport().get_visible_rect().size.y, 1.0)
+	return 2.0 * distance * tan_up() / maxf(get_viewport().get_visible_rect().size.y, 1.0)
 
 
 ## The ground under a screen point, or INF when the ray misses the land.
@@ -556,11 +576,22 @@ static func sign_over(label: Label3D, holder: Node3D) -> void:
 			top = maxf(top, box.end.y)
 	if top > -INF:
 		label.position.y = maxf(label.position.y, top + knob("clarity.labels.over", 0.25))
-	label.add_to_group("site_signs")
+	_signs_new.append(label)  # filed by where it stands once it is in the world (_file_signs)
 
 
 ## Every site sign near the lens hidden while a building stands between it and the lens, shown again when clear
-## (every clarity.labels.every seconds): never cut by a roof.
+## (at most every clarity.labels.every seconds): never cut by a roof. Looked at only when the lens moved, a sign came
+## or the buildings the sight line sees changed, and only the signs in the cells round the lens (Mac 2026-12-04: work
+## only on what changed, only within the view; the frame report had every sign in range ray-cast four times a second).
+const SIGN_CELL := 16.0  # world units a side of the signs' cells
+static var _signs_new: Array = []  # signs made (sign_over), not yet filed
+var _sign_cells := {}  # Vector2i -> [Label3D]
+var _sign_far := 0.0  # the farthest any filed sign is drawn from
+var _signs_filed := 0  # bumped as each sign is filed
+var _bodies_gen := 0  # bumped as a town's lens bodies are built or dropped
+var _signs_key: Array = []  # what the signs were last looked at by
+var sign_looks := 0  # looks made (the probe counts them)
+var signs_cast := 0  # sight lines cast by them
 var _signs_check := 0.0
 func _hide_signs() -> void:
 	_bodies_check -= get_process_delta_time()
@@ -571,17 +602,56 @@ func _hide_signs() -> void:
 	if _signs_check > 0.0 or not is_inside_tree():
 		return
 	_signs_check = knob("clarity.labels.every", 0.25)
+	_file_signs()
+	var key := [cam.global_transform, _signs_filed, _bodies_gen]
+	if key == _signs_key:
+		return
+	_signs_key = key
+	sign_looks += 1
 	var space := get_world_3d().direct_space_state
 	var eye := cam.global_position
-	for l in get_tree().get_nodes_in_group("site_signs"):
+	var r := _sign_far + 1.0
+	var lo := Vector2i(floori((eye.x - r) / SIGN_CELL), floori((eye.z - r) / SIGN_CELL))
+	var hi := Vector2i(floori((eye.x + r) / SIGN_CELL), floori((eye.z + r) / SIGN_CELL))
+	for x in range(lo.x, hi.x + 1):
+		for z in range(lo.y, hi.y + 1):
+			var cell: Variant = _sign_cells.get(Vector2i(x, z))
+			if cell == null:
+				continue
+			for l in (cell as Array).duplicate():
+				if not is_instance_valid(l):
+					(cell as Array).erase(l)  # its site went
+					continue
+				var sign := l as Label3D
+				if not sign.is_inside_tree():
+					continue
+				var at := sign.global_position
+				var far := sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0
+				if eye.distance_to(at) > far + 1.0:
+					continue
+				signs_cast += 1
+				sign.visible = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at, LENS_LAYER)).is_empty()
+
+
+## The signs made since the last look that stand in the world now, into the cell they stand in.
+func _file_signs() -> void:
+	if _signs_new.is_empty():
+		return
+	for l in _signs_new.duplicate():
+		if not is_instance_valid(l):
+			_signs_new.erase(l)
+			continue
 		var sign := l as Label3D
-		if sign == null or not sign.is_inside_tree():
-			continue
+		if not sign.is_inside_tree():
+			continue  # its site isn't in the world yet
+		_signs_new.erase(l)
 		var at := sign.global_position
-		var far := sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0
-		if eye.distance_to(at) > far + 1.0:
-			continue
-		sign.visible = space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, at, LENS_LAYER)).is_empty()
+		var c := Vector2i(floori(at.x / SIGN_CELL), floori(at.z / SIGN_CELL))
+		if not _sign_cells.has(c):
+			_sign_cells[c] = []
+		(_sign_cells[c] as Array).append(sign)
+		_sign_far = maxf(_sign_far, sign.visibility_range_end if sign.visibility_range_end > 0.0 else 30.0)
+		_signs_filed += 1
 
 
 ## The towns' buildings and walls near the view as bodies on LENS_LAYER, for the signs' sight line (_hide_signs).
@@ -637,12 +707,14 @@ func _lens_bodies() -> void:
 		var sig: int = b[5]
 		var holder := Node3D.new()
 		holder.name = "LensBodies"
+		holder.set_meta("not_world", true)  # the lens's own bodies, never a world piece (ground.gd reads none)
 		for i in fps.size():
 			_prism(holder, fps[i], height_of(fps[i], tops, i) + 0.12)
 		for w in walls:
 			_prism(holder, w[0], float(w[1]) + 0.12)
 		root.add_child(holder)
 		_bodies[id] = [holder, sig]
+		_bodies_gen += 1
 
 
 ## The land's finest detail centred on what the lens looks at, not on the lens (Terrain3D clipmap_target): at the
@@ -669,6 +741,7 @@ func _drop_bodies(id: Variant) -> void:
 		if h.get_parent():
 			h.get_parent().remove_child(h)
 		h.queue_free()
+		_bodies_gen += 1
 	_bodies.erase(id)
 
 
@@ -756,10 +829,17 @@ func _process(delta: float) -> void:
 func _process_timed(delta: float) -> void:
 	# Real time, but one long frame (a town built, a save) never throws the view: at most rig.max_step a frame.
 	delta = minf(delta, MAX_STEP)
-	_center_land()
 	var keys := Vector2(
 		Input.get_axis(&"cam_left", &"cam_right"),
 		Input.get_axis(&"cam_up", &"cam_down"))
+	# At rest, nothing to do (Mac 2026-12-03: the main thread only applies; camera_rig was 1114 ms over 13817 frames in
+	# Kingsmere, the bounds' footprint, the ground under the lens and the lens placed afresh with the view still): no
+	# key, glide, turn or tilt, and the lens, its goals and the window just as the last frame left them settled.
+	if keys == Vector2.ZERO and _at_rest():
+		if CLEAR:
+			_hide_signs()
+		return
+	_center_land()
 	# Keys pan at full speed from the first frame (Total War's and Warcraft III's arrow keys) and ease out only on
 	# release; Shift runs.
 	var want := keys.normalized() * goal_distance * (1.8 if Input.is_action_pressed(&"cam_fast") else 0.8) * _speed()
@@ -791,6 +871,46 @@ func _process_timed(delta: float) -> void:
 	yaw = lerp_angle(yaw, goal_yaw, k)
 	tilt = lerpf(tilt, goal_tilt, k)
 	apply()
+	_rest_sig = _sig() if _settled() else []
+
+
+## The view as it stands, for the rest check: the goals, where the lens has eased to, the window and the lens itself
+## (anything that set it straight, a film's step or a snap, differs and wakes the rig).
+var _rest_sig: Array = []
+func _sig() -> Array:
+	return [goal_target, goal_distance, goal_yaw, goal_tilt, target, distance, yaw, tilt, _look_y, max_distance,
+		get_viewport().get_visible_rect().size, cam.global_transform, cam.fov, _dragging, _grab]
+
+
+## Eased all the way to its goals (within what no eye can see), nothing gliding.
+func _settled() -> bool:
+	return target.distance_to(goal_target) < 1e-4 and absf(distance - goal_distance) < 1e-4 \
+		and absf(angle_difference(yaw, goal_yaw)) < 1e-5 and absf(tilt - goal_tilt) < 1e-4 \
+		and absf(_look_y - _floor_at(target)) < 1e-4 and _keys_v.length() <= goal_distance * 0.001 \
+		and not (_dragging == 0 and _fling.length() > goal_distance * 0.002) \
+		and not Input.is_action_pressed(&"cam_turn_left") and not Input.is_action_pressed(&"cam_turn_right") \
+		and not Input.is_action_pressed(&"cam_tilt_up") and not Input.is_action_pressed(&"cam_tilt_down")
+
+
+func _at_rest() -> bool:
+	if _rest_sig.is_empty():
+		return false
+	if Input.is_action_pressed(&"cam_turn_left") or Input.is_action_pressed(&"cam_turn_right") \
+			or Input.is_action_pressed(&"cam_tilt_up") or Input.is_action_pressed(&"cam_tilt_down"):
+		return false
+	return _sig() == _rest_sig
+
+
+## The ground under a point of the screen, kept while the lens and the point stay put (2026-12-03: folk_tip and
+## map_tip each marched up to 600 steps of the land under a still cursor several times a second).
+var _under_key: Array = []
+var _under_at := Vector3.INF
+func ground_under_cached(screen: Vector2) -> Vector3:
+	var key := [screen, cam.global_transform, cam.fov, get_viewport().get_visible_rect().size]
+	if key != _under_key:
+		_under_key = key
+		_under_at = _ground_under(screen)
+	return _under_at
 
 
 ## The world fills the screen and never more (Warcraft III's, Age of Empires II's and Total War's campaign map
@@ -829,8 +949,8 @@ func footprint(dist: float, yaw_: float, above: float, lift := 0.0) -> PackedVec
 	var f := -eye.normalized()
 	var r := f.cross(Vector3.UP).normalized()
 	var u := r.cross(f)
-	var tv := tan(deg_to_rad(cam.fov * 0.5))
-	var th := tv * get_viewport().get_visible_rect().size.aspect()
+	var tv := tan_up()
+	var th := tan_across()
 	var reach := dist * knob("bounds.reach", 4.0)
 	var base := Vector2(eye.x, eye.z)
 	var out := PackedVector2Array()

@@ -13,6 +13,7 @@ const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the beasts read ahead and held
 const Real := preload("res://scripts/realistic.gd")
 const Plan := preload("res://scripts/roadside_plan.gd")
 const Horse := preload("res://scripts/horse.gd")
@@ -22,16 +23,35 @@ const Mind := preload("res://scripts/npc_mind.gd")  # the people's one decider (
 const TownLife := preload("res://scripts/town_life.gd")  # minds_on: the --limbo switch
 const Rivers := preload("res://scripts/rivers.gd")  # the realm's rivers, read once by their owner
 const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated small things: the sites' small props
+const Kept := preload("res://scripts/kept.gd")  # each site raised by the bake kept whole, read back at launch
+const Chunks := preload("res://scripts/realm_chunks.gd")  # a kept site packed and read back (pack_kept, unpack)
+const Loader := preload("res://scripts/jobs.gd")  # kept files read on Jobs' loader threads
+const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget every staged loop draws on
+const CameraRig := preload("res://scripts/camera_rig.gd")
+const SITE_V := "site-1"  # how a kept site is made: bumped when _raise or what it notes (_did) changes
+const WorldStore := preload("res://scripts/world_store.gd")  # the opening restores the bake's plan; a later lay is an edit
 
 var main: Node
 var _d: Dictionary
 var _sig := ""
-var _settle := 0.0
 var _busy := false
 var _root: Node3D  # every site, rebuilt when the roads change
 var _sites: Array = []  # the plan's sites, each with its "node" once raised
 var _rivers: Array = []
+## The sites by where they stand (Mac 2026-12-04: work only on what changed, only within the view; the frame report had
+## _life filter every site and sort them by distance every half second): the life and the traffic ask the cells round
+## the camera, and the life looks again only once the camera moved past life.move or a site was raised.
+const CELL := 8.0  # world units a side of a cell
+var _cells := {}  # Vector2i -> [site]
+var _sites_gen := 0  # bumped as each site is raised
+var _life_eye := Vector2.INF  # where the camera stood at the life's last look
+var _life_gen := -1
+var life_looks := 0  # looks the life made (the probe counts them)
+var sites_seen := 0  # sites those looks asked about
 var _rng := RandomNumberGenerator.new()
+var _planned: Array = []  # the last lay's sites as planned, before any was raised: the bake keeps them (keep_sites)
+var _restoring := false  # this lay is the first, restoring the bake's sites (a site raised in it was never kept)
+var _laid_once := false  # the first lay restores the bake's plan; every later one is an edit (roads or towns changed)
 
 
 ## On with realm/data/roadside.json's `on`.
@@ -46,7 +66,7 @@ func _init(owner: Node) -> void:
 
 
 func _ready() -> void:
-	_rng.randomize()
+	_rng.seed = 1066  # the realm's own seed (bridge/chronicles.js): the same travellers' rolls every reign, never the clock
 	_read_rivers()
 
 
@@ -76,27 +96,44 @@ func _segs() -> Array:
 	for owner in _d.get("roads", ["kings", "track:lords", "roads"]):
 		for s in paths.get(owner, []):
 			out.append([s[0], s[1]])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))  # the same order however they were laid
 	return out
 
 
-## Waits for the roads to stop changing and the towns to stand, then lays the roadside out once.
-func _watch(delta: float) -> void:
-	if _busy or main.roads == null or main.towns == null or main.terrain == null or not main.terrain.built:
+## Lays the roadside out once the realm stands whole: every road routed and painted or read back (roads.gd settled),
+## the towns raised and the farms laid out; again only when the roads or the towns change. Never on a timer (Mac: the
+## same world every time: a lay over half-painted roads gave each bake its own sites, 53, 24, 35).
+func _watch(_delta: float) -> void:
+	if _busy:
 		return
+	var sig := _ready_sig()
+	if sig == "" or sig == _sig:
+		return
+	_sig = sig
+	if not sig.begins_with("0:"):
+		_lay()
+
+
+## What the roadside would be laid out for now (its roads and towns), or "" while the realm isn't whole yet.
+func _ready_sig() -> String:
+	if main.roads == null or main.towns == null or main.terrain == null or not main.terrain.built:
+		return ""
+	if not main.roads.settled() or main.towns.building():
+		return ""
+	var cs = main.get("countryside")
+	if cs and not (cs.laid() and String(cs.get("_city_sig")) != ""):
+		return ""
 	var paths: Dictionary = main.roads.get("_paths")
 	var n := 0
 	for owner in _d.get("roads", []):
 		n = n * 31 + paths.get(owner, []).size()
-	var sig := "%d:%d" % [n, main.towns.towns.size()]
-	if sig != _sig:
-		_sig = sig
-		_settle = float(_d.get("settle_sec", 3.0))
-		return
-	if _settle <= 0.0:
-		return
-	_settle -= delta
-	if _settle <= 0.0 and n > 0:
-		_lay()
+	return "%d:%d" % [n, main.towns.towns.size()]
+
+
+## Whether the roadside stands whole for the realm as it is: laid out over the whole network, every site raised or read
+## back and its tracks laid (tools/bake.gd waits for it before the roadside is kept).
+func stood() -> bool:
+	return not _busy and _sig != "" and _ready_sig() == _sig
 
 
 func _towns() -> Array:
@@ -108,6 +145,7 @@ func _towns() -> Array:
 		out.append({"id": id, "at": Vector2(node.position.x, node.position.z),
 			"reach": maxf(float(node.get_meta("reach", 6.0)), float(node.get_meta("edge_r", 0.0))),
 			"castle": node.has_meta("castle_poly"), "seat": bool(node.get_meta("crown_seat", false))})
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return str(x["id"]) < str(y["id"]))
 	return out
 
 
@@ -119,11 +157,9 @@ func _keep_off() -> Array:
 	if cs:
 		for s in cs.get("_sites"):
 			out.append([Vector2((s["at"] as Vector3).x, (s["at"] as Vector3).z), float(_d.get("farm_room", 1.6))])
-	var kings = main.roads.get("_kings")
-	if kings and is_instance_valid(kings):
-		for c in kings.get_children():
-			if c is Node3D and not (c is Decal or c is MultiMeshInstance3D or c is Label3D):
-				out.append([Vector2(c.position.x, c.position.z), float(_d.get("inn_room", 1.8))])
+	for at: Vector3 in main.roads.waystones():
+		out.append([Vector2(at.x, at.z), float(_d.get("inn_room", 1.8))])
+	out.sort_custom(func(x: Array, y: Array) -> bool: return str(x) < str(y))
 	return out
 
 
@@ -151,7 +187,25 @@ func _lay() -> void:
 		"tile": func(v: Vector2) -> String: return String(terrain.tile_at(int(v.x / terrain.TILE), int(v.y / terrain.TILE))),
 		"on_road": func(v: Vector2, m: float) -> bool: return roads.on_path(Vector3(v.x, 0, v.y), m),
 	}
-	var sites: Array = await Plan.plan(input, _d)
+	# The first lay restores the bake's own plan (world_store.gd: restore, never plan again): the same sites the bake
+	# raised and kept, so each reads back by its record. Planned here only in the bake, or as an edit (a road laid or a
+	# town gone in the reign).
+	var sites: Array = []
+	var plan_path := _plan_path()
+	var restoring := not Kept.baking and not fresh and not _laid_once
+	_restoring = restoring
+	_laid_once = true
+	if restoring and Kept.has(plan_path):
+		var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(plan_path))
+		sites = got if got is Array else []
+	if sites.is_empty():
+		if restoring:
+			WorldStore.built("roadside.plan", "no plan kept for this land" if not Kept.has(plan_path) else "its plan would not read")
+		elif not Kept.baking and not fresh:
+			WorldStore.edited("roadside.plan")
+		sites = await Plan.plan(input, _d)
+	_planned = sites.duplicate(true)
+	print("ROADSIDE laid out: %d sites over %d stretches of road, %d towns" % [sites.size(), (input["segs"] as Array).size(), (input["towns"] as Array).size()])
 	if _root:
 		for n in _root.get_children():
 			Ground.gone(n)
@@ -164,15 +218,51 @@ func _lay() -> void:
 	_root.name = "Sites"
 	add_child(_root)
 	_sites = []
-	var budget := float(_d.get("frame_ms", 4.0))
-	var t0 := Time.get_ticks_msec()
+	_cells = {}
+	# Each site raised (or read back) a piece at a time on the one frame budget (ViewTier.spend_ok, _pace), not a clock of
+	# its own.
+	_tracks_due = []
 	for s in sites:
-		_raise(s)
+		await _pace()
+		await _raise(s)
 		_sites.append(s)
-		if Time.get_ticks_msec() - t0 > budget:
-			await PerfTools.next_frame(&"roadside:163")
-			t0 = Time.get_ticks_msec()
+		_file(s)
+	# The hamlets' tracks laid once every site stands, in the sites' order: a track painted while the next site was
+	# raised changed where that site's pieces could stand (on_path), so each run stood its own.
+	for t in _tracks_due:
+		roads.track(t[0], t[1], float(t[2]), "roadside")
+	_tracks_due = []
 	_busy = false
+
+
+## Waits for the next frame when this one's staging pot is spent (ViewTier.spend_ok): asked before each piece.
+func _pace() -> void:
+	if not ViewTier.spend_ok(&"roadside"):
+		await PerfTools.next_frame(&"roadside:raise")
+
+
+## A raised site into its cell.
+func _file(s: Dictionary) -> void:
+	var at: Vector2 = s["at"]
+	var c := Vector2i(floori(at.x / CELL), floori(at.y / CELL))
+	if not _cells.has(c):
+		_cells[c] = []
+	(_cells[c] as Array).append(s)
+	_sites_gen += 1
+
+
+## The sites within `r` of `eye`, from the cells round it only.
+func _near(eye: Vector2, r: float) -> Array:
+	var out: Array = []
+	var lo := Vector2i(floori((eye.x - r) / CELL), floori((eye.y - r) / CELL))
+	var hi := Vector2i(floori((eye.x + r) / CELL), floori((eye.y + r) / CELL))
+	for x in range(lo.x, hi.x + 1):
+		for y in range(lo.y, hi.y + 1):
+			for s in _cells.get(Vector2i(x, y), []):
+				sites_seen += 1
+				if eye.distance_to(s["at"]) < r:
+					out.append(s)
+	return out
 
 
 ## Where the sites of a kind stand (inn, hamlet, bridge, mill...; "" for every kind): world points on
@@ -207,7 +297,24 @@ func _yaw(s: Dictionary, deg: float) -> float:
 	return atan2(-side.x, -side.y) + deg_to_rad(deg)
 
 
+## A site raised, a piece at a time on the frame budget; or, where the bake kept it, read back whole (_read_site: Mac
+## 2026-12-04, "bake all of it, nothing built at load"): only a site the bake never saw (a road laid in the reign) is
+## raised in play. What it does beyond its own node (the woods cleared, small props drawn in bulk, smoke, fires, its sign,
+## soil ploughed, a track, where it stands) is noted (_did) so a read-back site does it again.
 func _raise(s: Dictionary) -> void:
+	var kept := _kept_site(s)
+	if not Kept.baking and not fresh and Kept.has(kept) and await _read_site(s, kept):
+		return
+	if not Kept.baking and not fresh:
+		if _restoring:
+			WorldStore.built("roadside", "%s at %s" % [s["kind"], s["at"]])  # the bake's record of it is missing
+		else:
+			WorldStore.edited("roadside")
+	sites_raised += 1
+	if not Kept.baking and not fresh:  # which one, so a gate's log names it
+		print("ROADSIDE raised live: %s at %s (%s)" % [s["kind"], s["at"], "its kept file would not read" if Kept.has(kept) else "never kept: %s" % kept.get_file()])
+	_did = {"bulk": [], "smoke": [], "fire": [], "ploughs": [], "tracks": []}
+	var did := _did
 	var k := _kind(s)
 	var node := Node3D.new()
 	node.name = String(s["kind"]).capitalize()
@@ -219,31 +326,178 @@ func _raise(s: Dictionary) -> void:
 	if clear > 0.0 and main.terrain.forest:
 		var c: Vector2 = s["at"]
 		main.terrain.forest.clear(Vector3(c.x, 0, c.y), clear)
+		did["clear"] = [c, clear]
 	match String(s["kind"]):
 		"bridge":
-			_bridge(node, s, k)
+			await _bridge(node, s, k)
 		"ford":
-			_ford(node, s, k, rng)
+			await _ford(node, s, k, rng)
 		"hamlet":
-			_hamlet(node, s, k, rng)
+			await _hamlet(node, s, k, rng)
 		_:
 			var made := {}  # component -> where its first piece stands (a sign hangs over the one the kind names)
 			for p in k.get("pieces", []):
+				await _pace()
 				var n := _piece(node, s, p, rng)
 				if n != Vector3.INF and not made.has(String(p.get("c", ""))):
 					made[String(p.get("c", ""))] = n
 			s["made"] = made
+	if not s.has("node"):  # a hamlet with no cottage stood: nothing of it but what it did
+		did["empty"] = true
+		_note(kept, s, null, did)
+		return
 	for sm in k.get("smoke", []):
 		_smoke(node, _world(s, float(sm[0]), float(sm[1])) + Vector3(0, float(sm[2]), 0))
 	for f in k.get("fire", []):
-		preload("res://scripts/fire.gd").hearth(node, _world(s, float(f[0]), float(f[1])))
+		var at := _world(s, float(f[0]), float(f[1]))
+		preload("res://scripts/fire.gd").hearth(node, at)
+		(did["fire"] as Array).append(at)
 	if k.has("sign") and bool(k["sign"].get("on", true)):
 		_sign(node, s, k["sign"], rng)
 	# What the site set down is in the way (ground.gd, read off it the towns' way); a bridge or a ford is crossed.
 	if not String(s["kind"]) in ["bridge", "ford"]:
 		var c: Vector2 = s["at"]
 		var reach := float(_d.get("site_reach", 5.0))
-		Ground.stands(node, Rect2(c.x - reach, c.y - reach, reach * 2.0, reach * 2.0))
+		did["stands"] = Rect2(c.x - reach, c.y - reach, reach * 2.0, reach * 2.0)
+		Ground.stands(node, did["stands"])
+	_note(kept, s, node, did)
+
+
+var _tracks_due: Array = []  # [from, to, width]: the hamlets' tracks, laid once every site stands (_lay)
+var _did := {}  # what the site being raised does beyond its node: {clear, bulk, smoke, fire, sign, stands, ploughs, tracks, empty}
+var _done: Array = []  # [kept path, site, its node (null: nothing stood), what it did]: raised here, for keep_sites
+static var keeping := false  # note every site for keep_sites outside the bake too (tools/roadside_kept_probe.gd)
+static var fresh := false  # raise every site, kept or not, as the bake does (tools/roads_order_probe.gd)
+static var sites_raised := 0  # sites raised (built) here
+static var sites_read := 0  # sites read back whole
+
+
+## Where the bake keeps the plan its sites were raised from (one per land).
+func _plan_path() -> String:
+	return Kept.path("roadside", "plan_" + main.terrain.land_key(), "bin")
+
+
+## Where a site is kept: by the plan's own record of it (kind, place, road, seed...) and the land.
+func _kept_site(s: Dictionary) -> String:
+	return Kept.path("roadside", var_to_bytes([SITE_V, _site_record(s), main.terrain.land_key()]).hex_encode().md5_text(), "scn")
+
+
+func _note(kept: String, s: Dictionary, node: Node3D, did: Dictionary) -> void:
+	if Kept.baking or keeping:
+		_done.append([kept, s, node, did])
+
+
+## The fields a raised site set on its record (made, homes, fields, a bridge's deck), kept with it.
+static func _site_record(s: Dictionary) -> Dictionary:
+	var out := {}
+	for key in s:
+		if not String(key) in ["node", "_k", "life", "holder"]:
+			out[key] = s[key]
+	return out
+
+
+## Every site raised here kept whole as it stands (tools/bake.gd, once the opening stands), each in its own file: its
+## node packed (its particles left out: they are lit again as it is read) with what it did and its record. How many.
+func keep_sites() -> int:
+	Kept.keep_bytes(_plan_path(), var_to_bytes(_planned))  # the plan, so the opening lays these sites and never plans again
+	var n := 0
+	for e in _done:
+		var path := String(e[0])
+		var node: Variant = e[2]
+		var root: Node3D
+		if node == null:
+			root = Node3D.new()
+		elif is_instance_valid(node):
+			root = node
+		else:
+			continue
+		_own(root, root)
+		root.set_meta("did", e[3])
+		root.set_meta("site", _site_record(e[1]))
+		var scene := Chunks.pack_kept(root)
+		if node == null:
+			root.free()
+		if scene:
+			Kept.keep(scene, path)
+			n += 1
+	return n
+
+
+## Every node under `n` owned by `root` so it is packed, but its particles (never kept: a kept town's particles drew
+## torn sheets, town_store.gd; lit again on reading).
+static func _own(n: Node, root: Node) -> void:
+	for c in n.get_children():
+		if c is GPUParticles3D or c is CPUParticles3D:
+			c.owner = null
+			continue
+		c.owner = root
+		_own(c, root)
+
+
+## A kept site read back: on Jobs' loader threads, made a node on a worker, put under the sites, and what it did done
+## again (paced on the frame budget). False if it won't read (then it is raised).
+func _read_site(s: Dictionary, path: String) -> bool:
+	Loader.request(path, "PackedScene")
+	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await PerfTools.next_frame(&"roadside:read")
+	var scene := Loader.take(path) as PackedScene
+	if scene == null:
+		return false
+	var out := []
+	var task := preload("res://scripts/perf_tools.gd").task("roadside", func() -> void: out.append(Chunks.unpack(scene, func(_k: String) -> Mesh: return null)), false, "roadside " + path.get_file())
+	while not WorkerThreadPool.is_task_completed(task):
+		await PerfTools.next_frame(&"roadside:read")
+	WorkerThreadPool.wait_for_task_completion(task)
+	var node: Node3D = out[0] as Node3D if not out.is_empty() else null
+	if node == null:
+		return false
+	var did: Dictionary = node.get_meta("did", {})
+	var site: Dictionary = node.get_meta("site", {})
+	for key in site:
+		s[key] = site[key]
+	var c: Vector2 = s["at"]
+	if did.has("clear") and main.terrain.forest:
+		main.terrain.forest.clear(Vector3(c.x, 0, c.y), float(did["clear"][1]))
+	for b in did.get("bulk", []):
+		await _pace()
+		for pt: Array in Real.parts(String(b[0])):
+			Bulk.add(pt[0], (b[1] as Transform3D) * (pt[1] as Transform3D), self, float(b[2]))
+	if did.get("empty", false):
+		node.free()
+		s.erase("node")
+		sites_read += 1
+		return true
+	_root.add_child(node)
+	PerfTools.read("roadside", node)  # the load inventory (perf_tools.gd)
+	s["node"] = node
+	for at in did.get("smoke", []):
+		_smoke(node, at, false)
+	for at in did.get("fire", []):
+		preload("res://scripts/fire.gd").hearth(node, at)
+	var sign := node.get_node_or_null("Sign") as Label3D
+	if sign:
+		CameraRig.sign_over(sign, node)
+	var terrain: Node3D = main.terrain
+	var season := Countryside._season_name if Countryside._season_name != "" else String(terrain.season)
+	var through := Countryside._through() if Countryside._season_name != "" else 0.0
+	for d in node.find_children("*", "Decal", true, false):
+		(terrain.get("_painted") as Array).append(d)  # under winter's snow (terrain.gd paint_snow)
+		if d.has_meta("ground"):
+			Countryside.mark_field(d as Decal, String(d.get_meta("ground")), (d as Decal).position)
+	for m in node.find_children("*", "MultiMeshInstance3D", true, false):
+		if m.has_meta("kind") and m.has_meta("field"):
+			m.add_to_group("crops")
+			Countryside._ripen(m as GeometryInstance3D, season, through)
+	if terrain.land3d and terrain.land3d.land:
+		for pl in did.get("ploughs", []):
+			Countryside.plough(terrain, pl[0], pl[1], float(pl[2]))
+	if String(s["kind"]) == "bridge":
+		_bridges.append(s)
+	if did.has("stands"):
+		Ground.stands(node, did["stands"])
+	_tracks_due.append_array(did.get("tracks", []))
+	sites_read += 1
+	return true
 
 
 ## One catalogue piece: {c: component, at: [along, out], yaw: degrees, chance, squash: [x, y, z],
@@ -278,6 +532,7 @@ func _piece(node: Node3D, s: Dictionary, p: Dictionary, rng: RandomNumberGenerat
 			return Vector3.INF
 		for pt: Array in parts:
 			Bulk.add(pt[0], place * (pt[1] as Transform3D), self, float(f.get("small", 22.0)))
+		(_did.get("bulk", []) as Array).append([model, place, float(f.get("small", 22.0))])  # done again when read back
 		return pos
 	var n: Node3D = Real.make(model)
 	if n == null:
@@ -293,12 +548,13 @@ func _fade(n: Node3D, size: float) -> void:
 	var f: Dictionary = _d.get("fade", {})
 	var end := float(f.get("big", 70.0)) if size > float(f.get("big_from", 0.6)) else float(f.get("small", 22.0))
 	for g in n.find_children("*", "GeometryInstance3D", true, false):
-		(g as GeometryInstance3D).visibility_range_end = end
-		(g as GeometryInstance3D).visibility_range_end_margin = end * 0.15
+		preload("res://scripts/fade.gd").out(g as GeometryInstance3D, end)  # fades, never pops
 
 
 ## A thread of chimney smoke: the towns' own smoke (towns.gd smoke_material), thin and drifting.
-func _smoke(node: Node3D, at: Vector3) -> void:
+func _smoke(node: Node3D, at: Vector3, note := true) -> void:
+	if note:
+		(_did.get("smoke", []) as Array).append(at)  # lit again when read back (particles are never kept)
 	var gpu := preload("res://scripts/particles.gd").chimney(_d.get("smoke", {}), preload("res://scripts/towns.gd").smoke_material())
 	gpu.position = at
 	node.add_child(gpu)
@@ -313,6 +569,7 @@ func _sign(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenerato
 	if names.is_empty() or w == Vector3.INF:
 		return
 	var l := Label3D.new()
+	l.name = "Sign"  # found again when read back (_read_site)
 	l.text = String(names[rng.randi() % names.size()])
 	l.font_size = int(k.get("font", 34))
 	l.pixel_size = float(k.get("pixel", 0.003))
@@ -320,8 +577,9 @@ func _sign(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenerato
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = Color(0.95, 0.85, 0.6)
 	l.position = w + Vector3(0, float(k.get("lift", 1.1)), 0)
+	preload("res://scripts/fade.gd").out(l, float(k.get("far", 14.0)))  # fades in and out, never pops
 	l.visibility_range_begin = float(k.get("near", 1.6))
-	l.visibility_range_end = float(k.get("far", 14.0))
+	l.visibility_range_begin_margin = l.visibility_range_begin * preload("res://scripts/fade.gd").SHARE
 	node.add_child(l)
 	preload("res://scripts/camera_rig.gd").sign_over(l, node)  # clarity: over its roofs, hidden behind others
 
@@ -348,6 +606,7 @@ func _bridge(node: Node3D, s: Dictionary, k: Dictionary) -> void:
 	var yaw := atan2((s["dir"] as Vector2).x, (s["dir"] as Vector2).y)
 	var rng := RandomNumberGenerator.new()
 	for i in n:
+		await _pace()
 		for c in across:
 			var o := (c - (across - 1) * 0.5) * step
 			var w3 := _world(s, a0 + i * step, o)
@@ -358,6 +617,7 @@ func _bridge(node: Node3D, s: Dictionary, k: Dictionary) -> void:
 	for sgn in [-1.0, 1.0]:
 		var m := maxi(1, ceili(span / rstep))
 		for i in m:
+			await _pace()
 			var w3 := _world(s, -span * 0.5 + rstep * (i + 0.5), sgn * half)
 			_piece(node, s, {"c": "rail", "road": true}, rng, Vector3(w3.x, h, w3.z), yaw + PI / 2)
 
@@ -370,11 +630,13 @@ func _ford(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenerato
 	var o := float(k.get("stones_out", 0.32))
 	var t := -span * 0.5
 	while t <= span * 0.5:
+		await _pace()
 		var w3 := _world(s, t, o + rng.randf_range(-0.03, 0.03))
 		# a stepping stone: the nature set's small boulder laid flat
 		_piece(node, s, {"c": "stepping_stone", "road": true, "turn": 180, "squash": [1.0, 0.12, 1.0]}, rng, Vector3(w3.x, maxf(w3.y, _level(s)) - 0.01, w3.z))
 		t += gap
 	for p in k.get("pieces", []):
+		await _pace()
 		_piece(node, s, p, rng)
 
 
@@ -413,6 +675,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		# Never a cottage in the road's way: the side toward the road stays open as the green's mouth.
 		if Vector2(sin(ang), cos(ang)).dot(-(s["side"] as Vector2)) > float(k.get("mouth", 0.7)):
 			continue
+		await _pace()
 		var house := _piece(node, s, {"c": house_kind}, rng, Vector3(at.x, main.terrain.height_at(at.x, at.z), at.z), atan2(centre.x - at.x, centre.z - at.z))
 		if house != Vector3.INF:
 			homes.append(at)
@@ -425,6 +688,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		var h: Vector3 = homes[i]
 		_smoke(node, h + Vector3(0, float(k.get("smoke_lift", 0.55)), 0))
 	for p in k.get("pieces", []):
+		await _pace()
 		_piece(node, s, p, rng)
 	# Fields beyond the cottages, on the side away from the road (the countryside's own crops and soil).
 	var fields: Array = []
@@ -435,6 +699,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 	var away := atan2((s["side"] as Vector2).x, (s["side"] as Vector2).y)
 	var kinds: Array = k.get("field_kinds", ["field-wheat", "field-green"])  # countryside.json field_ground paints each kind
 	for i in rng.randi_range(int(fr[0]), int(fr[1])):
+		await _pace()
 		var ang := away + rng.randf_range(-1.3, 1.3)
 		var f := centre + Vector3(sin(ang), 0, cos(ang)) * (grown + rng.randf_range(float(far[0]), float(far[1])))
 		var size := Vector2(rng.randf_range(float(size_lo[0]), float(size_hi[0])), rng.randf_range(float(size_lo[1]), float(size_hi[1])))
@@ -447,6 +712,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		var crop: Decal = main.terrain.paint(node, main.terrain.tiled(tx, roundi(size.x * 1.5), roundi(size.y * 1.5)), Vector3(f.x, main.terrain.height_at(f.x, f.z), f.z), size, yaw)
 		if main.terrain.land3d and main.terrain.land3d.land:
 			Countryside.plough(main.terrain, f, size, yaw)
+			(_did["ploughs"] as Array).append([f, size, yaw])
 			crop.albedo_mix = Countryside.FIELD_MIX
 		Countryside.mark_field(crop, kind, f)
 		Countryside.sow(node, main.terrain, Vector3.ZERO, Countryside.crop_for(kind, rng), f, size, yaw, rng)
@@ -454,7 +720,9 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 	s["fields"] = fields
 	if bool(k.get("track", true)):
 		var r: Vector2 = s["road"]
-		main.roads.track(centre, Vector3(r.x, main.terrain.height_at(r.x, r.y), r.y), main.roads.WIDTH * float(k.get("track_width", 0.45)), "roadside")
+		var track := [centre, Vector3(r.x, main.terrain.height_at(r.x, r.y), r.y), main.roads.WIDTH * float(k.get("track_width", 0.45))]
+		(_did["tracks"] as Array).append(track)
+		_tracks_due.append(track)
 
 
 ## How high a bridge's deck stands at a world spot, or -INF where there is none: for the walkers'
@@ -489,18 +757,20 @@ func _life(delta: float) -> void:
 	var eye := Vector2(cam.global_position.x, cam.global_position.z)
 	var reach := float(L.get("reach", 16.0))
 	var keep := float(L.get("keep", 22.0))
-	for s in _alive.duplicate():
-		if not is_instance_valid(s.get("node")) or eye.distance_to(s["at"]) > keep:
-			_unpeople(s)
-	var near: Array = []
-	for s in _sites:
-		if s.has("node") and not s.has("life") and not _kind(s).get("life", []).is_empty() and eye.distance_to(s["at"]) < reach:
-			near.append(s)
-	near.sort_custom(func(a, b): return eye.distance_to(a["at"]) < eye.distance_to(b["at"]))
-	for s in near:
-		if _alive.size() >= int(L.get("most_sites", 6)):
-			break
-		_people(s)
+	# Who is peopled changes only with the camera or the sites: still, and none raised since, the last look stands.
+	if eye.distance_to(_life_eye) > float(L.get("move", 2.0)) or _sites_gen != _life_gen:
+		_life_eye = eye
+		_life_gen = _sites_gen
+		life_looks += 1
+		for s in _alive.duplicate():
+			if not is_instance_valid(s.get("node")) or eye.distance_to(s["at"]) > keep:
+				_unpeople(s)
+		var near: Array = _near(eye, reach).filter(func(s): return s.has("node") and not s.has("life") and not _kind(s).get("life", []).is_empty())
+		near.sort_custom(func(a, b): return eye.distance_to(a["at"]) < eye.distance_to(b["at"]))
+		for s in near:
+			if _alive.size() >= int(L.get("most_sites", 6)):
+				break
+			_people(s)
 	# Each one moves on to another thing to do now and then, never the same twice running.
 	for s in _alive:
 		for m in s["life"]:
@@ -628,7 +898,7 @@ static func beast_fit(kind: String, metres: float, model_path := "") -> Array:
 	var path := model_path if model_path != "" else Real.path_of(kind)
 	if path == "" or not ResourceLoader.exists(path):
 		return [0.0, 0.0]
-	var model: Node3D = (load(path) as PackedScene).instantiate()
+	var model: Node3D = (SceneCache.of(path) as PackedScene).instantiate()
 	var lo := Vector3.INF
 	var hi := -Vector3.INF
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
@@ -708,7 +978,7 @@ func _traffic(delta: float) -> void:
 	if aw == null or traffic == null or cam == null or main.scenes == null:
 		return
 	var eye := Vector2(cam.global_position.x, cam.global_position.z)
-	var stops: Array = _sites.filter(func(s): return s.has("node") and bool(_kind(s).get("stop", false)) and eye.distance_to(s["at"]) < float(T.get("reach", 20.0)))
+	var stops: Array = _near(eye, float(T.get("reach", 20.0))).filter(func(s): return s.has("node") and bool(_kind(s).get("stop", false)))
 	if stops.is_empty():
 		return
 	var s: Dictionary = stops[_rng.randi() % stops.size()]

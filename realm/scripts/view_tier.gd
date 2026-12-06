@@ -25,8 +25,25 @@ static var NEAR_BELOW: float = Data.num("camera", "view_tier.near_below", 18.0) 
 static var NEAR_REACH: float = Data.num("camera", "view_tier.near_reach", 30.0)  # world units from where the lens looks
 static var LEAD: float = Data.num("camera", "view_tier.lead", 4.0)  # world units added to a place's radius on screen
 static var STAGE_MS: float = Data.num("camera", "view_tier.stage_ms", 4.0)  # ms a frame for staging places in
-static var LOAD_MS: float = Data.num("towns", "load_ms", 50.0)  # the pot while the loading screen covers the realm
-static var loading := false  # the loading screen is up: the frame's pot is LOAD_MS, not STAGE_MS
+static var LOAD_MS: float = Data.num("towns", "load_ms", 50.0)  # the least pot while the loading screen covers the realm
+# Under the loading card the pot follows the wall clock, not the frame (2026-12-03: Continue took 118-240 s because a
+# covered or slow window drew few frames and every staged loop got 50 ms a frame; at 1 fps that is 5% of the time).
+# The card's pot is LOAD_SHARE of the last frame's idle time (the gap less its pot), at least LOAD_MS and at most LOAD_CAP_MS: at a
+# smooth 60 Hz that settles where it was (~50 ms work to ~16 ms drawing), at 1 fps (a covered window) it is 800 ms.
+static var LOAD_SHARE: float = Data.num("towns", "load_share", 0.8)
+static var LOAD_CAP_MS: float = Data.num("towns", "load_cap_ms", 1000.0)
+const Kept := preload("res://scripts/kept.gd")
+# The loading screen is up: the frame's pot is the loading one, not STAGE_MS. As it goes up, every baked file the realm
+# reads is asked of Godot's loader at once, on all its threads (kept.gd prefetch, 2026-12-03); as it goes down the
+# held copies are let go (whatever the realm took, it holds itself).
+static var loading := false:
+	set(v):
+		if v and not loading:
+			Kept.prefetch()
+		elif loading and not v:
+			Kept.release()
+		loading = v
+static var _pot_us := 0  # this frame's pot (usec)
 static var _pot_frame := -1  # the frame the pot was filled for
 static var _pot_at := 0  # when this frame's pot began (usec)
 static var _turns := {}  # a staged loop (its name) -> [the frame, its first ask in it (usec), how long it has spent since (usec)]
@@ -99,8 +116,7 @@ static func spend_ok(who: StringName) -> bool:
 		_kept -= int(_owed.get(who, 0))
 		_owed.erase(who)
 	turn[2] = now - int(turn[1])
-	var pot := int((LOAD_MS if loading else STAGE_MS) * 1000.0)
-	return int(turn[2]) < pot / _askers_last or now - _pot_at < pot - _kept
+	return int(turn[2]) < _pot_us / _askers_last or now - _pot_at < _pot_us - _kept
 
 
 ## A new frame fills the pot afresh: each loop that spent in the last one is owed that much again (up to its share).
@@ -110,10 +126,19 @@ static func _open_pot() -> void:
 		return
 	var last := _pot_frame
 	_pot_frame = f
-	_pot_at = Time.get_ticks_usec()
+	var now := Time.get_ticks_usec()
+	var gap_ms := (now - _pot_at) / 1000.0
+	_pot_at = now
+	var ms := STAGE_MS
+	if loading:
+		# Only the frame's idle time is handed back (the gap less the pot it spent): handing back the whole gap fed on
+		# itself, a 250 ms frame earning a 200 ms pot, and the card sat at 4 fps on Mac's screen (2026-12-03).
+		var idle := maxf(gap_ms - _pot_us / 1000.0, 0.0)
+		ms = maxf(LOAD_MS, minf(LOAD_CAP_MS, LOAD_SHARE * idle))
+	_pot_us = int(ms * 1000.0)
 	_askers_last = maxi(_askers, 1)
 	_askers = 0
-	var share := int((LOAD_MS if loading else STAGE_MS) * 1000.0) / _askers_last
+	var share := _pot_us / _askers_last
 	_owed.clear()
 	_kept = 0
 	for who in _turns:
@@ -148,6 +173,7 @@ func tier_of(key: Variant) -> int:
 
 func _process(_delta: float) -> void:
 	_open_pot()  # this frame's pot starts here at the latest
+	Kept.poll()  # the prefetched files that have arrived, taken from the loader (a dictionary walk while any are out)
 	var t0 := Time.get_ticks_usec() if PerfTools.probing else 0
 	_watched()
 	if PerfTools.probing:

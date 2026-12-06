@@ -1,5 +1,7 @@
 extends Node3D
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock: stops while paused
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget every staged loop draws on
 ## The land between the towns: farmsteads with their barns and fields, the
@@ -27,8 +29,7 @@ var roads: Node3D
 var towns: Node3D  # the towns, for their squares, lanes and doors (found beside us if unset)
 var land_use: Node3D  # the towns' worked fields (land_use.gd): no tufts on them
 const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated things
-var _bush: Mesh
-var _hedge: Mesh  # the hedgerows' bush as they draw it (bulk.gd lighter)
+var _hedge: Mesh  # the hedgerows' bush as they draw it: its lighter level (bulk.gd lighter_plain), a kept mesh (_farm_meshes)
 var _fruit: Array = []  # orchard trees: the catalogue's orchard_tree (the nature set's oaks, data/assets.json), grown small
 const FIELDS := ["field-wheat", "field-green", "field-fallow"]  # the kinds of field a farmstead ploughs (field_ground paints each)
 
@@ -42,6 +43,7 @@ var _busy := false
 
 
 func _ready() -> void:
+	warm_farm_meshes()  # the hedge and orchard meshes read on the loader threads while the loading card is up
 	# The crops follow the seasons: a cheap look at the calendar now and then
 	# rather than every frame.
 	var t := Timer.new()
@@ -80,12 +82,8 @@ func laid() -> bool:
 func _update(cities: Array) -> void:
 	if towns == null:
 		towns = get_parent().get("towns")
-	if _bush == null:
-		# The hedgerows' bush: the painted ground's fuller hedge (catalogue hedge_painted).
-		_bush = preload("res://scripts/house_builder.gd").new().bake_path(Real.path_of("hedge_painted"))
-		_hedge = Bulk.lighter(_bush)
-		for i in Real.variants("orchard_tree").size():
-			_fruit.append(preload("res://scripts/house_builder.gd").new().bake_path(Real.path_of("orchard_tree", i)))
+	if _hedge == null:
+		await _farm_meshes()
 	var realm := _realm_now()
 	if realm != _realm:
 		# A new realm: survey its open land once for where farms can stand.
@@ -150,6 +148,130 @@ func _update(cities: Array) -> void:
 			return
 	_city_sig = city_sig
 	await _grass(cities)
+
+
+## The farms' own models: [model path, kept path, drawn lighter], the hedgerows' bush first (the painted ground's
+## fuller hedge, catalogue hedge_painted, drawn at its lighter level: bulk.gd), then each orchard tree.
+static func farm_models() -> Array:
+	var hedge := Real.path_of("hedge_painted")
+	var out := [[hedge, _farm_kept(hedge, true), true]]
+	for i in Real.variants("orchard_tree").size():
+		var tree := Real.path_of("orchard_tree", i)
+		out.append([tree, _farm_kept(tree, false), false])
+	return out
+
+
+## A farm model's kept mesh (kept.gd models), named by its model and the share it is drawn at (ground.json bulk.lighter).
+static func _farm_kept(model: String, light: bool) -> String:
+	return Kept.path("models", "farm_" + str([model, Bulk.share(model) if light else -1.0]).md5_text().substr(0, 16))
+
+
+## The grass's own models: [model path, kept path, how much of it snow buries], each drawn at its lighter level
+## (bulk.gd) and bending in the wind (_windy), kept as drawn (kept.gd models), so play reads them back like the farms'.
+static func tuft_models() -> Array:
+	var plants: Dictionary = preload("res://scripts/data.gd").value("weather", "plants", {})
+	var out := []
+	for n: String in TUFTS:
+		var model := "res://assets/" + n
+		var bury := float(plants.get("flowers", 1.0)) if n.begins_with("meshy/nt_flowers") else float(plants.get("grass", 0.6))
+		out.append([model, Kept.path("models", "tuft_" + str([model, Bulk.share(model), bury]).md5_text().substr(0, 16)), bury])
+	return out
+
+
+## Every kept farm and grass mesh asked of Jobs' loader threads (the countryside made at boot, under the loading card).
+static func warm_farm_meshes() -> void:
+	for m: Array in farm_models() + tuft_models():
+		if Kept.has(m[1]):
+			preload("res://scripts/jobs.gd").request(m[1])
+
+
+const HouseBuilder := preload("res://scripts/house_builder.gd")  # a farm model's pieces gathered and its levels made (_make_farm)
+const FarmLoader := preload("res://scripts/jobs.gd")  # the farm meshes read on Jobs' loader threads (_take)
+var mesh_steps_ms: Array = []  # the main thread's ms between frames while the farm meshes came (tools/farm_mesh_probe.gd)
+var mesh_made := 0  # how many were made here rather than read kept (the probe)
+var _step_at := 0
+
+
+## The hedge and the orchard trees as kept meshes with their detail levels (kept.gd, kept_mesh.gd): taken from the loader
+## threads as they arrive (asked at boot: warm_farm_meshes), the main thread polling a frame at a time and never
+## waiting (2026-12-04 frame report: 268 ms at the King's road step, house_builder bake_path's gather and its wait for
+## the levels, in one frame). Where none is kept (the bake, tools/bake.gd, or a first run) each is made once (_make_farm).
+func _farm_meshes() -> void:
+	_step_at = Time.get_ticks_usec()
+	var got: Array = []
+	for m: Array in farm_models():
+		got.append(await _farm_mesh(m[0], m[1], m[2]))
+	_hedge = got[0]
+	_fruit = got.slice(1).filter(func(x: Variant) -> bool: return x != null)
+	mesh_steps_ms.append((Time.get_ticks_usec() - _step_at) / 1000.0)
+
+
+## `dress` (a mesh in, the mesh to draw out: the grass's wind) is done before it is kept, so the kept file is it as drawn.
+func _farm_mesh(model: String, kept: String, light: bool, dress := Callable(), what := "farm_mesh") -> Mesh:
+	if Kept.has(kept):
+		var read: Variant = await _take(kept)
+		if read is Mesh:
+			return read
+		if kept.begins_with(Kept.USER):
+			DirAccess.remove_absolute(kept)  # unreadable: made again
+	return await _make_farm(model, kept, light, dress, what)
+
+
+## Made once and kept: the model read on a loader thread, its pieces gathered into one mesh (house_builder.gd
+## _bake_cpu), indexed and given its detail levels and lighter level on a worker (Jobs.run: _lods_of, bulk.gd
+## lighter_plain), handed to the renderer and written from its plain arrays (Kept.keep).
+func _make_farm(model: String, kept: String, light: bool, dress := Callable(), what := "farm_mesh") -> Mesh:
+	if model == "" or not ResourceLoader.exists(model):
+		return null
+	preload("res://scripts/jobs.gd").request(model)
+	var scene: Variant = await _take(model)  # held through the gather, so its load() finds it read
+	if scene == null:
+		return null
+	var gathered: ImporterMesh = HouseBuilder.new()._bake_cpu([[model, Transform3D()]])
+	var surfs: Array = []
+	for s in gathered.get_surface_count():
+		surfs.append([gathered.get_surface_arrays(s).duplicate(), gathered.get_surface_material(s)])
+	var out: Array = [null, false]
+	var named := model if light else ""
+	var work := func() -> ImporterMesh:
+		var im := HouseBuilder._lods_of(surfs)
+		return Bulk.lighter_plain(im, named) if named != "" else im
+	var landed := func(im: Variant) -> void:
+		out[0] = im
+		out[1] = true
+	get_node("/root/Jobs").run(work, landed, "farm_mesh")  # the Jobs autoload: its payload held until reaped there
+	while not out[1]:
+		await _tick(&"countryside:farm_mesh")
+	var plain: ImporterMesh = out[0]
+	if plain == null:
+		return null
+	var mesh := plain.get_mesh()
+	mesh.set_meta("path", model)
+	if dress.is_valid():
+		mesh = dress.call(mesh)
+	MeshCpu.keep(mesh, plain)  # measured from the plain arrays (nav_ground), never read back
+	Kept.keep(mesh, kept, plain)
+	mesh_made += 1
+	WorldStore.built(what)  # built at load, not read from the bake (tools/load_builds_probe.gd)
+	return mesh
+
+
+## A read asked of Jobs' loader threads, polled a frame at a time (asked again if another took it first: kept.gd poll).
+func _take(path: String) -> Variant:
+	while true:
+		var st := FarmLoader.status(path)
+		if st == ResourceLoader.THREAD_LOAD_LOADED or st == ResourceLoader.THREAD_LOAD_FAILED:
+			return FarmLoader.take(path)
+		if st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			FarmLoader.request(path)
+		await _tick(&"countryside:farm_read")
+	return null
+
+
+func _tick(who: StringName) -> void:
+	mesh_steps_ms.append((Time.get_ticks_usec() - _step_at) / 1000.0)
+	await PerfTools.next_frame(who)
+	_step_at = Time.get_ticks_usec()
 
 
 ## Every tile of open grass or plain that holds a farmstead, decided by the
@@ -227,22 +349,24 @@ func _raise(key: String, farms: Array, sig: String) -> void:
 		node = await _lay(key, farms)
 		if node == null:
 			return
+		WorldStore.built("countryside", "", node)  # laid out live (the load inventory, perf_tools.gd)
 		var scene := Chunks.pack_kept(node)
 		if scene:
 			Kept.keep(scene, path)  # the next start reads it back (written on a worker; at once while baking)
 	else:
 		await _turn()
 		add_child(node)
+		PerfTools.read("countryside", node)  # the load inventory (perf_tools.gd)
 	node.set_meta("sig", sig)
 	await _settle_patch(key, node)
 
 
 ## A kept patch read back: on Godot's loader threads, then made a node on a worker (off the tree). Null if unreadable.
 func _read(path: String) -> Node3D:
-	ResourceLoader.load_threaded_request(path, "PackedScene")
-	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	Loader.request(path, "PackedScene")
+	while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"countryside:read")
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
+	var scene := Loader.take(path) as PackedScene
 	if scene == null:
 		if path.begins_with(Kept.USER):
 			DirAccess.remove_absolute(path)  # unreadable: laid out again
@@ -251,7 +375,7 @@ func _read(path: String) -> Node3D:
 	for v in _fruit.size():
 		lib["fruit:%d" % v] = _fruit[v]
 	var out := []
-	var task := WorkerThreadPool.add_task(func() -> void: out.append(Chunks.unpack(scene, func(k: String) -> Mesh: return lib.get(k))), false, "farms " + path.get_file())
+	var task := preload("res://scripts/perf_tools.gd").task("countryside", func() -> void: out.append(Chunks.unpack(scene, func(k: String) -> Mesh: return lib.get(k))), false, "farms " + path.get_file())
 	while not WorkerThreadPool.is_task_completed(task):
 		await PerfTools.next_frame(&"countryside:read")
 	WorkerThreadPool.wait_for_task_completion(task)
@@ -508,9 +632,7 @@ func _flush(node: Node3D) -> void:
 
 
 func _fade(g: GeometryInstance3D, end: float) -> void:
-	g.visibility_range_end = end
-	g.visibility_range_end_margin = end * 0.15
-	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(g, end)  # fades, never pops
 
 
 ## Bushes planted shoulder to shoulder along the edges of every field.
@@ -575,7 +697,7 @@ static var _crop_meshes := {}
 ## A kind of field's painted ground (data/countryside.json field_ground; the painted earth for a kind it doesn't name).
 static func field_ground(field: String) -> String:
 	var path := String((preload("res://scripts/data.gd").value("countryside", "field_ground", {}) as Dictionary).get(field, ""))
-	return path if path != "" and ResourceLoader.exists(path) else "res://assets/ground/painted_v2/earth.png"
+	return path if path != "" and ResourceLoader.exists(path) else "res://assets/ground/terrain3d/dirt-paint.png"
 
 
 ## What a field grows, by the colour painted under it: gold fields wheat or
@@ -594,6 +716,7 @@ static func crop_mesh(kind: String) -> Mesh:
 	var kept := Kept.path("crops", kind)  # made once and kept in a file of its own: a kept town's crops point at it
 	var mesh: Mesh = load(kept) as Mesh if Kept.has(kept) else null
 	if mesh == null and ResourceLoader.exists(CROP_MODELS[kind]):
+		preload("res://scripts/world_store.gd").built("crops", kind)  # made in play: the bake's copy is missing (world_store.gd)
 		var baked: ArrayMesh = preload("res://scripts/house_builder.gd").new().bake_path(CROP_MODELS[kind])
 		var box := baked.get_aabb()
 		var k: float = CROP_SIZE[kind] / (box.size.y if kind in STANDING else maxf(box.size.x, box.size.z))
@@ -699,9 +822,7 @@ static func sow(parent: Node3D, land: Node3D, origin: Vector3, kind: String, c: 
 	var mmi := Batch.make("Crop", mesh, xfs)  # it owns where each plant stands: a kept town keeps that, not the renderer's copy
 	mmi.position = at - origin
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.visibility_range_end = CROP_REACH
-	mmi.visibility_range_end_margin = 2.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(mmi, CROP_REACH)  # the crop fades into its field's painted colour, never pops
 	mmi.set_meta("kind", kind)
 	mmi.set_meta("lag", rng.randf())  # each field ripens and is reaped on a day of its own
 	mmi.set_meta("field", [c, size, yaw])  # where it lies, for the work in it (field_work.gd)
@@ -848,6 +969,7 @@ static func _ground_season(d: Decal, season: String, t: float) -> void:
 ## camera, and never on a road or track, in a town where its people walk, in
 ## front of a door, in a field or under a building.
 var _grass_nodes := {}  # place -> its grass batches, kept while the place stands unchanged
+var grass_places := {}  # place -> [p, r, town, stead, seed, kept key, read kept]: what each grew from (tools/kept_load_probe.gd)
 var _grass_root: Node3D
 var _grass_sig := ""
 var _tuft_meshes: Array = []
@@ -881,16 +1003,18 @@ static func _windy(mesh: ArrayMesh, bury := -1.0) -> ArrayMesh:
 	return out
 
 
+var _grass_seen := {}  # place key -> true: grown or read once (a later growing is an edit)
 func _grass(cities: Array) -> void:
-	if Kept.baking:
-		return  # tools/bake.gd keeps the farms; the grass grows round what stands in play
 	if _tuft_meshes.is_empty():
-		var builder = preload("res://scripts/house_builder.gd").new()
-		for n in TUFTS:
-			var plants: Dictionary = preload("res://scripts/data.gd").value("weather", "plants", {})
-			var bury := float(plants.get("flowers", 1.0)) if n.begins_with("meshy/nt_flowers") else float(plants.get("grass", 0.6))
-			_tuft_meshes.append(_windy(Bulk.lighter(builder.bake_path("res://assets/" + n)), bury))  # its lighter level (bulk.gd lighter)
-	if _grass_root == null or not is_instance_valid(_grass_root):
+		var got: Array = []
+		for t: Array in tuft_models():  # kept as drawn (_farm_mesh), so play reads them back; the bake makes and keeps them
+			got.append(await _farm_mesh(t[0], t[1], true, func(m: ArrayMesh) -> ArrayMesh: return _windy(m, float(t[2])), "tuft_mesh"))
+		_tuft_meshes = got
+	# Every road and cart track laid first: a place's grass is kept by the ways round it (_ways_near), so one keyed while
+	# the King's road was still being routed would never match the bake's.
+	while roads and not roads.laid():
+		await PerfTools.next_frame(&"countryside:grass_roads")
+	if not Kept.baking and (_grass_root == null or not is_instance_valid(_grass_root)):
 		_grass_nodes.clear()  # a new realm took the old batches with it
 		_grass_sig = ""
 		_grass_root = Node3D.new()
@@ -901,37 +1025,60 @@ func _grass(cities: Array) -> void:
 	for c in cities:
 		var t = towns.towns.get(int(c["id"])) if towns else null
 		if t != null and is_instance_valid(t["node"]):
-			raised.append([c, t["node"]])  # one not raised yet gets its grass with a later report
+			raised.append([c, t["node"], String(t.get("path", ""))])  # one not raised yet gets its grass with a later report
 	var sig := "%d:%d:%s" % [_laid, roads.version if roads else 0, str(raised.map(func(r): return r[1].get_instance_id()))]
 	if sig == _grass_sig:
 		return
 	_grass_sig = sig
 	# Each place is keyed by everything its grass keeps off, so a town rebuilt
-	# as it grows, or a track laid past a farm, re-grows that place alone.
+	# as it grows, or a track laid past a farm, re-grows that place alone. Its kept key (_kept_grass) is the same
+	# from world facts alone: its land, its tile and town file (with its edition), or the farmstead's spot, and the ways
+	# round it; the bake keeps every opening place's tufts under it, so a new reign reads them back.
+	var land: String = terrain.land_key()
 	var places := {}
 	for r in raised:
 		var p: Vector3 = terrain.world_pos(float(r[0]["x"]), float(r[0]["y"]))
-		var key := "town:%d:%d:%d" % [int(r[0]["id"]), r[1].get_instance_id(), roads.paths_near(p, 5.5) if roads else 0]
-		places[key] = [p, 5.5, r[1], null, "town:%d" % int(r[0]["id"])]
-	var keys_slice := Time.get_ticks_msec()
+		var ways := _ways_near(p, 5.5)
+		var key := "town:%d:%d:%d" % [int(r[0]["id"]), r[1].get_instance_id(), ways]
+		var file := preload("res://scripts/town_store.gd").kept_name(r[1], r[2])
+		var kept := "" if file == "" else "town_%d_%d_%s" % [int(r[0]["x"]), int(r[0]["y"]), str([file, land, ways]).md5_text().substr(0, 16)]
+		places[key] = [p, 5.5, r[1], null, "town:%d" % int(r[0]["id"]), kept]
 	for patch in _patches.values():
 		for s in patch["steads"]:
 			var p: Vector3 = s["at"]
 			var at := "farm:%d:%d" % [roundi(p.x * 10.0), roundi(p.z * 10.0)]
-			places["%s:%d" % [at, roads.paths_near(p, 3.0) if roads else 0]] = [p, 3.0, null, s, at]
-		if Time.get_ticks_msec() - keys_slice > 8:  # every farm's road count asked: paced like the growing below
+			var ways := _ways_near(p, 3.0)
+			var kept := "farm_%d_%d_%s" % [roundi(p.x * 10.0), roundi(p.z * 10.0), str([land, ways, str(s["fields"]), str(s["yard"])]).md5_text().substr(0, 16)]
+			places["%s:%d" % [at, ways]] = [p, 3.0, null, s, at, kept]
+		if not ViewTier.spend_ok(&"countryside"):  # every farm's road count asked: on the one frame budget, as the growing below
 			await PerfTools.next_frame(&"countryside:grass_keys")
-			if _grass_root == null or not is_instance_valid(_grass_root):
+			if not Kept.baking and (_grass_root == null or not is_instance_valid(_grass_root)):
 				_grass_sig = ""
 				return
-			keys_slice = Time.get_ticks_msec()
 	for key in _grass_nodes.keys():
 		if not places.has(key):
 			for n in _grass_nodes[key]:
 				if is_instance_valid(n):
 					n.queue_free()
 			_grass_nodes.erase(key)
-	var slice := Time.get_ticks_msec()
+			grass_places.erase(key)
+	# Every kept place's tufts asked of a worker at once (read, and kept off the town's worked fields: _unfield); the
+	# main thread only hands each its batches as it lands.
+	var reads := {}  # key -> [done, the tufts by kind or null]
+	for key in places:
+		if _grass_nodes.has(key) or Kept.baking:
+			continue
+		var place: Array = places[key]
+		var path := Kept.path("grass", String(place[5]), "bin") if String(place[5]) != "" else ""
+		if path == "" or not Kept.has(path):
+			continue
+		var fields := _town_fields(place[2])
+		var got: Array = [false, null]
+		reads[key] = got
+		var landed := func(r: Variant) -> void:
+			got[1] = r
+			got[0] = true
+		get_node("/root/Jobs").run(func() -> Variant: return _unfield(_kept_grass(path), fields), landed, "grass_read")
 	for key in places:
 		if _grass_nodes.has(key):
 			continue
@@ -939,20 +1086,109 @@ func _grass(cities: Array) -> void:
 		if place[3] == null and not is_instance_valid(place[2]):  # a town (a freed one reads as null)
 			_grass_sig = ""  # rebuilt while the grass grew: next report
 			continue
-		_grass_nodes[key] = _grow(place[4], place[0], place[1], _bare_ground(place[0], place[1], place[2], place[3]))
-		if Time.get_ticks_msec() - slice > 8:
-			await PerfTools.next_frame(&"countryside:805")
-			if _grass_root == null or not is_instance_valid(_grass_root):
+		var tufts: Variant = null
+		if reads.has(key):
+			while not reads[key][0]:
+				await PerfTools.next_frame(&"countryside:grass_read")
+			if not Kept.baking and (_grass_root == null or not is_instance_valid(_grass_root)):
 				_grass_sig = ""
 				return
-			slice = Time.get_ticks_msec()
+			tufts = reads[key][1]
+		if tufts == null:  # none kept for it: grown here (a place changed in this reign; the bake grows and keeps them all)
+			if place[3] == null and not is_instance_valid(place[2]):
+				_grass_sig = ""
+				continue
+			if not Kept.baking:
+				WorldStore.made("grass", not _grass_seen.has(key), String(key))  # first: the bake's tufts are missing; later: the place changed
+			var grown := _grow(place[4], place[0], place[1], _bare_ground(place[0], place[1], place[2], place[3]))
+			if String(place[5]) != "":
+				Kept.keep_bytes_off(Kept.path("grass", String(place[5]), "bin"), func() -> PackedByteArray: return var_to_bytes(grown))
+			tufts = grown if Kept.baking else _unfield(grown, _town_fields(place[2]))
+		grass_places[key] = place + [reads.has(key) and reads[key][1] != null]
+		_grass_seen[key] = true
+		_grass_nodes[key] = [] if Kept.baking else _batches(tufts)  # the bake only keeps them
+		if reads.has(key) and reads[key][1] != null:
+			PerfTools.read("grass", _grass_root)  # the load inventory (perf_tools.gd)
+		if not ViewTier.spend_ok(&"countryside"):  # the one frame budget (ViewTier), never a clock of its own
+			await PerfTools.next_frame(&"countryside:805")
+			if not Kept.baking and (_grass_root == null or not is_instance_valid(_grass_root)):
+				_grass_sig = ""
+				return
+
+
+## What every road and cart track within `r` of `p` is, as one number that does not hang on the order they were laid
+## in (roads.gd paths_near hashes its cells' lists as laid: a kept road read back in another order read as changed).
+func _ways_near(p: Vector3, r: float) -> int:
+	if roads == null:
+		return 0
+	var cells: Dictionary = roads._cells()
+	var seen := {}
+	var cell: float = preload("res://scripts/roads.gd").CELL
+	for cx in range(floori((p.x - r) / cell), floori((p.x + r) / cell) + 1):
+		for cz in range(floori((p.z - r) / cell), floori((p.z + r) / cell) + 1):
+			for s in cells.get(Vector2i(cx, cz), []):
+				seen[str([s[0], s[1], s[2]])] = true
+	var all := seen.keys()
+	all.sort()
+	return hash(all)
+
+
+## The fields a town works (land_use.gd), in the world: [middle, size, yaw] each. None for a farmstead (its own are in
+## its bare ground). Read as they are laid, so the grass keeps off them whether its tufts were grown or kept.
+func _town_fields(town: Variant) -> Array:
+	var out: Array = []
+	if land_use == null or town == null or not is_instance_valid(town):
+		return out
+	for f in land_use.fields_of(int((town as Node3D).get_meta("city", -1)), (town as Node3D).position):
+		out.append([(town as Node3D).position + f[0], f[1], f[2]])
+	return out
+
+
+## A kept place's tufts read (on a worker): its tufts by kind (_grow), or null when unreadable.
+static func _kept_grass(path: String) -> Variant:
+	var bytes := FileAccess.get_file_as_bytes(path)
+	var got: Variant = bytes_to_var(bytes) if bytes.size() > 0 else null
+	if not got is Array or (got as Array).size() != TUFTS.size():
+		return null
+	return got
+
+
+## Tufts by kind (MultiMesh buffers, 12 floats each) with any standing in one of `fields` taken out. Plain data: a worker
+## may run it.
+static func _unfield(tufts: Variant, fields: Array) -> Variant:
+	if tufts == null or fields.is_empty():
+		return tufts
+	var boxes: Array = []
+	for f in fields:
+		var c: Vector3 = f[0]
+		var half: Vector2 = f[1] * 0.5 + Vector2(0.05, 0.05)
+		boxes.append([Vector2(c.x, c.z), half, Basis(Vector3.UP, -float(f[2])), half.length()])  # as _bare_ground marks a field
+	var out: Array = []
+	for buf: PackedFloat32Array in tufts:
+		var keep := PackedFloat32Array()
+		for i in range(0, buf.size(), 12):
+			var q := Vector2(buf[i + 3], buf[i + 11])
+			var inside := false
+			for b in boxes:
+				var d: Vector2 = q - b[0]
+				if d.length() > b[3]:
+					continue
+				var l: Vector3 = (b[2] as Basis) * Vector3(d.x, 0, d.y)  # into the field's own frame
+				if absf(l.x) < b[1].x and absf(l.z) < b[1].y:
+					inside = true
+					break
+			if not inside:
+				keep.append_array(buf.slice(i, i + 12))
+		out.append(keep)
+	return out
 
 
 const BARE := 0.1  # the grain, in game units, of the ground kept bare of grass
 
 
 ## The ground round a place where no grass grows, as a set of small cells:
-## a town's square, lanes, doors, houses and fields; a farm's yard and fields.
+## a town's square, lanes, doors and houses; a farm's yard and fields. A town's worked fields (land_use.gd) are laid as
+## the reign goes, so they are kept off after, from what is laid then (_unfield), never part of what is kept.
 func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
 	var bare := {}
 	var mark := func(lo: Vector2, hi: Vector2, inside: Callable) -> void:
@@ -984,8 +1220,6 @@ func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
 			for v in poly:
 				box = box.expand(v)
 			mark.call(box.position, box.end, func(q: Vector2) -> bool: return Geometry2D.is_point_in_polygon(q, poly))
-		for f in (land_use.fields_of(int(town.get_meta("city", -1)), town.position) if land_use else []):
-			fields.append([town.position + f[0], f[1], f[2]])
 	if stead:
 		fields.append_array(stead["fields"])
 		for y in stead["yard"]:
@@ -1005,9 +1239,8 @@ func _bare_ground(p: Vector3, r: float, town: Node3D, stead) -> Dictionary:
 	return bare
 
 
-## One place's tufts, scattered the same way every time, in a few small batches
-## drawn within TUFT_REACH: the engine culls a batch off screen or out of range
-## at no cost per frame.
+## One place's tufts, scattered the same way every time: by kind (TUFTS), each a MultiMesh buffer (12 floats a tuft:
+## its transform's rows), plain data, so it is kept as it is (_grass) and read back on a worker.
 func _grow(seed: String, p: Vector3, r: float, bare: Dictionary) -> Array:
 	var mine := []
 	for t in TUFTS:
@@ -1026,24 +1259,29 @@ func _grow(seed: String, p: Vector3, r: float, bare: Dictionary) -> Array:
 			continue
 		if not terrain.is_land(q.x, q.z) or (roads and roads.on_path(q, 0.1)):
 			continue
-		mine[v].append(Transform3D(Basis(Vector3.UP, turn).scaled(Vector3(k, k * tall, k)), Vector3(q.x, terrain.height_at(q.x, q.z) - 0.01, q.z)))
+		var b := Basis(Vector3.UP, turn).scaled(Vector3(k, k * tall, k))
+		var o := Vector3(q.x, terrain.height_at(q.x, q.z) - 0.01, q.z)
+		(mine[v] as Array).append_array([b.x.x, b.y.x, b.z.x, o.x, b.x.y, b.y.y, b.z.y, o.y, b.x.z, b.y.z, b.z.z, o.z])
+	return mine.map(func(m: Array) -> PackedFloat32Array: return PackedFloat32Array(m))
+
+
+## A place's tufts drawn: a few small batches, each drawn within TUFT_REACH (the engine culls a batch off screen or out of
+## range at no cost per frame), handed their kept buffers whole.
+func _batches(tufts: Array) -> Array:
 	var nodes := []
-	for v in TUFTS.size():
-		var list: Array = mine[v]
-		if list.is_empty():
+	for v in mini(tufts.size(), _tuft_meshes.size()):
+		var buf: PackedFloat32Array = tufts[v]
+		if buf.is_empty() or _tuft_meshes[v] == null:
 			continue
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = _tuft_meshes[v]
-		mm.instance_count = list.size()
-		for i in list.size():
-			mm.set_instance_transform(i, list[i])
+		mm.instance_count = buf.size() / 12
+		mm.buffer = buf
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mmi.visibility_range_end = TUFT_REACH
-		mmi.visibility_range_end_margin = 3.0
-		mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		preload("res://scripts/fade.gd").out(mmi, TUFT_REACH)  # fades, never pops
 		mmi.name = "Grass"
 		_grass_root.add_child(mmi)
 		nodes.append(mmi)

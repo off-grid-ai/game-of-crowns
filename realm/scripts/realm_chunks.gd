@@ -1,9 +1,10 @@
 extends Node3D
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const PerfTools := preload("res://scripts/perf_tools.gd")
 ## The realm outside the towns, built once and saved (Mac, 2026-11-19: play only loads it). One layer of what stands
 ## still on the land (the woods, the wild cover) is cut into CELL-square chunks of the map, each a Godot PackedScene kept
 ## through kept.gd (tools/bake.gd makes them; a land never baked is made once and kept in the player's copy). Play
-## streams them by distance: Godot's own loader reads a chunk on its threads (ResourceLoader.load_threaded_request), a
+## streams them by distance: Jobs reads a chunk on its loader threads (Jobs.request), a
 ## WorkerThreadPool task makes it a node off the tree (instantiate, its batches filled, settled on the graded ground,
 ## the edits replayed), and it joins the tree on the one frame budget (ViewTier.spend_ok). Nothing is built in play.
 ##
@@ -11,8 +12,10 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 ## meta "mesh" names the owner's mesh (`meshes`, made in play, so the season's tint reaches every copy) and "colors" its
 ## copies' shades. Additive (Mac, 2026-11-19: "it should just be additive"): the kept realm is the baseline, and a live
 ## change to the land (a wood felled for a town, a lane cut, a fire) is an edit: applied at once to a chunk in the tree,
-## replayed on any chunk read later, and the changed chunk saved again into the player's copy (user://kept/), which is
-## read before the game's own, so the next start loads the land as it was left. Nothing is laid out again in play.
+## replayed on any chunk read later, and the changed chunk's copies' places saved into the player's copy (user://kept/,
+## plain arrays: its batches' xfs), laid over the chunk as it is read, so the next start loads the land as it was left.
+## Nothing is laid out again in play, and nothing is packed in play (2026-12-03: PackedScene.pack of a live chunk synced
+## with the render thread once a batch, 44 times a save, on the main thread; the game stalled at the loading card).
 
 const Kept := preload("res://scripts/kept.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")
@@ -44,14 +47,10 @@ static func path_of(layer_: String, land_: String, cell: Vector2i) -> String:
 	return Kept.path("realm", "%s_%s_%d_%d" % [layer_, land_, cell.x, cell.y], "scn")
 
 
-## The file a chunk is read from: the player's own copy (saved as the land changed: _save) before the game's.
-static func read_path(layer_: String, land_: String, cell: Vector2i) -> String:
-	var mine := _mine(layer_, land_, cell)
-	return mine if FileAccess.file_exists(mine) else path_of(layer_, land_, cell)
-
-
+## The file the player's changes to a chunk are kept in: each batch's name and its copies' places (_save), laid over the
+## chunk as it is made (_make).
 static func _mine(layer_: String, land_: String, cell: Vector2i) -> String:
-	return "%srealm/%s_%s_%d_%d_%s.scn" % [Kept.USER, layer_, land_, cell.x, cell.y, Kept.code()]
+	return "%srealm/%s_%s_%d_%d_%s.bin" % [Kept.USER, layer_, land_, cell.x, cell.y, Kept.code()]
 
 
 ## The file the layer's chunk list (and the owner's extra) is kept in: written last, so its being there means all are.
@@ -120,8 +119,20 @@ static func unpack(scene: PackedScene, meshes: Callable) -> Node:
 
 ## Keeps a layer: `roots` (cell -> Node3D holding its batches, off the tree) each packed into its chunk's file, then the
 ## index with `extra`. Written at once while baking, on workers otherwise (kept.gd); the roots are freed.
-static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Variant = null) -> void:
+## `land_of` (terrain.gd), when given, makes this the layer that carries the land's occluders (occluders.gd land: hills
+## hide what is behind them): every chunk of the map gets one, a chunk with nothing else on it too, so give it only to a
+## layer that always stands (reach 0: the far woods).
+static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Variant = null, land_of: Node3D = null) -> void:
 	var cells: Array[Vector2i] = []
+	if land_of:
+		var tile := float((land_of.get_script() as Script).get_script_constant_map().get("TILE", 4.0))
+		var last := cell_of(float(land_of.get("width")) * tile - 0.01, float(land_of.get("height")) * tile - 0.01)
+		for x in range(0, last.x + 1):
+			for z in range(0, last.y + 1):
+				var c := Vector2i(x, z)
+				if not roots.has(c):
+					roots[c] = Node3D.new()
+				(roots[c] as Node3D).add_child(Occluders.land(land_of, c, CELL))
 	for cell: Vector2i in roots:
 		var root: Node3D = roots[cell]
 		for n in root.find_children("*", "", true, false):
@@ -132,7 +143,11 @@ static func keep(layer_: String, land_: String, roots: Dictionary, extra_: Varia
 			cells.append(cell)
 		root.free()
 	Kept.flush()  # every chunk written before the index says they are there
-	Kept.keep_bytes(index_of(layer_, land_), var_to_bytes({"cells": cells, "extra": extra_}))
+	Kept.keep_bytes(index_of(layer_, land_), var_to_bytes({"cells": cells, "extra": extra_, "land": land_of != null}))
+
+
+const Occluders := preload("res://scripts/occluders.gd")
+var _land := false  # this layer carries the land's occluders (keep's land_of): every chunk of the map, each with one
 
 
 ## Reads the layer's index (the chunks there are and the owner's extra) and starts streaming.
@@ -141,10 +156,12 @@ func _ready() -> void:
 	var idx: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if Kept.has(path) else null
 	if not idx is Dictionary:
 		push_error("REALM %s: not kept for this land (%s)" % [layer, path.get_file()])
+		preload("res://scripts/world_store.gd").built("realm." + String(layer), "not kept for this land")  # nothing stands: the bake is missing (world_store.gd)
 		set_process(false)
 		return
 	_cells.assign(idx.get("cells", []))
 	extra = idx.get("extra")
+	_land = bool(idx.get("land", false))
 	for c in _cells:
 		_chunks[c] = {"state": IDLE}
 	if ground and ground.has_signal("ground_changed"):
@@ -162,6 +179,7 @@ func _exit_tree() -> void:
 		var ch: Dictionary = _chunks[c]
 		if ch["state"] == MAKING:
 			WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
+			ch.erase("scene")
 			_drop_made(ch)
 
 
@@ -185,21 +203,20 @@ func _process(_delta: float) -> void:
 		match int(ch["state"]):
 			IDLE:
 				if ch.get("want", false):
-					ch["path"] = read_path(layer, land, c)
-					ResourceLoader.load_threaded_request(ch["path"], "PackedScene")
+					ch["path"] = path_of(layer, land, c)
+					# Sub-threads: a chunk's own dependencies read on more cores too (2026-12-03, load on every core).
+					Loader.request(ch["path"], "PackedScene")
 					ch["state"] = READING
 			READING:
 				var p := String(ch["path"])
-				var st := ResourceLoader.load_threaded_get_status(p)
+				var st := Loader.status(p)
 				if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 					continue
-				var scene := ResourceLoader.load_threaded_get(p) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+				var scene := Loader.take(p) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
 				if scene == null or not ch.get("want", false):
 					ch["state"] = IDLE
 					if scene == null:
 						push_error("REALM %s: chunk %s unreadable" % [layer, c])
-						if p.begins_with(Kept.USER):
-							DirAccess.remove_absolute(p)  # the player's copy unreadable: the game's own is read next time
 						ch["want"] = false
 						ch["broken"] = true
 					continue
@@ -207,11 +224,13 @@ func _process(_delta: float) -> void:
 				ch["edits_done"] = edits.size()
 				ch["regrade"] = []
 				ch["out"] = []
-				ch["task"] = WorkerThreadPool.add_task(_make.bind(scene, edits, ch["out"]), false, "chunk %s %s" % [layer, c])
+				ch["task"] = preload("res://scripts/perf_tools.gd").task("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
+				ch["scene"] = scene  # held past the task's wait, let go after it (kept.gd _held: a scene freed inside the wait deadlocks)
 				ch["state"] = MAKING
 			MAKING:
 				if WorkerThreadPool.is_task_completed(int(ch["task"])):
 					WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
+					ch.erase("scene")
 					ch["state"] = MADE
 			MADE:
 				if not ch.get("want", false):
@@ -232,17 +251,57 @@ func _save_due() -> void:
 		return
 	for c: Vector2i in _dirty.keys():
 		var ch: Dictionary = _chunks[c]
-		if ch["state"] != IN:
-			continue  # read back first (its edits replayed), then saved
+		if ch["state"] != IN or Kept.writing(_mine(layer, land, c)):
+			continue  # read back first (its edits replayed), then saved; one write of a chunk at a time
 		_dirty.erase(c)
 		_save(ch["node"], _mine(layer, land, c))
 		return
 
 
-## A chunk as it stands now packed and kept in the player's copy: a copy of its batches made from their own lists
-## (realm_chunks batch: the MultiMesh empty, nothing read back from the renderer), written on a worker (kept.gd).
+## A chunk's copies as they stand now kept in the player's copy: on the main thread only a copy of each batch's list
+## (its name and xfs, a memcpy each); turning it to bytes, compressing and writing on a worker (kept.gd keep_bytes_off).
+## No node is made or packed (2026-12-03: pack() synced with the render thread once a batch, on the main thread).
 func _save(root: Node3D, path: String) -> void:
+	var snap: Array = []
+	for b in _batches(root):
+		snap.append([String(b.name), (b.xfs as Array[Transform3D]).duplicate()])
+	Kept.keep_bytes_off(path, func() -> PackedByteArray:
+		var plain := var_to_bytes(snap)
+		var out := PackedByteArray()
+		out.resize(8)
+		out.encode_u64(0, plain.size())  # zstd needs the plain size to decompress (no dynamic zstd in Godot)
+		return out + plain.compress(FileAccess.COMPRESSION_ZSTD), true)  # the reign's own edits (_mine): play writes these
+
+
+## The player's kept places (_save) laid over a chunk's batches, matched in order by name and count (a chunk made since, by a
+## newer bake, keeps its own). On a worker: read, decompressed and decoded off the main thread.
+static func _lay_mine(root: Node, path: String) -> void:
+	if not FileAccess.file_exists(path):
+		return
+	var raw := FileAccess.get_file_as_bytes(path)
+	var plain_size := raw.decode_u64(0) if raw.size() > 8 else 0
+	var snap: Variant = bytes_to_var(raw.slice(8).decompress(plain_size, FileAccess.COMPRESSION_ZSTD)) if plain_size > 0 and plain_size < 1 << 28 else null
+	if not snap is Array:
+		DirAccess.remove_absolute(path)  # unreadable: the chunk as baked, with this run's edits
+		return
+	var batches := _batches(root)
+	if (snap as Array).size() != batches.size():
+		return
+	for i in batches.size():
+		var e: Variant = snap[i]
+		var b: MultiMeshInstance3D = batches[i]
+		if e is Array and (e as Array).size() == 2 and String(e[0]) == String(b.name) and e[1] is Array and (e[1] as Array).size() == (b.xfs as Array).size():
+			b.xfs.assign(e[1])
+
+
+## A chunk packed and written into the game's copy (tools/bake.gd only: headless, nothing drawn, so nothing to sync).
+## Its land occluder made again on the ground as the bake left it (its towns graded), never the ground it was laid on.
+func _save_baked(root: Node3D, path: String, cell: Vector2i) -> void:
 	var out := Node3D.new()
+	if root.get_node_or_null("Land") and ground:
+		var oi := Occluders.land(ground, cell, CELL)
+		out.add_child(oi)
+		oi.owner = out
 	for b in _batches(root):
 		var nb := batch(String(b.get_meta("mesh", "")), (b.xfs as Array).duplicate(), b.get_meta("colors", PackedColorArray()))
 		for prop in ["visibility_range_begin", "visibility_range_end", "visibility_range_begin_margin", "visibility_range_end_margin", "visibility_range_fade_mode", "cast_shadow", "gi_mode"]:
@@ -262,14 +321,14 @@ func _save(root: Node3D, path: String) -> void:
 ## roads have felled their woods): the baked land is the baseline every game starts from, nothing felled in front of
 ## the player. `extra_`, when given, is kept as the layer's new extra.
 func keep_edits(extra_: Variant = null) -> void:
-	for c: Vector2i in _edits:
+	for c: Vector2i in (_cells if _land else _edits.keys()):  # the land's layer: every chunk, its occluder on the graded ground
 		var scene := load(path_of(layer, land, c)) as PackedScene
 		var out: Array = []
 		if scene:
-			_make(scene, _edits[c], out)
+			_make(scene, _edits.get(c, []), out, "")
 		if out.is_empty():
 			continue
-		_save(out[0], path_of(layer, land, c))
+		_save_baked(out[0], path_of(layer, land, c), c)
 		(out[0] as Node).free()
 	_edits.clear()
 	Kept.flush()
@@ -296,12 +355,15 @@ func _wanted() -> void:
 		ch["want"] = d < (reach * 1.25 if ch["state"] != IDLE else reach)
 
 
-## A chunk made a node on a worker, off the tree: its batches given their meshes, its edits replayed, settled on the
+## A chunk made a node on a worker, off the tree: the player's kept places laid over it (`mine`), its batches given
+## their meshes, its edits replayed, settled on the
 ## ground as it is graded now and filled, into `out`.
-func _make(scene: PackedScene, edits: Array, out: Array) -> void:
+func _make(scene: PackedScene, edits: Array, out: Array, mine := "") -> void:
 	var root := scene.instantiate() as Node3D
 	if root == null:
 		return
+	if mine != "":
+		_lay_mine(root, mine)
 	for b in _batches(root):
 		b.multimesh.mesh = meshes.call(String(b.get_meta("mesh", ""))) as Mesh
 		for f: Callable in edits:
@@ -323,6 +385,9 @@ func _join(c: Vector2i, ch: Dictionary) -> void:
 	var root: Node3D = out[0]
 	root.name = "%s_%d_%d" % [layer, c.x, c.y]
 	add_child(root)
+	PerfTools.read("vegetation" if layer == "wild" else "forest", root)  # the load inventory (perf_tools.gd)
+	if root.get_node_or_null("Land"):
+		PerfTools.read("occluders.land", root.get_node("Land"))
 	for b in _batches(root):
 		if b.has_meta("lod_bias"):
 			b.lod_bias = float(b.get_meta("lod_bias"))  # the owner's, over batch.gd's own (set as it joined)
@@ -403,6 +468,12 @@ func _regraded(area: Rect2) -> void:
 
 
 func _regrade(root: Node, area: Rect2) -> void:
+	var was := root.get_node_or_null("Land") as OccluderInstance3D
+	if was and ground and was.has_meta("cell"):  # the land's occluder laid on the ground as it is now graded
+		var now := Occluders.land(ground, was.get_meta("cell"), CELL)
+		root.remove_child(was)
+		was.queue_free()
+		root.add_child(now)
 	for b in _batches(root):
 		var mm: MultiMesh = b.multimesh
 		for i: int in _settle(b, area):

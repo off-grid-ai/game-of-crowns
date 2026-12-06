@@ -36,10 +36,12 @@ const Visual := preload("res://scripts/army_visual.gd")
 const HostPick := preload("res://scripts/host_pick.gd")  # a click on a regiment picks it by its own body  # its baked soldiers, their look and lighter levels
 const KNIGHT := Visual.KNIGHT
 const Data := preload("res://scripts/data.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the soldiers', horses' and carters' files read ahead and held
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
 const Footing := preload("res://scripts/ground.gd")  # the realm's one answer to where a body may stand
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget staged work draws on
 const Heraldry := preload("res://scripts/heraldry.gd")
+const Bulk := preload("res://scripts/bulk.gd")  # the one drawer of repeated small things: the men's shadows
 const VAT := preload("res://addons/godot_vat/vat_multi_mesh_instance_3d.gd")
 const Banners := preload("res://scripts/army_banners.gd")  # its banners and standard (READY.md line 4)
 const Terrain := preload("res://scripts/terrain.gd")
@@ -64,6 +66,17 @@ var _face := 0.0  # the line's facing (yaw; the soldier faces +Z)
 var _path := PackedVector3Array()  # the column's road in, ending where it turns off for the muster
 var _cum := PackedFloat32Array()  # distance along _path at each point
 var _goal := "line"  # the shape the game wants: line (form at the muster) or column (stay on the road)
+var _stood := []  # [at, yaw] the host was last told to stand on (_stand_on_tile); [] on the march
+
+
+## A town just rose (towns.gd _raise, through the host_views group). A host standing at ease inside its ground (placed
+## before the town stood, as every load places the hosts before the towns in view rise) stands again outside its walls
+## (Mac 2026-12-03: "they are just standing in the middle of the fucking castle", the King's host in Kingsmere's square
+## on a new reign). tools/host_outside_probe.gd.
+func town_stood(_root: Node3D) -> void:
+	if _stood.is_empty() or _outside_walls(_field, _field) == _field:
+		return
+	_stand_on_tile(_stood[0], float(_stood[1]))
 var _dist := 12.0
 var _hold := false  # the camera held on the army (the whole take)
 var _focus := Vector3.ZERO
@@ -106,6 +119,7 @@ func _init(owner: Node, count: int, side: Dictionary = {}) -> void:
 
 
 func _ready() -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("army", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	_rng.seed = 3017 + int(battle.get("side", 0)) * 101
 	var shape := String(battle.get("shape", "auto"))
 	for a in (OS.get_cmdline_user_args() if battle.is_empty() else PackedStringArray()):
@@ -150,6 +164,10 @@ func _ready() -> void:
 	# Raised a regiment at a time on the one frame budget (ViewTier.spend_ok), never in the sync that made it (round11:
 	# units.sync 232 ms over 7 calls, army.raise.host 154 ms over 3 hosts, all inside the sync's frame).
 	await get_tree().process_frame
+	if not SceneCache.done():  # its men's, horses' and carts' files still on the loader threads: wait, never read here
+		await SceneCache.settled()
+		if not is_inside_tree():
+			return
 	var spent := 0
 	for i in specs.size():
 		if not await _budget():
@@ -182,11 +200,7 @@ func _ready() -> void:
 	if battle.has("host"):  # a host in the field: in column on its tile, marching where Freeciv moves it (march_to)
 		# Each step on its own turn of the frame budget: the carts and their carters, the column stood on its tile, the
 		# scouts and their horses (army.raise.host is the sum of the steps).
-		spent = 0
-		_raise_baggage()
-		spent += Time.get_ticks_usec() - t_raise
-		PerfTools.add("army.raise.baggage", Time.get_ticks_usec() - t_raise)
-		if not await _budget():
+		if not await _raise_baggage():  # a cart a turn of the frame budget (army.raise.baggage is each cart's own)
 			return
 		t_raise = Time.get_ticks_usec()
 		_stand_on_tile(town, _bound_yaw(battle["host"], town))
@@ -352,6 +366,7 @@ func _outside_walls(at: Vector3, from: Vector3, beyond := 0.0) -> Vector3:
 ## A host in the field stands in column with its head on its lead company's tile, facing `yaw`, closed up behind it
 ## (03-army: a column of regiments, each under its banner), halted and at ease.
 func _stand_on_tile(at: Vector3, yaw: float) -> void:
+	_stood = [at, yaw]  # where it was told to stand: stood again if a town rises round it (town_stood)
 	var tail := _baggage_tail() + 1.0
 	_unclaim()  # the whole column stands anew: its old ground is no one's
 	# At a town: the whole column outside its walls, its head a column's length further out, facing away from the town
@@ -431,6 +446,7 @@ func _bound_yaw(h: Dictionary, at: Vector3) -> float:
 ## the head there within the season (as a company's figure keeps it: never seasons behind its company), and halts
 ## closed up behind it, in column.order.
 func march_to(to: Vector3) -> void:
+	_stood = []  # on the march: no longer standing where it was told
 	_strike_camp()
 	if not mustered:
 		_pending = to
@@ -642,14 +658,19 @@ func _scouts_ahead(yaw: float) -> void:
 ## A host in the field's baggage train (03-army; Age of Empires' and Total War's columns: the carts behind the men):
 ## army.json baggage: one horse and cart (scenes.cart) for every per_regiments regiments, at most `most`, `gap`
 ## apart behind the column's tail. They march its trail by their Movers at the column's pace and halt behind it.
-func _raise_baggage() -> void:
+## One cart a turn of the frame budget (ViewTier.spend_ok): four in one frame were army.raise.baggage 352 ms.
+## False when the host was taken away meanwhile.
+func _raise_baggage() -> bool:
 	var k: Dictionary = Data.value("army", "baggage", {})
 	var scenes: Node = main.get("scenes")
 	if scenes == null or not scenes.has_method("cart"):
-		return
+		return true
 	var n := mini(int(k.get("most", 4)), ceili(float(_regiments.size()) / maxf(1.0, float(k.get("per_regiments", 3)))))
 	var tail := Formation.column_length(_regiments)
 	for i in n:
+		if not await _budget():
+			return false
+		var t0 := Time.get_ticks_usec()
 		var col: Color = _regiments[0]["colour"] if not _regiments.is_empty() else Color.GRAY
 		var cart: Node3D = scenes.cart(_rng, col)  # its carter in the house's colour
 		var flag := Heraldry.standard(_regiments[0].get("house", {}) if not _regiments.is_empty() else {}, col, float(k.get("flag", 0.16)))
@@ -660,6 +681,8 @@ func _raise_baggage() -> void:
 		mo.clip = ""
 		mo.turn_rate = 2.0
 		_baggage.append({"node": cart, "carter": cart.get_meta("carter"), "off": tail + float(k.get("gap", 0.35)) * (i + 1), "s": 0.0})
+		PerfTools.add("army.raise.baggage", Time.get_ticks_usec() - t0)
+	return await _budget()
 
 
 ## How far behind the column's head its last cart stands (the column's own length with no baggage).
@@ -1041,6 +1064,7 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 	vat.vat_animation_tracks = kit["tracks"]
 	vat.lod_bias = Data.num("army", "lod.bias", 1.0)
 	node.add_child(vat)
+	var blots := _blots(count, kit, node)
 	var turn := Data.num("army", "jitter.turn", 0.18)
 	var size := Data.num("army", "jitter.size", 0.06)
 	var yaws := PackedFloat32Array()
@@ -1050,7 +1074,7 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 		sizes.append(_rng.randf_range(1.0 - size, 1.0 + size))
 	var spacing: Dictionary = row.get("spacing", {})
 	var r := {"id": int(spec["id"]), "unit": String(spec["unit"]), "role": String(row.get("role", "melee")), "glyph": String(row.get("glyph", "sword")),
-		"men": int(spec["men"]), "figures": count, "strength": float(spec.get("strength", 1.0)), "colour": colour, "node": node, "vat": vat, "kit": kit,
+		"men": int(spec["men"]), "figures": count, "strength": float(spec.get("strength", 1.0)), "colour": colour, "node": node, "vat": vat, "blots": blots, "kit": kit,
 		"tracks": row.get("tracks", {}) if kit["asset"] == row["asset"] else kit["roles"],
 		"sf": float(spacing.get("file", Data.num("army", "spacing.file", 0.1))), "sr": float(spacing.get("rank", Data.num("army", "spacing.rank", 0.12))),
 		"speed": Data.num("army", "march.speed", 0.16) * float(row.get("speed", 1.0)),
@@ -1089,6 +1113,7 @@ func _dress(r: Dictionary) -> void:
 		marks[s] = p
 		if not r.has("men_at"):  # not yet walking his own way: stood on his mark at once
 			vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, yaws[s]).scaled(Vector3.ONE * tall * sizes[s]), p))
+			_blot(r, s, p, xf)
 	r["marks"] = marks
 	r["men_still"] = false  # a new mark (a turn at ease, a reshape): its men go to it
 	r["tall_k"] = tall
@@ -1213,6 +1238,37 @@ func _standard_up() -> void:
 
 ## The ground rectangle under a regiment (a decal on the land alone, terrain.gd's GROUND_LAYER, so it never
 ## paints the men) and the block it shows as from afar.
+## A soft shadow under each of a regiment's men (army_blot.gdshader; Warcraft III's unit shadow), drawn by the one
+## drawer of repeated things (bulk.gd): the sun's shadows reach only shadows.near, and past it the men looked pasted
+## into the grass (Mac 2026-12-03). data/army.json blot. Returns a handle a man, the regiment's node their owner.
+static var _blot_quads := {}  # the shared quad for each body height: one batch per kind
+static var BLOT_LIFT := Vector3(0.0, preload("res://scripts/data.gd").num("army", "blot.lift", 0.012), 0.0)
+func _blots(count: int, kit: Dictionary, node: Node3D) -> PackedInt32Array:
+	var tall := float(kit.get("tall", Data.num("army", "man", 0.22)))
+	if not _blot_quads.has(tall):
+		var mat := ShaderMaterial.new()
+		mat.shader = load("res://scripts/army_blot.gdshader")
+		mat.set_shader_parameter("strength", Data.num("army", "blot.strength", 0.45))
+		mat.set_shader_parameter("soft", Data.num("army", "blot.soft", 0.55))
+		var quad := QuadMesh.new()
+		quad.orientation = PlaneMesh.FACE_Y
+		var across := Data.num("army", "blot.size", 0.8) * tall
+		quad.size = Vector2(across, across)
+		quad.material = mat
+		_blot_quads[tall] = quad
+	var out := PackedInt32Array()
+	for s in count:
+		out.append(Bulk.add(_blot_quads[tall], Transform3D(Basis(), node.global_position if node.is_inside_tree() else node.position), node))
+	return out
+
+
+## Man `s`'s shadow at his feet `p` (the regiment's space, `xf` its node), a hair over the land so it never sinks under it.
+func _blot(r: Dictionary, s: int, p: Vector3, xf: Transform3D) -> void:
+	var b: PackedInt32Array = r.get("blots", PackedInt32Array())
+	if s < b.size():
+		Bulk.move(b[s], Transform3D(Basis(), xf * p + BLOT_LIFT))
+
+
 func _ground_marks(r: Dictionary) -> void:
 	var d := Decal.new()
 	d.texture_albedo = _rect_texture()
@@ -2132,10 +2188,15 @@ func _follow(r: Dictionary, dt: float) -> void:
 				still = false
 		else:
 			at[s] = want
+		# On the land where he is, not at his mark's height: a man up to follow.snap off his mark on a slope floated or
+		# sank by the rise between them (Mac 2026-12-03: "it doesn't respect the up-down of the terrain";
+		# tools/follow_ground_probe.gd).
+		at[s].y = Footing.height(xf * Vector3(at[s].x, 0.0, at[s].z)) - xf.origin.y
 		face[s] = lerp_angle(face[s], goal_yaw, minf(1.0, dt * turn))
 		if absf(angle_difference(face[s], goal_yaw)) > 0.02:
 			still = false
 		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), at[s]))
+		_blot(r, s, at[s], xf)
 		world[s] = xf * at[s]
 	r["men_world"] = world
 	r["men_at"] = at

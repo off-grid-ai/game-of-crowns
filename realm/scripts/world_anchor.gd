@@ -52,7 +52,16 @@ func _process(_delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("world_anchor", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## A card is placed again only when what places it changed (Mac 2026-12-03: the main thread only applies; every pin
+## was projected and placed every frame with the camera still): the lens, the window, the card's size and position,
+## its place, its pin.
+var _placed := {}  # Control -> what it was last placed by
 func _process_timed(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	var view: Array = [cam.global_transform, cam.fov, get_viewport().get_visible_rect().size] if cam else []
+	for card in _placed.keys():
+		if not _pins.has(card):
+			_placed.erase(card)
 	for card in _pins.keys():
 		if not is_instance_valid(card):
 			_pins.erase(card)
@@ -64,7 +73,12 @@ func _process_timed(_delta: float) -> void:
 					_pins[card][0] = (n as Node3D).global_position + Vector3.UP * float(_riding[card][1])
 				else:
 					_riding.erase(card)  # it's gone: the marker stays where it was seen last, for its owner to move
+			var sig: Array = [view, (_pins[card] as Array).duplicate(), card.size, card.position, card.modulate.a, card.get_meta("anchor_side", 0)]
+			if _placed.get(card) == sig:
+				continue
 			_place(card)
+			if _pins.has(card) and is_instance_valid(card):
+				_placed[card] = [view, (_pins[card] as Array).duplicate(), card.size, card.position, card.modulate.a, card.get_meta("anchor_side", 0)]
 
 
 func _place(card: Control) -> void:

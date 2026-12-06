@@ -3,6 +3,8 @@ extends RefCounted
 ## to Godot's humanoid skeleton and driven by Mixamo moves: outfit, hairstyle,
 ## beard, hair colour, cloth tint and build all vary, so no two look alike.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every body, hair and mask read ahead and held (never load() here)
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 const S := Units.M  # same scale as the towns: a 1.8 m person is ~0.22 units
@@ -158,12 +160,12 @@ const HERO_ANIMS := "res://assets/hero/anims/"
 const UAL := "res://assets/anims/AnimationLibrary_Godot_Standard.gltf"
 const UAL_SKIP := ["A_TPose", "Pistol", "Spell", "Swim", "_RM", "Roll"]
 const Motion := preload("res://scripts/motion.gd")
+const Gait := preload("res://scripts/gait.gd")
 const Data := preload("res://scripts/data.gd")
 # Ways a soldier stands ready (all on the shared skeleton), one per man.
 const GUARDS := ["Sword_Idle", "Sword_Idle", "SS_Idle_2", "SS_Block_Idle"]
 
-var _scenes := {}
-var _heights := {}  # Mixamo body -> scale that stands it as tall as an outfit
+static var _heights := {}  # Mixamo body -> scale that stands it as tall as an outfit (measured once for the realm)
 var _ok := {}  # Mixamo body -> whether it loads with the shared skeleton
 var _recent: Array[String] = []  # the looks of the last NEIGHBOURS people made: body, or outfit and cloth
 
@@ -178,14 +180,14 @@ static var _library: AnimationLibrary
 
 
 static func warm() -> void:
-	if _library == null and ResourceLoader.load_threaded_get_status(LIBRARY) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(LIBRARY)
+	if _library == null and Loader.status(LIBRARY) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(LIBRARY)
 
 
 static func library() -> AnimationLibrary:
 	if _library == null:
 		warm()
-		_library = ResourceLoader.load_threaded_get(LIBRARY)
+		_library = Loader.take(LIBRARY)
 		TURNED = _library.get_meta("turned", {})  # the turn clips' measured turns, kept by the bake (_unturn)
 	return _library
 
@@ -232,7 +234,7 @@ const LEGS := ["Hips", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "
 static func _plant(lib: AnimationLibrary) -> void:
 	if not FEET_ON:
 		return
-	var ref: Node3D = (load(String(Data.value("people", "feet.reference", "res://assets/people/Male_Peasant.gltf"))) as PackedScene).instantiate()
+	var ref: Node3D = (SceneCache.of(String(Data.value("people", "feet.reference", "res://assets/people/Male_Peasant.gltf"))) as PackedScene).instantiate()
 	var sk: Skeleton3D = ref.find_child("GeneralSkeleton", true, false)
 	var hips := sk.find_bone("Hips")
 	var ms := maxf(sk.motion_scale, 0.001)
@@ -324,19 +326,24 @@ static func _sole_drop(sk: Skeleton3D, a: Animation, down_only := false) -> floa
 ## stride and stance measured on its skeleton (feet.bodyClips), and the whole
 ## body raised by what its feet still fall short (Medieval Man's shorter shins
 ## stood 5-8 cm deep), once per body.
-var _body_lift := {}
+static var _body_lift := {}
 func _stand_up(body: String, skeleton: Skeleton3D) -> void:
 	if not FEET_ON:
 		return
 	if not _body_lift.has(body):
-		var sum := 0.0
-		var n := 0
-		for c in Data.value("people", "feet.bodyClips", ["Idle", "Walk"]):
-			if library().has_animation(String(c)):
-				sum += _sole_drop(skeleton, library().get_animation(String(c)))
-				n += 1
-		_body_lift[body] = maxf(sum / maxi(n, 1), 0.0)
+		_body_lift[body] = _lift_of(skeleton)
 	skeleton.position += skeleton.transform.basis * Vector3(0, float(_body_lift[body]), 0)
+
+
+## How far a body's feet fall short in its standing moves (feet.bodyClips): _stand_up's measure, on any thread.
+static func _lift_of(skeleton: Skeleton3D) -> float:
+	var sum := 0.0
+	var n := 0
+	for c in Data.value("people", "feet.bodyClips", ["Idle", "Walk"]):
+		if library().has_animation(String(c)):
+			sum += _sole_drop(skeleton, library().get_animation(String(c)))
+			n += 1
+	return maxf(sum / maxi(n, 1), 0.0)
 
 
 ## A body's own stride (Unity Mecanim's humanoid scale, measured rather than assumed): for each way of going
@@ -347,12 +354,17 @@ func _stand_up(body: String, skeleton: Skeleton3D) -> void:
 static var _strides := {}
 func strides_of(body: String, skeleton: Skeleton3D) -> Dictionary:
 	if not _strides.has(body):
-		var d := {}
-		for c in Motion.WALKS + Motion.RUNS:
-			if library().has_animation(String(c)):
-				d[c] = _stride(skeleton, library().get_animation(String(c)))
-		_strides[body] = d
+		_strides[body] = _strides_on(skeleton)
 	return _strides[body]
+
+
+## Each way of going's stride on a skeleton (strides_of's measure), on any thread.
+static func _strides_on(skeleton: Skeleton3D) -> Dictionary:
+	var d := {}
+	for c in Motion.WALKS + Motion.RUNS:
+		if library().has_animation(String(c)):
+			d[c] = _stride(skeleton, library().get_animation(String(c)))
+	return d
 
 
 ## The median speed of a planted foot (within 2 cm of its lowest, on a 0.95 m
@@ -413,41 +425,46 @@ static func _stride(sk: Skeleton3D, a: Animation) -> float:
 ## up by it while that move plays and back down after. feet.lowExtra adds to a
 ## body by hand (metres). Root height by the body's own contact points, as
 ## Unity's humanoid "root transform position (Y): feet" does per avatar.
-var _low_lift := {}
+static var _low_lift := {}
 func _kneel_up(person: Node3D, body: String, skeleton: Skeleton3D) -> void:
 	if not FEET_ON or not bool(Data.value("people", "feet.low", true)):
 		return
 	if not _low_lift.has(body):
-		var lifts := {}
-		var hips := skeleton.find_bone("Hips")
-		var per_m: float = skeleton.get_bone_global_rest(hips).origin.y / 0.95 if hips >= 0 else 1.0  # skeleton units in a metre (a 0.95 m hip)
-		# feet.lowExtra: metres more for a body in every low move, or by move ({clip: metres}: the cast's young ranger
-		# sat 10 cm into a bench and kneels true).
-		var given: Variant = (Data.value("people", "feet.lowExtra", {}) as Dictionary).get(body, 0.0)
-		var extra := float(given) * per_m if not given is Dictionary else 0.0
-		var by_clip: Dictionary = given if given is Dictionary else {}
-		var clips: Array = Motion.LOW + (Data.value("people", "feet.lowAlso", []) as Array)
-		for c in clips:
-			if not library().has_animation(String(c)):
-				continue
-			var up := _sole_drop(skeleton, library().get_animation(String(c)), true) - float(_body_lift.get(body, 0.0)) + extra + float(by_clip.get(String(c), 0.0)) * per_m
-			if up > 0.01 * per_m:
-				lifts[String(c)] = up
-		# Standing moves whose feet these legs plant deeper than the reference's
-		# (feet.bodyMoves: a crouch's heel-up foot sank 10-12 cm on fuse_civilian_1 and
-		# Medieval Man): measured on this skeleton's standing frames, raised by the rest.
-		for c in Data.value("people", "feet.bodyMoves", []):
-			if not library().has_animation(String(c)) or lifts.has(String(c)):
-				continue
-			var up := _sole_drop(skeleton, library().get_animation(String(c))) - float(_body_lift.get(body, 0.0))
-			if up > 0.01 * per_m:
-				lifts[String(c)] = up
-		_low_lift[body] = lifts
+		_low_lift[body] = _lows_of(body, skeleton, float(_body_lift.get(body, 0.0)))
 	var mine := {}
 	for c in _low_lift[body]:
 		mine[c] = skeleton.transform.basis * Vector3(0, float(_low_lift[body][c]), 0)
 	if not mine.is_empty():
 		person.set_meta("low_lift", mine)
+
+
+## A body's low moves' lifts (_kneel_up's measure, its standing lift already known), on any thread.
+static func _lows_of(body: String, skeleton: Skeleton3D, lift: float) -> Dictionary:
+	var lifts := {}
+	var hips := skeleton.find_bone("Hips")
+	var per_m: float = skeleton.get_bone_global_rest(hips).origin.y / 0.95 if hips >= 0 else 1.0  # skeleton units in a metre (a 0.95 m hip)
+	# feet.lowExtra: metres more for a body in every low move, or by move ({clip: metres}: the cast's young ranger
+	# sat 10 cm into a bench and kneels true).
+	var given: Variant = (Data.value("people", "feet.lowExtra", {}) as Dictionary).get(body, 0.0)
+	var extra := float(given) * per_m if not given is Dictionary else 0.0
+	var by_clip: Dictionary = given if given is Dictionary else {}
+	var clips: Array = Motion.LOW + (Data.value("people", "feet.lowAlso", []) as Array)
+	for c in clips:
+		if not library().has_animation(String(c)):
+			continue
+		var up := _sole_drop(skeleton, library().get_animation(String(c)), true) - lift + extra + float(by_clip.get(String(c), 0.0)) * per_m
+		if up > 0.01 * per_m:
+			lifts[String(c)] = up
+	# Standing moves whose feet these legs plant deeper than the reference's
+	# (feet.bodyMoves: a crouch's heel-up foot sank 10-12 cm on fuse_civilian_1 and
+	# Medieval Man): measured on this skeleton's standing frames, raised by the rest.
+	for c in Data.value("people", "feet.bodyMoves", []):
+		if not library().has_animation(String(c)) or lifts.has(String(c)):
+			continue
+		var up := _sole_drop(skeleton, library().get_animation(String(c))) - lift
+		if up > 0.01 * per_m:
+			lifts[String(c)] = up
+	return lifts
 
 
 ## Townsfolk are moved by the game, not the clip: keep the hips' sway and bob
@@ -479,9 +496,7 @@ static func _in_place(a: Animation) -> Animation:
 
 
 func _scene(path: String) -> PackedScene:
-	if not _scenes.has(path):
-		_scenes[path] = load(path)
-	return _scenes[path]
+	return SceneCache.of(path) as PackedScene
 
 
 ## role: "peasant", "townsfolk", "soldier", "archer", "noble", "knight" or "clergy".
@@ -656,13 +671,21 @@ static func all_bodies() -> Array:
 ## station falls back to an outfit rather than to nobody.
 func _usable(body: String) -> bool:
 	if not _ok.has(body):
-		var path := _path(body)
-		var scene: PackedScene = _scene(path) if ResourceLoader.exists(path) else null
-		var probe: Node = scene.instantiate() if scene else null
-		_ok[body] = probe != null and probe.find_child("GeneralSkeleton", true, false) != null
-		if probe:
-			probe.free()
+		# Read off the held scene's own node list, never an instance of it (each cast member made and freed on the
+		# first crowd's frame: town_scenes.body 202 ms, 2026-12-04).
+		_ok[body] = has_skeleton(_scene(_path(body)))
 	return _ok[body]
+
+
+## Whether a body's scene holds the shared skeleton (a node named GeneralSkeleton), from its packed node list.
+static func has_skeleton(scene: PackedScene) -> bool:
+	if scene == null:
+		return false
+	var st := scene.get_state()
+	for i in st.get_node_count():
+		if st.get_node_name(i) == &"GeneralSkeleton":
+			return true
+	return false
 
 
 static func _path(body: String) -> String:
@@ -692,7 +715,8 @@ func _stamp(p: Node3D, maker: String, args: Array, was: Array) -> Node3D:
 		return p
 	var metas := PackedStringArray()
 	for m in p.get_meta_list():
-		metas.append(String(m))
+		if m != &"made":  # make() stamps a body make_body already stamped: listed, its record went with the metas a save strips (people_store.gd), and the body was packed an empty stub
+			metas.append(String(m))
 	p.set_meta("made", {"by": "res://scripts/people.gd", "fn": maker, "args": args, "seed": was[0], "state": was[1],
 		"recent": was[2], "dress": [was[3], was[4], was[5]], "metas": metas})
 	for c in p.get_children():
@@ -722,9 +746,9 @@ func made_again(rec: Dictionary) -> Node3D:
 	return make(rng, String(a[0]), a[1], String(a[2]), String(a[3]), String(a[4]), String(a[5]))
 
 
-func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: String, build: String, role: String) -> Node3D:
-	var info: Dictionary = body_info(body)
-	var person: Node3D = _scene(_path(body)).instantiate()
+## A body's file made a person's rig: its own AnimationPlayer dropped, its skeleton under our Armature (a Sketchfab
+## wrapping lifted out as it stands). [the skeleton, whether it came wrapped]. Any thread, off the tree.
+static func _rig(person: Node3D) -> Array:
 	for n in person.get_children():
 		if n is AnimationPlayer:
 			n.free()
@@ -750,6 +774,95 @@ func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: Stri
 				n.free()  # the empty wrapping
 	else:
 		skeleton.reparent(armature, false)
+	# The cast's files carry a node named Armature of their own, so ours came in auto-named (@Node3D@N): paths to the
+	# skeleton broke in every copy of a town's people and the failed copies corrupted memory (2026-12-03 crash;
+	# tools/cast_copy_probe.gd). The wrapping is gone now: ours takes the name.
+	armature.name = "Armature"
+	return [skeleton, nested]
+
+
+## A body's own measures, once for the realm (Mac 2026-12-04: "the main thread only applies finished results"): how far
+## its feet fall short standing (_stand_up), its low moves' lifts (_kneel_up), its strides (strides_of) and the scale
+## that stands it as tall as an outfit (_height), sampled from the moves on its own skeleton. Worked out for every body
+## on Jobs at boot (warm_measures), so the first townsman of a body costs the frame what any other does (it was 8-30 ms
+## of sampling on the main thread, ~140 ms headless for the run's first). On a worker: reads only, returns the lot.
+static func _measure(body: String) -> Dictionary:
+	var scene := SceneCache.of(_path(body)) as PackedScene
+	if scene == null:
+		return {}
+	var person := scene.instantiate() as Node3D
+	var skeleton: Skeleton3D = _rig(person)[0]
+	var out := {"body": body}
+	if FEET_ON:
+		var lift := _lift_of(skeleton)
+		out["lift"] = lift
+		skeleton.position += skeleton.transform.basis * Vector3(0, lift, 0)  # as _stand_up stands it, before its height is read
+		if bool(Data.value("people", "feet.low", true)):
+			out["lows"] = _lows_of(body, skeleton, lift)
+	out["strides"] = _strides_on(skeleton)
+	out["height"] = _height_of(skeleton, String(body_info(body)["sex"]))
+	person.free()
+	return out
+
+
+## Every body make_body is handed (BODIES and the cast, as scene_cache.gd reads them), but those never used.
+static func _all_bodies() -> Array:
+	var out: Array = []
+	for b in (BODIES as Dictionary).keys() + (Data.value("cast", "members", {}) as Dictionary).keys():
+		if not String(b) in NEVER and not out.has(String(b)):
+			out.append(String(b))
+	return out
+
+
+static var _measures := 0  # 0 not asked, 1 on Jobs, 2 in
+## Every body measured on Jobs, once its file and the moves are read (scene_cache.gd, library); called at boot
+## (anim_lod.gd). The makers wait on measures_settled() as on SceneCache.settled().
+static func warm_measures() -> void:
+	if _measures != 0:
+		return
+	_measures = 1
+	var tree := Engine.get_main_loop() as SceneTree
+	SceneCache.warm()
+	warm()
+	await SceneCache.settled()
+	while Loader.status(LIBRARY) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await tree.process_frame
+	library()
+	var jobs: Node = tree.root.get_node_or_null(^"Jobs") if tree else null
+	if jobs == null:
+		_measures = 2  # no Jobs (a tool script): each maker measures its body as it comes
+		return
+	jobs.group(_all_bodies(), _measure, func(all: Array) -> void:
+		for m: Variant in all:
+			if not (m is Dictionary) or (m as Dictionary).is_empty():
+				continue
+			var b := String(m["body"])
+			if m.has("lift"):
+				_body_lift[b] = float(m["lift"])
+			if m.has("lows"):
+				_low_lift[b] = m["lows"]
+			_strides[b] = m["strides"]
+			_heights[b] = float(m["height"])
+		_measures = 2, "people_measures")
+
+
+## Waits until every body is measured (warm_measures); at once when they never were asked.
+static func measures_settled() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while _measures == 1 and tree != null:
+		await tree.process_frame
+
+
+static func measured() -> bool:
+	return _measures != 1
+
+
+func _make_body(rng: RandomNumberGenerator, body: String, tint: Color, age: String, build: String, role: String) -> Node3D:
+	var info: Dictionary = body_info(body)
+	var person: Node3D = _scene(_path(body)).instantiate()
+	var rigged := _rig(person)
+	var skeleton: Skeleton3D = rigged[0]
+	var nested: bool = rigged[1]
 	_stand_up(body, skeleton)
 	_kneel_up(person, body, skeleton)
 	# The moves find the skeleton by its unique name, which needs its owner back.
@@ -969,11 +1082,16 @@ static func _local_xf(top: Node, n: Node3D) -> Transform3D:
 ## The scale that puts a Mixamo character's head where an outfit's is.
 func _height(body: String, skeleton: Skeleton3D, sex: String) -> float:
 	if not _heights.has(body):
-		var ref: Node3D = _scene("res://assets/people/%s_Peasant.gltf" % ("Male" if sex == "m" else "Female")).instantiate()
-		var want := _head_y(ref.get_node("Armature/GeneralSkeleton"))
-		ref.free()
-		_heights[body] = want / maxf(_head_y(skeleton), 0.001)
+		_heights[body] = _height_of(skeleton, sex)
 	return _heights[body]
+
+
+## The scale that stands a skeleton as tall as the outfit of its sex (_height's measure), on any thread.
+static func _height_of(skeleton: Skeleton3D, sex: String) -> float:
+	var ref: Node3D = (SceneCache.of("res://assets/people/%s_Peasant.gltf" % ("Male" if sex == "m" else "Female")) as PackedScene).instantiate()
+	var want := _head_y(ref.get_node("Armature/GeneralSkeleton"))
+	ref.free()
+	return want / maxf(_head_y(skeleton), 0.001)
 
 
 static func _head_y(skeleton: Skeleton3D) -> float:
@@ -993,21 +1111,14 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 			var mat := m.get_active_material(i) as BaseMaterial3D
 			if mat and mat.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER:
 				Realistic.fade_near(mat, NEAR_GONE, NEAR_SOLID)
-	person.add_to_group("people")  # everyone who stands on the ground, for the ground check
-	load("res://scripts/mover.gd").stands(person)  # in the town walkers' way where they stand (mover.gd)
-	var anim := AnimationPlayer.new()
-	anim.name = "Anim"
-	person.add_child(anim)
-	anim.add_animation_library("", library())
-	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
-	# Every move goes through the person's state machine (motion.gd); the player
-	# only holds the moves.
-	var stance := "Sword_Idle" if role in SWORDED else ("Bow_Idle" if role == "archer" else "Idle")
-	var mo: AnimationTree = Motion.new()
-	person.add_child(mo)
-	mo.setup(anim, stance)
-	mo.strides = strides_of(String(person.get_meta("body", "")), skeleton)  # this body's own stride (tools/child_stride_probe.gd)
-	preload("res://scripts/anim_lod.gd").add(mo)  # moved by distance, not every frame regardless
+	var mo: AnimationTree = null
+	if not _insides:
+		person.add_to_group("people")  # everyone who stands on the ground, for the ground check
+		load("res://scripts/mover.gd").stands(person)  # in the town walkers' way where they stand (mover.gd)
+		# Every move goes through the person's gait (gait.gd); his state machine (motion.gd) draws it.
+		var stance := "Sword_Idle" if role in SWORDED else ("Bow_Idle" if role == "archer" else "Idle")
+		mo = _picture(person, null, stance)
+		mo.strides = strides_of(String(person.get_meta("body", "")), skeleton)  # this body's own stride (tools/child_stride_probe.gd)
 	# Past arm's length of the camera a person is a speck: they fade out and stop
 	# costing draws, so a crowd only costs what's near.
 	for mi in skeleton.get_children():
@@ -1037,7 +1148,8 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 		# Each soldier has his own way of standing ready, so a company at ease
 		# isn't one pose copied down the ranks.
 		person.set_meta("guard", GUARDS[randi() % GUARDS.size()])
-		mo.set_ready(String(person.get_meta("guard")))
+		if mo:
+			mo.set_ready(String(person.get_meta("guard")))
 	# Who this person is, not just how they look: the character layer reads this.
 	var names: Array = MALE_NAMES if gender == "male" else FEMALE_NAMES
 	person.set_meta("identity", {
@@ -1046,9 +1158,98 @@ func _finish(person: Node3D, skeleton: Skeleton3D, rng: RandomNumberGenerator, r
 		"years": {"child": rng.randi_range(6, 13), "young": rng.randi_range(15, 22), "adult": rng.randi_range(23, 50), "elder": rng.randi_range(55, 78)}[age],
 		"build": build, "role": role,
 	})
-	preload("res://scripts/presence.gd").fit(person)  # a glance for whoever comes near (presence.gd)
-	preload("res://scripts/on_screen.gd").attach(person)  # off screen it does nothing (on_screen.gd)
+	if not _insides:
+		preload("res://scripts/presence.gd").fit(person)  # a glance for whoever comes near (presence.gd)
+		preload("res://scripts/on_screen.gd").attach(person)  # off screen it does nothing (on_screen.gd)
 	return person
+
+
+## His moves' player and their picture (motion.gd) on a person, drawing `g` (his own gait, when he is made whole again)
+## or a new gait in `stance`; handed to anim_lod.gd to be moved by distance.
+static func _picture(person: Node3D, g: Gait, stance: String) -> AnimationTree:
+	var anim := AnimationPlayer.new()
+	anim.name = "Anim"
+	person.add_child(anim)
+	anim.add_animation_library("", library())
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var mo: AnimationTree = Motion.new()
+	person.add_child(mo)
+	mo.setup(anim, stance, g)
+	person.set_meta(&"gait", mo.gait)  # how he moves, kept with him: his picture (Motion) only draws it
+	preload("res://scripts/anim_lod.gd").add(mo)  # moved by distance, not every frame regardless
+	return mo
+
+
+## While a body's insides are made again for a townsman who is only his record (whole): no player, picture, glance or
+## place among the people is given to the made copy; the townsman has his own.
+static var _insides := false
+
+
+## A townsman past the ring made only his record (anim_lod.gd, once the GPU crowd draws him; Mac 2026-12-04: "crowds
+## on the GPU, nothing built on the main thread"): his skeleton, meshes, player, picture and glance freed; he keeps his
+## node, his metas, his gait (gait.gd: how he moves goes on as data), where his skeleton stood in him (meta rig) and his
+## cloth's dye (meta dye), for the crowd to draw him by. False when he can't be (held whole, no record, no skeleton).
+static func hollow(person: Node3D) -> bool:
+	var mo := motion(person)
+	var g := gait(person)
+	if mo == null or g == null or not person.has_meta("made") or person.has_meta("whole"):
+		return false
+	var sk := person.find_child("GeneralSkeleton", true, false) as Node3D
+	if sk == null:
+		return false
+	var rig := _local_xf(person, sk)
+	person.set_meta(&"rig", rig)
+	for mi in sk.get_children():
+		if mi is GeometryInstance3D and mi.has_meta(&"dye"):
+			person.set_meta(&"dye", mi.get_meta(&"dye"))
+			break
+	g.rig_k = rig.basis.z.length()
+	g.view = null
+	g._held_for = ""  # what he holds is held again when he is whole (weapons.gd hold_for)
+	person.remove_meta("tool")
+	person.remove_meta("glance")
+	if person.has_meta("weapon"):
+		person.set_meta(&"shield", sk.get_node_or_null("Shield") != null)  # armed again as he was when he is whole
+
+	for c in person.get_children():
+		if c.has_meta("_made_in") and c.name != &"OnScreen" or c == mo or c.name in [&"Anim", &"GlanceAt"]:
+			person.remove_child(c)
+			c.free()
+	return true
+
+
+## A townsman who is only his record (hollow) made whole as he comes inside the ring: his body made again from his
+## record (the same look, people_store.gd's dice), its insides put in him, and his picture drawing his own gait from
+## where it stands. False when he can't be.
+static func whole(person: Node3D) -> bool:
+	var rec: Dictionary = person.get_meta("made", {})
+	var g := gait(person)
+	if rec.is_empty() or g == null or motion(person) != null:
+		return false
+	var dress := [_town_rank, _town_house, _town_mourning]  # the record's dress is its own: the town's is put back
+	_insides = true
+	var made: Node3D = (load("res://scripts/people.gd") as GDScript).new().made_again(rec)
+	_insides = false
+	dress_for(String(dress[0]), dress[1], bool(dress[2]))
+	if made == null:
+		return false
+	var owned := made.find_children("*", "", true, true)  # what the body's file and its maker owned (the skeleton, its meshes)
+	for n in owned:
+		n.owner = null  # owned again by him once they are in him
+	for c in made.get_children():
+		made.remove_child(c)
+		person.add_child(c)
+	for n in owned:
+		n.owner = person  # the moves find the skeleton by its unique name in its owner
+	made.free()
+	_picture(person, g, String(g.legs["stand"]))
+	g.rig_k = 0.0
+	person.remove_meta(&"rig")
+	preload("res://scripts/presence.gd").fit(person)
+	if person.has_meta("weapon"):
+		preload("res://scripts/weapons.gd").arm(person, String(person.get_meta("weapon")), bool(person.get_meta(&"shield", false)))
+	g.sync_held()
+	return true
 
 
 ## Body shape by bone scale: the same models read as stout or thin, child or elder.
@@ -1098,11 +1299,11 @@ func _tint(mi: MeshInstance3D, colour: Color, livery := false) -> void:
 
 
 static var _undyed_of := {}
-static var _masked := {}  # [material, mask, colour] -> the dyed copy, shared by everyone wearing it
+## One cloth-dye material per (body material, mask), shared by everyone wearing that body; the dye itself is per man.
+static var _masked := {}
+const CLOTH_DYE := preload("res://scripts/cloth_dye.gdshader")
 
 
-## Dyes a body's cloth through a mask (white: the cloth that takes the dye): the material's detail layer, the
-## colour on the masked texels only (StandardMaterial3D detail_mask), so no shader of our own.
 ## A mask's texture, by its path, found and loaded once (null: none there): each body made asked the disk again
 ## (ResourceLoader.exists reads the .import file; Godot's profiler in play, 2026-11-19: 2-4 ms a frame while towns streamed).
 static var _masks := {}
@@ -1110,43 +1311,76 @@ static func _mask(mask_path: String) -> Texture2D:
 	if not _masks.has(mask_path):
 		var mask: Texture2D = null
 		if ResourceLoader.exists(mask_path):
-			mask = load(mask_path)
+			mask = SceneCache.of(mask_path) as Texture2D
 		elif FileAccess.file_exists(mask_path):
 			mask = ImageTexture.create_from_image(Image.load_from_file(mask_path))
 		_masks[mask_path] = mask
 	return _masks[mask_path]
 
 
+## Dyes a body's cloth through a mask (white: the cloth that takes the dye), on the GPU (cloth_dye.gdshader).
+## 2026-12-03, Mac: "everything that can go to the GPU goes there; nothing heavy on the main thread; the look must
+## not drop". This cost 19 ms a frame in play: a StandardMaterial3D, a 4x4 Image and an ImageTexture per colour, so
+## every dye was its own material and the crowd drew unbatched. Now the material is one per (body material, mask),
+## and a man's dye is one per-instance value.
+## people.json cloth.cast_dye (round 3: the crowd read grey-brown, 01-town's in bright cloth): "mix" lays the dye over
+## the cloth at `strength`, keeping that much less of the painted weave, so a red reads red; "mul" (the switch back)
+## multiplies it into the painted cloth, darkening it. `lift` brightens the whole figure, skin and all (Meshy's albedo
+## is painted dark for its own light). A livery (a soldier's house colour) is laid on at livery_strength: round 4's
+## guards, red at 0.72 over pale leather, read pink.
 func _mask_dye(mi: MeshInstance3D, mask_path: String, colour: Color, livery := false) -> void:
 	var mask := _mask(mask_path)
 	if mask == null:
 		return
+	var D: Dictionary = Data.value("people", "cloth.cast_dye", {})
+	var mix := String(D.get("mode", "mul")) == "mix"
 	for s in mi.mesh.get_surface_count():
 		var m := mi.get_active_material(s) as StandardMaterial3D
 		if m == null:
 			continue
-		var key := [m, mask_path, colour, livery]
+		var key := [m, mask_path]
 		if not _masked.has(key):
-			var copy: StandardMaterial3D = m.duplicate()
-			# people.json cloth.cast_dye (round 3: the crowd read grey-brown, 01-town's in bright cloth): "mix" lays
-			# the dye over the cloth at `strength`, keeping that much less of the painted weave, so a red reads red;
-			# "mul" (the switch back) multiplies it into the painted cloth, darkening it. `lift` brightens the whole
-			# figure, skin and all (Meshy's albedo is painted dark for its own light). A livery (a soldier's house
-			# colour) is laid on at livery_strength: round 4's guards, red at 0.72 over pale leather, read pink.
-			var D: Dictionary = Data.value("people", "cloth.cast_dye", {})
-			var mix := String(D.get("mode", "mul")) == "mix"
-			var img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
-			img.fill(Color(colour, float(D.get("livery_strength" if livery else "strength", 0.7))) if mix else colour)
-			copy.detail_enabled = true
-			copy.detail_mask = mask
-			copy.detail_albedo = ImageTexture.create_from_image(img)
-			copy.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX if mix else BaseMaterial3D.BLEND_MODE_MUL
-			var lift := float(D.get("lift", 1.0))
-			if lift != 1.0:
-				copy.albedo_color = Color(copy.albedo_color.r * lift, copy.albedo_color.g * lift, copy.albedo_color.b * lift, copy.albedo_color.a)
-			copy.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
-			_masked[key] = copy
+			_masked[key] = _cloth_dye(m, mask, mix, float(D.get("lift", 1.0)))
 		mi.set_surface_override_material(s, _masked[key])
+	# The dye's alpha is how much of it is laid on (mix); a "mul" dye goes on whole, as the old detail layer did.
+	var dye: Color = Color(colour, float(D.get("livery_strength" if livery else "strength", 0.7))) if mix else colour
+	mi.set_instance_shader_parameter("dye", dye)
+	mi.set_meta("dye", dye)  # read back from here (vat_crowd.gd): asking the instance for it waits on the render thread
+
+
+## The shared dye material for one body material and mask: the source StandardMaterial3D's maps and numbers copied
+## into cloth_dye.gdshader's uniforms, so the body is lit as before. The near fade (Realistic.fade_near, which
+## _finish sets on BaseMaterial3Ds only) is in the shader, at the same distances.
+static func _cloth_dye(m: StandardMaterial3D, mask: Texture2D, mix: bool, lift: float) -> ShaderMaterial:
+	var sm := ShaderMaterial.new()
+	sm.shader = CLOTH_DYE
+	var c := m.albedo_color
+	sm.set_shader_parameter("albedo", Color(c.r * lift, c.g * lift, c.b * lift, c.a))
+	sm.set_shader_parameter("texture_albedo", m.albedo_texture)
+	sm.set_shader_parameter("texture_mask", mask)
+	sm.set_shader_parameter("dye_mul", not mix)
+	if m.normal_enabled and m.normal_texture:
+		sm.set_shader_parameter("texture_normal", m.normal_texture)
+		sm.set_shader_parameter("normal_scale", m.normal_scale)
+	else:
+		sm.set_shader_parameter("normal_scale", 0.0)
+	var channel := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333333, 0.333333, 0.333333, 0)]
+	if m.roughness_texture:
+		sm.set_shader_parameter("texture_roughness", m.roughness_texture)
+	sm.set_shader_parameter("roughness_channel", channel[m.roughness_texture_channel])
+	sm.set_shader_parameter("roughness", m.roughness)
+	if m.metallic_texture:
+		sm.set_shader_parameter("texture_metallic", m.metallic_texture)
+	sm.set_shader_parameter("metallic_channel", channel[m.metallic_texture_channel])
+	sm.set_shader_parameter("metallic", m.metallic)
+	sm.set_shader_parameter("specular", m.metallic_specular)
+	sm.set_shader_parameter("uv1_scale", m.uv1_scale)
+	sm.set_shader_parameter("uv1_offset", m.uv1_offset)
+	if m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		sm.set_shader_parameter("alpha_cut", m.alpha_scissor_threshold)
+	sm.set_shader_parameter("fade_gone", NEAR_GONE)
+	sm.set_shader_parameter("fade_solid", NEAR_SOLID)
+	return sm
 
 
 ## A cloth texture with its colour taken out, kept for every soldier that wears it.
@@ -1217,14 +1451,32 @@ func _bind(skin: Skin, bone: String) -> int:
 	return -1
 
 
-## A person's state machine (motion.gd), or null for a body without one.
+## A person's state machine's picture (motion.gd), or null for a body without one (past the ring: People.gait).
 static func motion(person: Node) -> AnimationTree:
 	return person.get_node_or_null("Motion") as AnimationTree if person else null
 
 
+## How a person moves (gait.gd: the one decider, near or far), or null for a body without one.
+static func gait(person: Node) -> Gait:
+	return person.get_meta(&"gait") as Gait if person and person.has_meta(&"gait") else null
+
+
+## A person the game needs whole wherever he stands (a man the player speaks with, follows or picks): never drawn by
+## the far crowd (vat_crowd.gd, 2026-12-03), his own skeleton and moves at any distance. Off again when that is over.
+static func keep_whole(person: Node, on := true) -> void:
+	if person == null:
+		return
+	if on:
+		person.set_meta("whole", true)
+		if motion(person) == null and gait(person) != null:
+			whole(person as Node3D)  # only his record past the ring: his body now, not on the tier's next look
+	else:
+		person.remove_meta("whole")
+
+
 ## The move a person is making now.
 static func clip(person: Node) -> String:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		return mo.current()
 	var ap: AnimationPlayer = person.get_node_or_null("Anim") if person else null
@@ -1234,7 +1486,7 @@ static func clip(person: Node) -> String:
 ## Plays a move once and holds its last frame (a guard raised, a fall). Returns
 ## the move's length at normal pace.
 static func once(person: Node3D, anim_name: String, speed := 1.0, hold := true) -> float:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo == null:
 		return 0.5
 	if mo.dead():
@@ -1242,7 +1494,19 @@ static func once(person: Node3D, anim_name: String, speed := 1.0, hold := true) 
 		return 0.0
 	# The clip's own length, as the player gave it: callers time by length / speed.
 	var rate := speed * float(person.get_meta("tempo", 1.0))
-	return mo.play(anim_name, rate, hold, 0.0) * rate
+	var took: float = mo.play(anim_name, rate, hold, 0.0) * rate
+	_tell_crowd(person, anim_name, rate, true)
+	return took
+
+
+## The far crowd's ear (vat_crowd.gd sets it, 2026-12-03): told the move asked of a person, so a man drawn on the GPU
+## has his state machine looked at only when his move changes, never every frame. (person, move, rate, always)
+static var crowd_hook := Callable()
+
+
+static func _tell_crowd(person: Node3D, anim_name: String, rate: float, always := false) -> void:
+	if crowd_hook.is_valid():
+		crowd_hook.call(person, anim_name, rate, always)
 
 
 ## Whoever wants to know when a clip starts (soundscape.gd: footsteps, hammer
@@ -1272,20 +1536,22 @@ static func _started(person: Node3D, anim_name: String, rate: float, looping: bo
 
 ## A one-off move practised over and over (a drill): loops instead of returning to rest.
 static func repeat(person: Node3D, anim_name: String, speed := 1.0) -> void:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo and not mo.dead():
 		if not person.has_meta("tempo"):
 			person.set_meta("tempo", randf_range(0.85, 1.15))
 		mo.play(anim_name, speed * float(person.get_meta("tempo")), false, -1.0, true)
 		mo.sync_held()
+		_tell_crowd(person, anim_name, speed * float(person.get_meta("tempo")))
 		_started(person, anim_name, speed * float(person.get_meta("tempo")), true)
 
 
 ## A person dies: the machine goes to Dead, which nothing leaves.
 static func die(person: Node3D, anim_name: String, speed := 1.0) -> void:
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		mo.die(anim_name, speed)
+		_tell_crowd(person, anim_name, speed, true)
 
 
 ## A set of moves of its own (a rider's seat), played as "<name>/<move>".
@@ -1293,7 +1559,7 @@ static func add_moves(person: Node3D, lib_name: String, lib: AnimationLibrary) -
 	var ap: AnimationPlayer = person.get_node_or_null("Anim")
 	if ap and not ap.has_animation_library(lib_name):
 		ap.add_animation_library(lib_name, lib)
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo:
 		mo.add_moves(lib_name, lib)
 
@@ -1301,11 +1567,15 @@ static func add_moves(person: Node3D, lib_name: String, lib: AnimationLibrary) -
 ## For a close-up stage that drives the player itself (a portrait, the hero
 ## view): the state machine steps aside.
 static func release(person: Node3D) -> void:
+	if motion(person) == null and gait(person) != null:
+		whole(person)  # only his record past the ring: the stage needs his body
 	var mo := motion(person)
 	if mo:
+		preload("res://scripts/anim_lod.gd").posed(mo)  # the stage poses him from here: his skeleton shown
 		mo.active = false
 		mo.queue_free()
 		mo.name = "MotionReleased"
+	person.remove_meta(&"gait")  # nothing decides his moves now: the stage does
 	var ap: AnimationPlayer = person.get_node_or_null("Anim")
 	if ap:
 		ap.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
@@ -1314,7 +1584,7 @@ static func release(person: Node3D) -> void:
 static func play(person: Node3D, anim_name: String, speed := 1.0, phase := -1.0) -> void:
 	# The dead stay down: their machine is in Dead, which nothing leaves. Asking
 	# is flagged in the log (CHECK lines), so a film run shows the caller.
-	var mo := motion(person)
+	var mo := gait(person)
 	if mo and mo.dead():
 		print("CHECK dead man asked to play %s" % anim_name)
 		return
@@ -1337,4 +1607,5 @@ static func play(person: Node3D, anim_name: String, speed := 1.0, phase := -1.0)
 		person.set_meta("tempo", randf_range(0.85, 1.15))
 	mo.play(anim_name, speed * float(person.get_meta("tempo")), false, phase)
 	mo.sync_held()  # the move's tool in hand from its first frame
+	_tell_crowd(person, anim_name, speed * float(person.get_meta("tempo")))
 	_started(person, anim_name, speed * float(person.get_meta("tempo")), not preload("res://scripts/motion.gd").is_once(anim_name))

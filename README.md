@@ -8,12 +8,12 @@
 
 You've just been crowned, and nobody's on your side. Seven great houses hold the realm. One is already at war with you, and the rest are waiting to see if you're worth kneeling to.
 
-**[Download free for Mac](https://github.com/off-grid-ai/game-of-crowns/releases/latest)**
+**[Download free for Mac, Windows and Linux](https://github.com/off-grid-ai/game-of-crowns/releases/latest)**
 
 [![Latest release](https://img.shields.io/github/v/release/off-grid-ai/game-of-crowns?label=play&color=b8862b)](https://github.com/off-grid-ai/game-of-crowns/releases/latest)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-555)](LICENSE)
 [![Made with Godot 4](https://img.shields.io/badge/made%20with-Godot%204-478cbf)](https://godotengine.org)
-[![Mac now, every platform soon](https://img.shields.io/badge/Mac-now-333)](#coming-soon)
+[![Mac, Windows and Linux](https://img.shields.io/badge/Mac%20%C2%B7%20Windows%20%C2%B7%20Linux-333)](https://github.com/off-grid-ai/game-of-crowns/releases/latest)
 
 </div>
 
@@ -55,7 +55,7 @@ Free and open source. Signed and notarised by Apple.
 
 ## Coming soon
 
-- [ ] Play on Windows, Linux, your phone and in your browser
+- [ ] Play on your phone and in your browser
 - [ ] Multiplayer, with your friends as rival houses
 - [ ] Ride into battle at the head of your host
 - [ ] Found a dynasty that outlives you
@@ -206,6 +206,8 @@ realm.sh             open / start / stop / status
 ## Licence
 
 Our code, docs and own art are [MIT](LICENSE). Freeciv is GPL 2.0 and runs as its own program. Third-party art keeps its own licence: each folder's `license.txt`, [audio credits](realm/assets/audio/CREDITS.md), the fonts' OFL files in `realm/assets/fonts/`, and the in-game Credits page, which lists everyone.
+
+The realm's pines are based on "[Pine trees pack (lowpoly, game ready, LODs)](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2)" by [LOLIPOP](https://sketchfab.com/lolipop_1707), licensed under [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) (`realm/assets/realistic/pines`).
 
 ## Development notes
 

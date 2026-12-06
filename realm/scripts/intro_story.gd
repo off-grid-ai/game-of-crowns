@@ -12,6 +12,14 @@ var main: Main  # the realm that owns the story: its bridge, menu, interface and
 var _intro_due := false
 var _opened_in_intro := false  # a chronicle was opened while the intro played: no menu after it
 var _back_to_menu := false  # the intro was asked for from the menu: the menu comes back after it
+var _telling := false  # the story is due or playing (main.gd _on_synced, until intro.gd finished): the realm held
+
+
+## Whether the realm is held (bridge.gd held: its poll only peeks): while the menu is up, from Begin (the story due)
+## until the loading card comes off (the story told), and while the story plays from the menu. Only then is the King
+## in his realm (Mac 2026-12-04: a season passed between Begin and the card's end; the walls rose under the card).
+func holds(title_visible: bool) -> bool:
+	return title_visible or _intro_due or _telling
 
 
 func _init(owner: Main) -> void:
@@ -21,6 +29,7 @@ func _init(owner: Main) -> void:
 ## The realm's story as it stands: each house with its seat, told over stills,
 ## then a flight over the seats themselves.
 func _tell_the_story() -> void:
+	_telling = true
 	var houses: Array = []
 	var seats := {}
 	for p in main.awareness.rec("players", []):
@@ -62,6 +71,8 @@ func _tell_the_story() -> void:
 		_back_to_menu = false
 		main.ui.visible = not main.title.visible and not main._shot.has("clean")
 		main.labels.visible = main.ui.visible
+		_telling = false
+		main._hold_bridge()  # the card off: the King's poll runs the realm; the menu back: still only peeking
 		# The King is in his realm now; the first court may sit (Reigns' first card).
 		if main.ui.visible:
 			# The crowning: the castle, the royal standard rising, the bells, his name (crowning.gd);
@@ -73,4 +84,7 @@ func _tell_the_story() -> void:
 					main.add_child(c)
 					c.play()), CONNECT_ONE_SHOT)
 	main.intro.watching = _back_to_menu
+	# Under the story the King isn't in his realm: the poll only peeks (bridge.gd world_path), as under the menu, so the
+	# realm plays nothing behind it, from the menu or as the loading card.
+	main._hold_bridge()
 	main.intro.play(houses, seats)

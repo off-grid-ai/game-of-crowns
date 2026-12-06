@@ -25,6 +25,17 @@ export function isWatched() {
   return Date.now() - lastWatched < 15000;
 }
 
+// A new realm is not watched yet (server.js switchTo): the window that watched the last one (the menu, a moment before
+// Begin) only peeks under the loading card, so nothing of the new realm is played until the King is in it.
+export function forget() {
+  lastWatched = 0;
+}
+
+// The realm's turn clock (Freeciv's timeout): held at 0 while the King pauses or no window watches, else his pace.
+export function turnClock(paused, seconds) {
+  return paused || !isWatched() ? 0 : seconds;
+}
+
 export function usageToday() {
   return { engine: "Off Grid AI (local)", gateway: base, model, cost: 0 };
 }

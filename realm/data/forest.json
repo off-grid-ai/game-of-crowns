@@ -2,11 +2,14 @@
  "_": "The woods (forest.gd; docs/TUNING.md). near: within this distance of the camera (world units) trees are drawn in full, with shadows (a block of woods switches as one); mid: out to this distance the middle batch, without shadows; the far batch beyond. map: at map zoom, past from (world units), the far batch again with each tree grown by grow [across, up] about its foot, so a wood reads as one stand (02-realm), not dots; kept near the tree's own shape (g31's raid wood: grown 2.2 across, the crowns read as green balloons). woods: where trees stand, by Freeciv's tile under the land's warped biome line (vegetation.gd _woodland): jitter (a clump's wander off its terrain's grid, a share of its gap), size [least, most] (a tree's scale on its kind's height), shore_gap (no tree within this height of the beach's top, ground.json beach.top: on the land's own shore line, not a fixed height, which left the low coastal woods bare: 0.15 dropped every tree on half the forest tiles of a lowland realm), pine_above (pine likelier above this height); tiles.<Freeciv terrain>: gap (game units between clumps), clump [least, most] trees, r (a clump's reach), pine (the share of pine), undergrowth (the chance of a bush under a clump). cover: the ground cover's files by role (bush, grass, rock; under assets/; bush, grass and rock from the nature set (rock: nt_rock_a 1.2 m and nt_rock_b 2.5 m boulders), nt_bush 1.6 m and nt_grass_clump 0.5 m at scale 1, their leaves turning with the season). cover_per_tile: how many of each role a tile of that terrain holds. Densities from the look audit's spec (2026-11-12, read off 01-town and 03-army, estimates): inside a wood trunks 5-6 m apart, 3-4 trees per 100 m2 (woods_probe measures it over the forest tiles); copses of 3-7 25-40 m apart outside woods. Grassland and plains hold copses 60-100 m apart (the look audit: never a screen of plain grass away from towns; a town's own land is its fields and hedges).",
  "map": {
   "from": 45.0,
+  "to": 900.0,
+  "fade": 200.0,
   "grow": [
    1.3,
    1.25
   ]
  },
+ "tier_fade": 2.0,
  "lod_bias": {"full": 2.0, "mid": 2.0}, "_lod_bias": "forest.gd _layer: each tree batch's GeometryInstance3D.lod_bias by tier (full 0-near, mid near-mid, card mid-map.from, map past it; 1: Godot's default; higher keeps more of a crown's leaf cards further out). g35, g37 midzoom: at 1 the crowns thinned to tufts on bare trunks, palms, so full and mid stay 6. The card and map tiers are impostors (forest.gd _impostor): one quad, no detail levels.",
   "near": 6.0,
   "trunk": 0.12,
@@ -112,6 +115,7 @@
  "_cover_per_tile": "Doodads per tile by terrain and role (WC3 scatters rocks, shrubs and flowers over every tile so no patch is bare paint; docs/research/terrain-wc3-method.md 5). Supervisor list 4: open ground was grass tufts alone; now wildflowers (nt_flowers, also the field margins' flowers role) and more shrubs; rocks stay 2 a tile on grassland and plains (g40 muster: 4 read as pale specks littering the lawn at mid distance).",
  "_cover_lod_bias": "vegetation.gd: each cover role's patches take their coarser detail levels (house_builder bake_path LODs) this much sooner; 1 is Godot's own pick (fps, cyclevis: the ground cover was most of terrain's ~15M triangles).",
   "cover_lod_bias": {"grass": 0.15, "flowers": 0.15, "bush": 0.5, "rock": 0.25},
+  "cover_lod_bias_rich": {"grass": 1.0, "flowers": 1.0, "bush": 1.0, "rock": 1.0},
   "cover_per_tile": {
   "Forest": {
    "bush": 8,

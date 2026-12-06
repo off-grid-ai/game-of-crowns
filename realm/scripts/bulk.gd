@@ -8,6 +8,7 @@ extends RefCounted
 
 const CELL := 32.0  # game units a side of a cell's batch
 const ViewTier := preload("res://scripts/view_tier.gd")
+const Fade := preload("res://scripts/fade.gd")
 ## The most a copy's simpler version may stray from it on screen, in pixels (ground.json bulk.lod_px). Godot picks a
 ## batch's detail level by the MultiMesh node's own scale, never its copies': a copy set down at the world's scale
 ## (Units.M, 0.12) was judged eight times its size, so a bush 4 px high 60 units off drew all 400 of its triangles (Mac's
@@ -33,12 +34,24 @@ static func add(mesh: Mesh, place: Transform3D, owner: Variant, reach := -1.0, s
 	return _add_one(mesh, place, owner, 0.0, end, shadows)
 
 
+## The cell a copy drawn out to `end` is batched by: CELL, or a wider one (FAR_CELL) for things drawn far past it (a
+## camp's tents and trench, out to 1000). 2026-12-03, Kingsmere: 2445 draw calls a frame with the GPU 6% busy; a batch
+## is a draw a surface a pass, and a camp of 32-unit cells drew one a mesh a cell. A 64 cell is a quarter of them. Only
+## where the draw distance is FAR_CELL_FROM or more, so the cell's half-diagonal (45) is small beside it and nothing
+## goes sooner; short-reach things (hedges, dressing, 30) keep CELL, where a wider box would hide near copies early.
+const FAR_CELL := 64.0
+const FAR_CELL_FROM := 200.0
+static func _cell_size(end: float) -> float:
+	return FAR_CELL if end >= FAR_CELL_FROM else CELL
+
+
 static func _add_one(mesh: Mesh, place: Transform3D, owner: Variant, begin: float, end: float, shadows: bool) -> int:
-	var cell := Vector2i(floori(place.origin.x / CELL), floori(place.origin.z / CELL))
+	var size := _cell_size(end)
+	var cell := Vector2i(floori(place.origin.x / size), floori(place.origin.z / size))
 	var key := "%d:%d:%d:%d:%d:%d" % [mesh.get_instance_id(), cell.x, cell.y, roundi(begin * 10.0), roundi(end * 10.0), int(shadows)]
 	var s: Dictionary = _sets.get(key, {})
 	if s.is_empty():
-		s = _make(mesh, begin, end, shadows, cell)
+		s = _make(mesh, begin, end, shadows, cell, size)
 		(s["mmi"] as Node).set_meta("layer", _layer(owner))  # who it draws for, on the fps card (draw_census.gd)
 		_sets[key] = s
 	var xfs: Array = s["xfs"]
@@ -141,24 +154,24 @@ static func _hold(s: Dictionary, mesh: Mesh, place: Transform3D) -> void:
 		mmi.lod_bias = minf(big * _lod_k, 1.0)  # never finer than Godot's own pick
 
 
-static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vector2i) -> Dictionary:
+static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vector2i, size := CELL) -> Dictionary:
 	if _root == null or not is_instance_valid(_root):
 		_root = Node3D.new()
 		_root.name = "Bulk"
 		(Engine.get_main_loop() as SceneTree).root.add_child(_root)
+		preload("res://scripts/perf_tools.gd").live("bulk", _root)  # the load inventory: what its callers set down, each its own line
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = lighter(mesh)
 	mm.instance_count = 8
 	mm.visible_instance_count = 0
-	mm.custom_aabb = AABB(Vector3(cell.x * CELL, 0.0, cell.y * CELL), Vector3.ZERO)  # set to its copies' (_hold) as each comes
+	mm.custom_aabb = AABB(Vector3(cell.x * size, 0.0, cell.y * size), Vector3.ZERO)  # set to its copies' (_hold) as each comes
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Fade.out(mmi, end)  # fades out at the end of its reach, never pops (fade.gd)
 	mmi.visibility_range_begin = begin
-	mmi.visibility_range_begin_margin = begin * 0.1
-	mmi.visibility_range_end = end
-	mmi.visibility_range_end_margin = end * 0.15
+	mmi.visibility_range_begin_margin = begin * Fade.SHARE
 	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	_root.add_child(mmi)
 	return {"mmi": mmi, "xfs": [], "handles": []}
@@ -171,14 +184,45 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 ## made the finest of a copy that keeps the coarser ones after it; one per mesh, kept here. Anything else as it is.
 static var _light := {}  # mesh instance id -> its lighter copy
 static var LIGHTER: Dictionary = preload("res://scripts/data.gd").value("ground", "bulk.lighter", {})
-static func lighter(mesh: Mesh) -> Mesh:
-	if not (mesh is ArrayMesh) or LIGHTER.is_empty():
-		return mesh
-	var path := String(mesh.get_meta("path", "")) + " " + mesh.resource_path + " " + mesh.resource_name
+
+
+## The share of its triangles a plant named by `path` (its model's path, its name) is drawn with: -1 for whole.
+static func share(path: String) -> float:
 	var keep := -1.0
 	for word in LIGHTER:
 		if path.contains(String(word)):
 			keep = float(LIGHTER[word])
+	return keep
+
+
+## lighter() made from a bake's plain arrays (an ImporterMesh with its detail levels: house_builder.gd _lods_of): the
+## same level picked, read from the arrays the maker holds, never the renderer's copy. Plain data only, so it runs on a
+## worker and its result is kept in a file (countryside.gd's hedge, kept.gd): nothing picked on the main thread in play.
+static func lighter_plain(im: ImporterMesh, path: String) -> ImporterMesh:
+	var keep := share(path)
+	if im == null or keep <= 0.0 or keep >= 1.0:
+		return im
+	var out := ImporterMesh.new()
+	for s in im.get_surface_count():
+		var arrays := im.get_surface_arrays(s)
+		var base: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var levels := im.get_surface_lod_count(s)
+		var pick := levels - 1  # none that light: its coarsest
+		for j in levels:
+			if im.get_surface_lod_indices(s, j).size() <= int(base.size() * keep):
+				pick = j
+				break
+		var after := {}
+		if not base.is_empty() and pick >= 0:
+			arrays[Mesh.ARRAY_INDEX] = im.get_surface_lod_indices(s, pick)
+			for j in range(pick + 1, levels):
+				after[im.get_surface_lod_size(s, j)] = im.get_surface_lod_indices(s, j)
+		out.add_surface(im.get_surface_primitive_type(s), arrays, [], after, im.get_surface_material(s), im.get_surface_name(s))
+	return out
+static func lighter(mesh: Mesh) -> Mesh:
+	if not (mesh is ArrayMesh) or LIGHTER.is_empty():
+		return mesh
+	var keep := share(String(mesh.get_meta("path", "")) + " " + mesh.resource_path + " " + mesh.resource_name)
 	if keep <= 0.0 or keep >= 1.0:
 		return mesh
 	var id := mesh.get_instance_id()
@@ -234,6 +278,50 @@ static func _grow(s: Dictionary, count: int) -> void:
 	for i in xfs.size():
 		mm.set_instance_transform(i, xfs[i])
 	mm.visible_instance_count = xfs.size()
+
+
+## Streamed batches (2026-12-03, the far crowd, vat_crowd.gd): copies that move every frame and carry per-copy colour
+## and custom data (a clip, its start, a dye) for a shader that animates them. The caller keeps the whole buffer (12
+## transform floats, 4 colour, 4 custom a copy) and sends it once a frame with send(): one call for all of them, never a
+## call a copy, never read back. Not cut by cell: its copies walk the whole town, so its box is theirs (send's `box`).
+static var _streams := {}  # MultiMeshInstance3D instance id -> owner
+static func stream(mesh: Mesh, owner: Variant, shadows := false) -> MultiMeshInstance3D:
+	if _root == null or not is_instance_valid(_root):
+		_root = Node3D.new()
+		_root.name = "Bulk"
+		(Engine.get_main_loop() as SceneTree).root.add_child(_root)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = 0
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF  # never interpolate the shader's numbers
+	mmi.set_meta("layer", _layer(owner))  # who it draws for, on the fps card (draw_census.gd)
+	_root.add_child(mmi)
+	_streams[mmi.get_instance_id()] = owner
+	return mmi
+
+
+## A streamed batch's copies: `buf` holds room for `cap` (20 floats each), the first `used` drawn, inside `box`.
+static func send(mmi: MultiMeshInstance3D, buf: PackedFloat32Array, cap: int, used: int, box: AABB) -> void:
+	var mm := mmi.multimesh
+	if mm.instance_count != cap:
+		mm.instance_count = cap  # resizing clears it: the whole buffer follows
+	if cap > 0:
+		RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+	mm.visible_instance_count = used
+	mm.custom_aabb = box
+
+
+static func unstream(mmi: MultiMeshInstance3D) -> void:
+	if is_instance_valid(mmi):
+		_streams.erase(mmi.get_instance_id())
+		mmi.queue_free()
 
 
 ## The test aid for torn frames (perf_tools.torn_check, --torn): every batch whose drawn copies, as the renderer

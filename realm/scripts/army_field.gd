@@ -24,6 +24,7 @@ extends Node3D
 const Combat := preload("res://scripts/army_combat.gd")  # who bleeds at blows: the one decider of losses
 const BattleOrders := preload("res://scripts/battle_orders.gd")
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the frame-cost probe
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
 const Army := preload("res://scripts/army.gd")
 const FieldHost := preload("res://scripts/field_host.gd")  # a host on a battle's field
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
@@ -40,6 +41,7 @@ const Formation := preload("res://scripts/army_formation.gd")  # a regiment's fo
 
 var orders := ["", ""]
 var cells: FieldCells  # the field as cells, one man a cell: who stands where and whom he fights (field_cells.gd)
+var _open_grid := {}  # cell -> whether a man may stand there, laid in batches as the battle begins (_lay_open_grid)
 var _cell_t := 0.0  # seconds since the field's last moment
 var _order_t := 0.0
 var _changed := false  # the foe has changed his order once (_foe_order)
@@ -112,6 +114,17 @@ static func has_room(m: Node, crown: bool) -> bool:
 	return false
 
 
+## has_room's answer without its doing: whether a battle could take the field now, no lord's battle cleared off it.
+## Asked before a field is looked for (2026-12-03: a crown battle waiting for room searched its whole field again on
+## every retry, resume.battle:field 361 ms and 298 ms frames in a reign at war; the search is for a battle that can be
+## staged, never one that waits).
+static func room_for(m: Node, crown: bool) -> bool:
+	var on: Array = m.get_tree().get_nodes_in_group(&"field_battles")
+	if not crown and on.any(func(b): return b.is_crown()):
+		return false
+	return on.size() < int(Data.num(F, "field.play.most", 1)) or (crown and on.any(func(b): return not b.is_crown()))
+
+
 ## A crown battle (the test aid's always is): has_room never clears it off the field.
 func is_crown() -> bool:
 	return play.is_empty() or bool(play.get("crown", false))
@@ -147,6 +160,7 @@ func _ready() -> void:
 	if ai != null:
 		return  # a storm: raised by _storm_up
 	_rng.seed = 1415
+	add_child(preload("res://scripts/army_near.gd").new(self))  # the men near the lens drawn whole (army_near.gd)
 	if not play.is_empty():
 		_raise_in_play()
 		return
@@ -337,7 +351,7 @@ func _begin() -> void:
 	# One rule for every soldier (Mac 2026-11-17: "everything is a cell"): every man of both hosts takes the cell he
 	# stands on, and from here the field's rule moves him (field_cells.gd); every troop the same, whatever its kind.
 	cells = FieldCells.new((sides[0] as Army).field(), (sides[1] as Army).field(), Data.num(F, "field.cells.size", 0.26))
-	cells.open = func(p: Vector3) -> bool: return Footing.is_clear(p, 0.0, true, null, ["host", "field", "ford"])  # a cell a man may stand on (ground.gd)
+	cells.open = _cell_open  # a cell a man may stand on (ground.gd), off the field's open grid once it is laid
 	cells.behind = func(m: Dictionary) -> bool:  # his runner not yet on his cell (field_cells.gd _homeward waits for him)
 		var rn: Dictionary = (m["r"] as Dictionary).get("runners", {})
 		if not rn.has(int(m["s"])) or not is_instance_valid(rn[int(m["s"])]["node"]):
@@ -351,11 +365,65 @@ func _begin() -> void:
 			_enlist(r, i, "regiment")
 			_into_cells(r)
 			_send(r, &"advance")
+	_lay_open_grid()
 	if player_side() >= 0:
 		_orders_bar = preload("res://scripts/battle_orders_bar.gd").new(self)
 		add_child(_orders_bar)  # the King's orders in the fight (battle_orders_bar.gd; off for a night, back 2026-11-17: "get the different formation strategies back")
 	if play.is_empty():
 		print("BATTLE begins")
+
+
+const OPEN_KINDS := ["host", "field", "ford"]  # the claims a man of the field stands on freely (ground.gd is_clear)
+
+
+## Whether a man may stand at `p`, a cell's middle (field_cells.gd open): off the open grid where it is laid, else the
+## ground asked for this one point.
+func _cell_open(p: Vector3) -> bool:
+	var c := cells.cell_of(p)
+	if _open_grid.has(c):
+		return _open_grid[c]
+	return Footing.is_clear(p, 0.0, true, null, OPEN_KINDS)
+
+
+## The field's open grid: every cell round the men (field.cells.grid_margin cells past them) asked of the ground in a
+## few batched asks (ground.gd clear_points), a batch of field.cells.grid_batch cells on the battle's share of the
+## frame (view_tier.gd spend_ok). 2026-12-03, a reign at war: the field asked the ground one cell at a time (hundreds of
+## ground.is_clear calls, 61-82 ms of the 309 ms and 757 ms frames); a reform's every man asked his cells at once.
+func _lay_open_grid() -> void:
+	if cells.men.is_empty():
+		return
+	var lo := Vector2i(1 << 30, 1 << 30)
+	var hi := -lo
+	for m in cells.men:
+		lo = lo.min(m["c"])
+		hi = hi.max(m["c"])
+	var margin := int(Data.num(F, "field.cells.grid_margin", 12))
+	lo -= Vector2i(margin, margin)
+	hi += Vector2i(margin, margin)
+	var batch := maxi(64, int(Data.num(F, "field.cells.grid_batch", 512)))
+	var keys: Array[Vector2i] = []
+	var pts := PackedVector2Array()
+	for y in range(lo.y, hi.y + 1):
+		for x in range(lo.x, hi.x + 1):
+			var c := Vector2i(x, y)
+			var w := cells.world(c)
+			keys.append(c)
+			pts.append(Vector2(w.x, w.z))
+			if pts.size() >= batch:
+				while not ViewTier.spend_ok(&"battle"):
+					await PerfTools.next_frame(&"battle:cells")
+				if not is_inside_tree() or cells == null:
+					return
+				_grid_add(keys, pts)
+				keys = []
+				pts = PackedVector2Array()
+	_grid_add(keys, pts)
+
+
+func _grid_add(keys: Array[Vector2i], pts: PackedVector2Array) -> void:
+	var ok := Footing.clear_points(pts, true, OPEN_KINDS)
+	for i in keys.size():
+		_open_grid[keys[i]] = ok[i] == 1
 
 
 ## A regiment joins the fight: its men counted alive, its mind made from the row `kind`.

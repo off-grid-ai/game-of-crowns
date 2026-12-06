@@ -4,7 +4,9 @@ extends RefCounted
 ## read back (ResourceLoader's threaded load, made a node on a worker) and edited where it stands (towns.gd _edit: the
 ## houses it grew added, its banners struck for a new holder), and the edited town written again over its file.
 ##
-## One file a town, keyed by the town alone: its Freeciv id on this land (the map's tiles), and in play the chronicle
+## One file a town, keyed by the town alone: its tile on this land (the map's tiles; never Freeciv's city id, which a new
+## game numbers afresh, so no baked town ever matched a new reign's and every reign raised all 33 live: 2026-12-03,
+## baked ids 180-..., a new reign's 354-501), and in play the chronicle
 ## it stands in (the reign's id: a new chronicle starts from the game's own towns, never another reign's). The game's
 ## baked copy (tools/bake.gd: the starting realm, no reign) is every chronicle's baseline; the player's own copy, once a
 ## town is edited in his reign, is read before it. Its facts (size, buildings, holder) are not in the key: a town that
@@ -14,33 +16,49 @@ extends RefCounted
 ## points at a node (a town's banners, its stalls) is written as the node's path and turned back on reading; a group
 ## a node belongs to ("town_roots", "hearths") is written as a meta and joined again.
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const Kept := preload("res://scripts/kept.gd")  # where a town is kept: the game's baked copy, else the player's
 const Batch := preload("res://scripts/batch.gd")  # a batch keeps where its copies stand; it refills itself when read
 
 static var _land := {}  # the map's tiles -> their hash, for the map last asked
 
 
-## The file town `id` on this land is kept in for chronicle `reign` (""; the bake's: no reign): the player's own,
+## The file the town on tile `at` of this land is kept in for chronicle `reign` (""; the bake's: no reign): the player's own,
 ## written whenever the town is built or edited in his reign; the game's own while baking.
-static func path_of(id: int, tiles: Array, reign: String) -> String:
-	var p := Kept.path("towns", _name(id, tiles, reign), "scn")
+static func path_of(at: Vector2i, tiles: Array, reign: String) -> String:
+	var p := Kept.path("towns", _name(at, tiles, reign), "scn")
 	return p if Kept.baking or not p.begins_with(Kept.BAKED) else Kept.USER + p.trim_prefix(Kept.BAKED)
 
 
 ## The file the town is read from: the player's own if he has one in this reign, else the game's baked copy (the
 ## chronicle's own if the bake made one, else the starting realm's: every chronicle's baseline), else "" (never built:
 ## it is laid out once, then kept).
-static func source(id: int, tiles: Array, reign: String) -> String:
-	for p in [path_of(id, tiles, reign), Kept.path("towns", _name(id, tiles, reign), "scn"), Kept.path("towns", _name(id, tiles, ""), "scn")]:
+## A copy with no chronicle in the player's folder is never read (keeps): only the bake's is every chronicle's baseline.
+static func source(at: Vector2i, tiles: Array, reign: String) -> String:
+	for p: String in [path_of(at, tiles, reign), Kept.path("towns", _name(at, tiles, reign), "scn"), Kept.path("towns", _name(at, tiles, ""), "scn")]:
+		if not Kept.baking and p.begins_with(Kept.USER) and p.get_file().begins_with(_name(at, tiles, "") + "_" + Kept.code()):
+			continue  # the player's no-chronicle copy (a tool's, or one written before a reign was known)
 		if FileAccess.file_exists(p):
 			return p
 	return ""
 
 
-static func _name(id: int, tiles: Array, reign: String) -> String:
+## Whether a town raised or edited in chronicle `reign` is kept: always while baking (the baseline); in play only in a
+## chronicle, its own copy (2026-12-04: a probe with no reign laid Kingsmere at size 1 and edited it 7 times over the
+## player's no-chronicle copy, and a new chronicle read it when the bake lacked it: edition 8, its Life never matched).
+static func keeps(reign: String) -> bool:
+	return Kept.baking or reign != ""
+
+
+## A town's key on its land: its tile (the city record's x, y), the same in every game on this land.
+static func at_of(c: Dictionary) -> Vector2i:
+	return Vector2i(int(c.get("x", -1)), int(c.get("y", -1)))
+
+
+static func _name(at: Vector2i, tiles: Array, reign: String) -> String:
 	if not _land.has("tiles") or _land["tiles"] != tiles:
 		_land = {"tiles": tiles, "hash": str(tiles.hash())}
-	return "%d_%s" % [id, _land["hash"]] + ("" if reign == "" else "_" + reign.validate_filename())
+	return "%d_%d_%s" % [at.x, at.y, _land["hash"]] + ("" if reign == "" else "_" + reign.validate_filename())
 
 
 ## A town just raised, packed and written (the writing on a worker thread). Its metas and groups are made savable on
@@ -98,7 +116,7 @@ static func save(root: Node3D, path: String, layout_only := false) -> void:
 		ok = scene.pack(root)
 	else:
 		var out := [FAILED]
-		var task := WorkerThreadPool.add_task(func() -> void: out[0] = scene.pack(root), false, "pack " + path.get_file())
+		var task := preload("res://scripts/perf_tools.gd").task("town_store", func() -> void: out[0] = scene.pack(root), false, "pack " + path.get_file())
 		var tree := Engine.get_main_loop() as SceneTree
 		while not WorkerThreadPool.is_task_completed(task):
 			await tree.process_frame
@@ -153,8 +171,8 @@ static func kept_name(root: Node3D, file: String) -> String:
 static func ask(path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
-	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(path)
+	if Loader.status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(path)
 	return true
 
 
@@ -170,16 +188,16 @@ static func take(path: String) -> Variant:
 		WorkerThreadPool.wait_for_task_completion(int(job[0]))
 		_making.erase(path)
 		return job[1][0] if not (job[1] as Array).is_empty() else false
-	var st := ResourceLoader.load_threaded_get_status(path)
+	var st := Loader.status(path)
 	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return null
-	var scene := ResourceLoader.load_threaded_get(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+	var scene := Loader.take(path) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
 	if scene == null:
 		if path.begins_with(Kept.USER):
 			DirAccess.remove_absolute(path)  # unreadable: raised again
 		return false
 	var made: Array = []
-	_making[path] = [WorkerThreadPool.add_task(_make.bind(scene, path, made), false, "town " + path.get_file()), made]
+	_making[path] = [preload("res://scripts/perf_tools.gd").task("town_store", _make.bind(scene, path, made), false, "town " + path.get_file()), made, scene]  # the task's payload held here too, let go only after the wait (Jobs.HELD)
 	return null
 
 

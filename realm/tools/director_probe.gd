@@ -35,6 +35,11 @@ class FlatLand extends Node3D:
 	const DRY_ABOVE := 0.04
 	var width := 8
 	var height := 8
+
+	## The land's fingerprint, as terrain.gd land_key (nav_world.gd keys its pack by it).
+	func land_key() -> String:
+		return "flat-%dx%d" % [width, height]
+
 	var built := true
 	var _fords := {}
 	var land3d: Node3D

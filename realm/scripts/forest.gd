@@ -22,6 +22,12 @@ static var MID: float = preload("res://scripts/data.gd").num("forest", "mid", 24
 ## Past this distance (map zoom: the realm drawn as 02-realm draws it) the far cards stand wider, grown by
 ## forest.json map.grow ([across, up]) about their foot, so a wood reads as one canopy wall to wall, not dots.
 static var MAP: float = preload("res://scripts/data.gd").num("forest", "map.from", 0.0)
+## Where the woods' last tier ends (forest.json map.to, world units from the lens) and the distance it fades out over
+## (map.fade): far past where a tree is a speck in the haze, so nothing is seen to go, but never out to the camera's far
+## plane (2000), where every wood on the land behind the hills drew (culling audit item 2).
+static var MAP_TO: float = preload("res://scripts/data.gd").num("forest", "map.to", 900.0)
+static var MAP_FADE: float = preload("res://scripts/data.gd").num("forest", "map.fade", 200.0)
+static var TIER_FADE: float = preload("res://scripts/data.gd").num("forest", "tier_fade", 2.0)  # world units a tier hands over to the next in
 static var MAP_GROW: Array = preload("res://scripts/data.gd").value("forest", "map.grow", [1.0, 1.0])
 const S := Units.M  # game units per metre
 var _full: Array = []  # Mesh or null
@@ -130,9 +136,9 @@ func make(trees: Array) -> Dictionary:
 			_root(near, cell).add_child(_tier("%d:mid" % k, xfs, shades, NEAR - 1.0, MID, false, "mid"))
 			if MAP > MID:
 				_root(far, cell).add_child(_tier("%d:card" % k, xfs, shades, MID - 2.0, MAP, false, "card"))
-				_root(far, cell).add_child(_tier("%d:map" % k, xfs.map(func(t: Transform3D): return Transform3D(t.basis * Basis.from_scale(g), t.origin)), shades, MAP - 2.0, 0.0, false, "map"))
+				_root(far, cell).add_child(_tier("%d:map" % k, xfs.map(func(t: Transform3D): return Transform3D(t.basis * Basis.from_scale(g), t.origin)), shades, MAP - 2.0, MAP_TO, false, "map"))
 			else:
-				_root(far, cell).add_child(_tier("%d:card" % k, xfs, shades, MID - 2.0, 0.0, false, "card"))
+				_root(far, cell).add_child(_tier("%d:card" % k, xfs, shades, MID - 2.0, MAP_TO, false, "card"))
 	return {"near": near, "far": far, "sight": sight}
 
 
@@ -146,11 +152,11 @@ static func _root(roots: Dictionary, cell: Vector2i) -> Node3D:
 ## on the instance colours (leaves() reads it, the trunks don't).
 func _tier(key: String, xfs_: Array, shades: PackedColorArray, begin: float, end: float, shadows: bool, tier: String) -> MultiMeshInstance3D:
 	var mmi := Chunks.batch(key, xfs_, shades)
-	mmi.visibility_range_begin = begin
-	mmi.visibility_range_end = end
-	mmi.visibility_range_begin_margin = 2.0
-	mmi.visibility_range_end_margin = 2.0
-	mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	# Each tier fades in as the one before it fades out over forest.json tier_fade, never a pop (fade.gd); the last
+	# fades out into the haze over map.fade.
+	preload("res://scripts/fade.gd").tier(mmi, begin, end, TIER_FADE)
+	if end >= MAP_TO:
+		mmi.visibility_range_end_margin = MAP_FADE
 	if not shadows:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Lit by the global illumination, but not part of what it voxelises: tens
@@ -253,7 +259,7 @@ func census(cam: Camera3D) -> String:
 
 
 static var DEAD_SHARE: float = Data.num("assets", "woods.kit.dead.share", 0.1)
-## The leaf materials' names: Quaternius Stylized Nature's (Leaves_NormalTree, Leaves_Pine) and the Meshy set's split
+## The leaf materials' names: Quaternius Stylized Nature's (Leaves_NormalTree), the pines' (Leaf_Pine_Needles: tools/split_pines.py) and the Meshy set's split
 ## (MI_Leaves, meshy_import.py). Everything else on a tree is bark and keeps its paint through the seasons.
 const LEAF_NAMES := ["Leaves", "Leaf_", "MI_Leaves"]
 
@@ -317,6 +323,7 @@ static func kept_model(builder: Object, path: String) -> ArrayMesh:
 			preload("res://scripts/mesh_cpu.gd").keep(mesh, im)
 			mesh.set_meta("path", path)
 			return mesh
+	preload("res://scripts/world_store.gd").built("forest.models", path)  # merged in play: the bake's copy is missing (world_store.gd)
 	var made: ArrayMesh = builder.bake_path(path)
 	var plain: Variant = preload("res://scripts/house_builder.gd")._baked.get("path:" + path)  # its plain arrays (_once)
 	if made and plain is ImporterMesh:

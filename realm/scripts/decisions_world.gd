@@ -25,6 +25,7 @@ const Mover := preload("res://scripts/mover.gd")
 const Particles := preload("res://scripts/particles.gd")
 const Towns := preload("res://scripts/towns.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget
+const PerfTools := preload("res://scripts/perf_tools.gd")  # the one way a staged loop waits for the next frame
 const CROWN := {"name": "The Crown", "crown": true}
 const CROWN_RED := Color(0.72, 0.13, 0.16)
 const PLANTED := 0.45  # a planted standard's height, as the scenes plant theirs
@@ -58,6 +59,146 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("decisions_world", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Only the towns whose readings changed are read again (Mac 2026-12-04: work only on what changed; the frame report had
+## every city's scope read on any sync). A town is looked at again when its record changed (the store's record_changed:
+## its mood, its garrison, its holder, its seat), its holder's favour moved (players) or a levy came or went at it
+## (scenes, turn); every town only on a new chronicle or new bands. With nothing changed and nothing waiting to rise,
+## a look does nothing.
+static var DEMO: PackedStringArray = _demo_args()
+static func _demo_args() -> PackedStringArray:
+	var out := PackedStringArray()
+	for a in OS.get_cmdline_user_args():
+		if String(a).begins_with("--decisions-demo="):
+			out.append(String(a))
+	return out
+var _hooked: Node = null
+var _all := true  # every town read again at the next look
+var _todo := {}  # town id -> true: read again at the next look (kept while the town isn't raised yet)
+var _city := {}  # town id -> its record, as record_changed last sent it
+var _towns_of := {}  # holder id -> {town id: true}
+var _fav := {}  # holder id -> the favour its towns were last read with
+var _musters := {}  # town id -> true: a levy at it this season or last
+var _want_of := {}  # town id -> {"town:kind": [town id, kind, level]}: what it wanted when last read
+var _raise_q := {}  # "town:kind" -> [town id, kind, level]: wanted, not standing yet
+var _demo_at := -1
+var reads := 0  # towns read so far (the probe counts them)
+
+
+func _hook(st: Node) -> void:
+	_hooked = st
+	_all = true
+	st.record_changed.connect(_on_record)
+	st.synced.connect(_on_synced)
+	st.cleared.connect(func(): _all = true)
+
+
+func _on_record(kind: String, id: int, now: Dictionary, was: Dictionary) -> void:
+	if kind != "cities":
+		return
+	_todo[id] = true
+	(_towns_of.get(int(was.get("owner", -1)), {}) as Dictionary).erase(id)
+	if now.is_empty():
+		_city.erase(id)
+		return
+	_city[id] = now
+	if not _towns_of.has(int(now.get("owner", -1))):
+		_towns_of[int(now.get("owner", -1))] = {}
+	_towns_of[int(now.get("owner", -1))][id] = true
+
+
+## What a /world changed besides the towns' own records: a holder's favour (its towns only), the levies (the towns
+## that gained or lost one), the bands (every town). A store without a dirty set says everything changed.
+func _on_synced() -> void:
+	var d: Variant = _hooked.get("dirty")
+	var any := not (d is Dictionary)
+	if any or (d as Dictionary).has("bands"):
+		_all = true
+		return
+	if (d as Dictionary).has("players"):
+		for p in _hooked.rec("players", []):
+			var pid := int(p.get("id", -1))
+			var f: Variant = p.get("favour")
+			if _fav.get(pid) != f:
+				_fav[pid] = f
+				_todo.merge(_towns_of.get(pid, {}))
+	if (d as Dictionary).has("scenes") or (d as Dictionary).has("turn"):
+		var now := _muster_towns()
+		for id in now:
+			if not _musters.has(id):
+				_todo[id] = true
+		for id in _musters:
+			if not now.has(id):
+				_todo[id] = true
+		_musters = now
+
+
+func _muster_towns() -> Dictionary:
+	var turn := int(_hooked.rec("turn", 0))
+	var out := {}
+	for sc in _hooked.rec("scenes", []):
+		if sc is Dictionary and String(sc.get("kind", "")) == "muster" and int(sc.get("turn", turn)) >= turn - 1:
+			out[int(sc.get("city", -2))] = true
+	return out
+
+
+## Every town afresh: a new chronicle, new bands, the first look.
+func _read_all() -> void:
+	_all = false
+	_city.clear()
+	_towns_of.clear()
+	for c in _hooked.rec("cities", []):
+		var id := int(c.get("id", -1))
+		_city[id] = c
+		if not _towns_of.has(int(c.get("owner", -1))):
+			_towns_of[int(c.get("owner", -1))] = {}
+		_towns_of[int(c.get("owner", -1))][id] = true
+		_todo[id] = true
+	for p in _hooked.rec("players", []):
+		_fav[int(p.get("id", -1))] = p.get("favour")
+	_musters = _muster_towns()
+	for id in _want_of.keys():
+		if not _city.has(id):
+			_todo[id] = true  # gone: its marks are lowered
+	# A test aid for one batched render (off in play): --decisions-demo=unrest,unrest2,feast,levy,garrison
+	# raises those marks at --city's town (else the King's seat), whatever the realm says.
+	_demo_at = -1
+	if not DEMO.is_empty():
+		_demo_at = int(_hooked.rec("seatId", -1))
+		for c in _city.values():
+			if String(c.get("name", "")) == String(main._shot.get("city", "")) or String(c.get("title", "")) == String(main._shot.get("city", "")):
+				_demo_at = int(c.get("id", -1))
+
+
+## What one town wants standing, read off its scope (awareness.gd town()).
+func _read_town(id: int, c: Dictionary) -> Dictionary:
+	reads += 1
+	var want := {}
+	if c.is_empty():
+		return want
+	var bands: Dictionary = Awareness.bands
+	var bb: Blackboard = _hooked.town(id)
+	var house: Dictionary = main._houses.get(int(c.get("owner", -1)), {})
+	# Unrest: a great house's own seat, by its favour band (the bridge's reading).
+	if bool(c.get("capital", false)) and not house.is_empty() and not house.get("crown", false) and not house.get("wild", false) and not bands.is_empty():
+		var favour := float(bb.get_var(&"favour", 100.0, false))
+		var level := 2 if favour < float(bands.get("cooling", 25)) else (1 if favour < float(bands.get("steady", 35)) else 0)
+		if level > 0:
+			want["%d:unrest" % id] = [id, "unrest", level]
+	if String(bb.get_var(&"mood", "", false)) == "feast":
+		want["%d:feast" % id] = [id, "feast", 1]
+	if bool(bb.get_var(&"levy", false, false)):
+		want["%d:levy" % id] = [id, "levy", 1]
+	if int(bb.get_var(&"garrison", 0, false)) > 0:  # the bridge's own reading (garrison.js): it survives a restart
+		want["%d:garrison" % id] = [id, "garrison", 1]
+	if id == _demo_at:
+		for a in DEMO:
+			for kind in String(a).trim_prefix("--decisions-demo=").split(","):
+				var k := "unrest" if kind == "unrest2" else String(kind)
+				if k in ["unrest", "feast", "levy", "garrison"]:
+					want["%d:%s" % [id, k]] = [id, k, 2 if kind == "unrest2" else 1]
+	return want
+
+
 func _process_timed(delta: float) -> void:
 	_t += delta
 	if _t < float(CFG.get("every", 1.0)):
@@ -65,60 +206,50 @@ func _process_timed(delta: float) -> void:
 	_t = 0.0
 	if main.awareness == null or main.towns == null or main.terrain == null or main.scenes == null:
 		return
-	var want := {}  # "town:kind" -> [town id, kind, level]
-	var bands: Dictionary = Awareness.bands
-	for c in main.awareness.rec("cities", []):
-		var id := int(c.get("id", -1))
-		if not (main.towns.towns as Dictionary).has(id):
-			continue  # not raised yet
-		var bb: Blackboard = main.awareness.town(id)
-		var house: Dictionary = main._houses.get(int(c.get("owner", -1)), {})
-		# Unrest: a great house's own seat, by its favour band (the bridge's reading).
-		if bool(c.get("capital", false)) and not house.is_empty() and not house.get("crown", false) and not house.get("wild", false) and not bands.is_empty():
-			var favour := float(bb.get_var(&"favour", 100.0, false))
-			var level := 2 if favour < float(bands.get("cooling", 25)) else (1 if favour < float(bands.get("steady", 35)) else 0)
-			if level > 0:
-				want["%d:unrest" % id] = [id, "unrest", level]
-		if String(bb.get_var(&"mood", "", false)) == "feast":
-			want["%d:feast" % id] = [id, "feast", 1]
-		if bool(bb.get_var(&"levy", false, false)):
-			want["%d:levy" % id] = [id, "levy", 1]
-		if int(bb.get_var(&"garrison", 0, false)) > 0:  # the bridge's own reading (garrison.js): it survives a restart
-			want["%d:garrison" % id] = [id, "garrison", 1]
-	# A test aid for one batched render (off in play): --decisions-demo=unrest,unrest2,feast,levy,garrison
-	# raises those marks at --city's town (else the King's seat), whatever the realm says.
-	for a in OS.get_cmdline_user_args():
-		if not String(a).begins_with("--decisions-demo="):
-			continue
-		var at_id := int(main.awareness.rec("seatId", -1))
-		for c in main.awareness.rec("cities", []):
-			if String(c.get("name", "")) == String(main._shot.get("city", "")) or String(c.get("title", "")) == String(main._shot.get("city", "")):
-				at_id = int(c.get("id", -1))
-		for kind in String(a).trim_prefix("--decisions-demo=").split(","):
-			var level := 2 if kind == "unrest2" else 1
-			var k := "unrest" if kind == "unrest2" else String(kind)
-			if k in ["unrest", "feast", "levy", "garrison"] and (main.towns.towns as Dictionary).has(at_id):
-				want["%d:%s" % [at_id, k]] = [at_id, k, level]
-	# What's no longer true goes; what's new, or changed its level, is raised.
-	for key in _marks.keys():
-		var w = want.get(key)
-		if w == null or int(w[2]) != int(_marks[key]["sig"]):
-			_lower(key)
+	if _hooked != main.awareness:
+		_hook(main.awareness)
+	if _all:
+		_read_all()
+	if _todo.is_empty() and _raise_q.is_empty():
+		return
+	var raised_towns: Dictionary = main.towns.towns
+	for id in _todo.keys():
+		if not raised_towns.has(id) and _city.has(id):
+			continue  # not raised yet: read once it is
+		_todo.erase(id)
+		var want := _read_town(id, _city.get(id, {}))
+		# What's no longer true goes; what's new, or changed its level, is raised.
+		var was: Dictionary = _want_of.get(id, {})
+		for key in was:
+			var w = want.get(key)
+			if w == null or int(w[2]) != int(was[key][2]):
+				_raise_q.erase(key)
+				if _marks.has(key):
+					_lower(key)
+		for key in want:
+			if not _marks.has(key):
+				_raise_q[key] = want[key]
+		if want.is_empty():
+			_want_of.erase(id)
+		else:
+			_want_of[id] = want
 	# One mark a frame at least, more while the frame's budget lasts; the rest the next frame (a start raised every
 	# town's marks in one tick: 229-244 ms, 2026-11-20).
 	var raised := 0
-	for key in want:
-		if not _marks.has(key):
-			if raised > 0 and not ViewTier.spend_ok(&"decisions"):
-				_t = float(CFG.get("every", 1.0))  # looked over again next frame
-				break
-			_raise(key, want[key])
-			raised += 1
+	for key in _raise_q.keys():
+		if _raising or (raised > 0 and not ViewTier.spend_ok(&"decisions")):
+			_t = float(CFG.get("every", 1.0))  # looked over again next frame
+			break
+		_raise(key, _raise_q[key])
+		raised += 1
+		if _marks.has(key):
+			_raise_q.erase(key)  # else its town's node isn't there yet: tried again next second, as before
 
 
 # --- raising and lowering a mark -------------------------------------------------------------------
 
 func _raise(key: String, w: Array) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("decisions_world", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var id := int(w[0])
 	var town: Dictionary = main.towns.towns.get(id, {})
 	var node = town.get("node")
@@ -131,18 +262,35 @@ func _raise(key: String, w: Array) -> void:
 	rng.seed = hash(key)
 	var centre: Vector3 = (node as Node3D).global_position
 	var house: Dictionary = main._houses.get(int((town.get("data", {}) as Dictionary).get("owner", -1)), {})
+	# Built a piece at a time on the frame's budget (a garrison's twenty men in one frame were 230-500 ms on Mac's
+	# screen, 2026-12-04): hidden while it is built, then eased in whole. One mark is built at a time.
+	_marks[key] = {"root": root, "sig": int(w[2])}
+	root.visible = false
+	_raising = true
 	match String(w[1]):
 		"unrest":
-			_unrest(root, node, centre, house, int(w[2]), rng)
+			await _unrest(root, node, centre, house, int(w[2]), rng)
 		"feast":
-			_feast(root, node, centre, house, rng)
+			await _feast(root, node, centre, house, rng)
 		"levy":
-			_levy(root, node, centre, id, rng)
+			await _levy(root, node, centre, id, rng)
 		"garrison":
-			_garrison(root, node, centre, id, rng)
+			await _garrison(root, node, centre, id, rng)
+	_raising = false
+	if not is_instance_valid(root) or root.is_queued_for_deletion() or root.has_meta("lowered"):
+		return
+	root.visible = true
 	_near_only(root)
 	_fade(root, 1.0, 0.0)
-	_marks[key] = {"root": root, "sig": int(w[2])}
+
+
+## Before each piece of a mark: the frame's budget spent, the rest waits for the next frame. False once the mark was
+## lowered meanwhile (_lower marks its root, or it is gone): its building stops.
+var _raising := false
+func _step(root: Node3D) -> bool:
+	if not ViewTier.spend_ok(&"decisions"):
+		await PerfTools.next_frame(&"decisions")
+	return is_instance_valid(root) and not root.is_queued_for_deletion() and not root.has_meta("lowered")
 
 
 func _lower(key: String) -> void:
@@ -151,6 +299,7 @@ func _lower(key: String) -> void:
 	var root: Node3D = m["root"]
 	if not is_instance_valid(root):
 		return
+	root.set_meta("lowered", true)  # a mark still being built stops at its next piece (_step)
 	_fade(root, 0.0, 1.0)
 	Later.after(root, float(CFG.get("ease", 1.2)) + 0.1, func():
 		if is_instance_valid(root):
@@ -192,6 +341,8 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 	# The speaker, on the side of the square, and the crowd facing him in a loose half ring.
 	var side := rng.randf() * TAU
 	var speaker_at := centre + Vector3(cos(side), 0, sin(side)) * ring
+	if not await _step(root):
+		return
 	var speaker := _person(root, rng, "peasant", Color.WHITE, speaker_at, centre)
 	_play(speaker, "Yelling", rng)
 	# 07-unrest: a packed crowd shaking fists at him, torches held up among them.
@@ -200,11 +351,15 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 	for k in n:
 		var a := side + PI + (float(k) / maxf(1.0, n - 1) - 0.5) * 2.2
 		var r := ring * rng.randf_range(0.35, float(u.get("depth", 1.3)))
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, centre + Vector3(cos(a), 0, sin(a)) * r, speaker_at)
 		if torch_every > 0 and k % torch_every == 0:
 			_torch(p)
 		_play(p, ["Battlecry", "Yelling", "Arguing", "Battlecry", "Yelling", "Idle_Talking"][k % 6], rng)
 	# The house's own banner, lowered and askew, beside the speaker.
+	if not await _step(root):
+		return
 	var banner: Node3D = Heraldry.standard(house, Heraldry.colour(house, Color.GRAY, "#888"), PLANTED * 0.7)
 	banner.position = main.scenes.ground(speaker_at + Vector3(cos(side + 1.2), 0, sin(side + 1.2)) * 0.18)
 	banner.rotation.z = float(u.get("banner_tilt", 0.5))
@@ -225,20 +380,30 @@ func _unrest(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, lev
 			root.add_child(board)
 	# Angry: smoke, a burned cart with rubble, and the guard doubled between the crowd and the keep.
 	for k in int(pick.call("smoke", 0)):
+		if not await _step(root):
+			return
 		_smoke(root, centre + Vector3(rng.randf_range(-1.0, 1.0), 0, rng.randf_range(-1.0, 1.0)) * square_r)
 	if bool(pick.call("cart", false)):
 		var ca := side + 2.4
 		var cart_at := centre + Vector3(cos(ca), 0, sin(ca)) * ring * 1.3
+		if not await _step(root):
+			return
 		var cart := _prop(root, "cart", cart_at, rng.randf() * TAU)
 		if cart:
 			cart.rotation.z = 0.45  # tipped on its side
 			_char(cart)
+		if not await _step(root):
+			return
 		_prop(root, "rubble", cart_at + Vector3(0.12, 0, 0.08), rng.randf() * TAU)
+		if not await _step(root):
+			return
 		_smoke(root, cart_at)
 	var guards := int(pick.call("guards", 0))
 	var col: Color = Heraldry.colour(house, Color.GRAY, "#888")
 	for k in guards:
 		var a := side + (float(k) / maxf(1.0, guards - 1) - 0.5) * 0.9
+		if not await _step(root):
+			return
 		var g := _person(root, rng, "soldier", col, centre + Vector3(cos(a), 0, sin(a)) * ring * float(u.get("guard_ring", 1.6)), centre)
 		Scenes.arm(g, "spear")
 		_play(g, "Sword_Idle", rng)
@@ -254,8 +419,12 @@ func _feast(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, rng:
 	for k in n:
 		var a := TAU * float(k) / maxf(1.0, n)
 		var at := centre + Vector3(cos(a), 0, sin(a)) * r
+		if not await _step(root):
+			return
 		var post := _prop(root, "lamp_post", at, a)
 		if post == null:
+			if not await _step(root):
+				return
 			post = _prop(root, "lantern", at, a)
 		if post and k % maxi(1, int(f.get("light_every", 3))) == 0:
 			var l := OmniLight3D.new()
@@ -272,6 +441,8 @@ func _feast(root: Node3D, node: Node3D, centre: Vector3, house: Dictionary, rng:
 	var col: Color = Heraldry.colour(house, Color.GRAY, "#888")
 	for k in b:
 		var a := TAU * (float(k) + 0.5) / maxf(1.0, b)
+		if not await _step(root):
+			return
 		var s: Node3D = Heraldry.standard(house, col, PLANTED)
 		s.position = main.scenes.ground(centre + Vector3(cos(a), 0, sin(a)) * r * 1.05)
 		s.rotation.y = rng.randf() * TAU
@@ -286,15 +457,23 @@ func _levy(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: RandomNumb
 	out.y = 0.0
 	out = out.normalized() if out.length() > 0.001 else Vector3.FORWARD
 	var side := Vector3(-out.z, 0, out.x)
+	if not await _step(root):
+		return
 	_prop(root, "table", gate, atan2(side.x, side.z))
+	if not await _step(root):
+		return
 	var sergeant := _person(root, rng, "soldier", CROWN_RED.lerp(Color.WHITE, 0.25), gate + out * 0.12, gate - out)
 	Scenes.arm(sergeant, "sword")
 	_play(sergeant, "Idle_Talking", rng)
+	if not await _step(root):
+		return
 	var std: Node3D = Heraldry.standard(CROWN, CROWN_RED.lerp(Color.WHITE, 0.25), PLANTED)
 	std.position = main.scenes.ground(gate + side * 0.2 + out * 0.1)
 	root.add_child(std)
 	var gap := float(l.get("spacing", 0.14))
 	for k in int(l.get("recruits", 6)):
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, gate - out * (0.16 + gap * k) + side * rng.randf_range(-0.02, 0.02), gate)
 		_play(p, "Idle" if k % 3 else "Idle_Talking", rng)
 
@@ -318,6 +497,8 @@ func _garrison(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: Random
 		var file := k % 2
 		var rank := k / 2
 		var at := gate + side * ((float(file) - 0.5) * gap * 2.4) - out * (rank * gap)  # two files, ranks back toward the town
+		if not await _step(root):
+			return
 		var s := _person(root, rng, "soldier", col, at + out * (from + rank * gap), at)
 		Scenes.arm(s, "spear")
 		var mo: Node = Mover.of(s)
@@ -329,12 +510,16 @@ func _garrison(root: Node3D, node: Node3D, centre: Vector3, id: int, rng: Random
 	var cheer := int(g.get("cheer", 8))
 	for k in cheer:
 		var a := (float(k) / maxf(1.0, cheer - 1) - 0.5) * 2.0
+		if not await _step(root):
+			return
 		var p := _person(root, rng, "peasant", Color.WHITE, gate - out * float(g.get("cheer_back", 0.35)) + side * a * gap * 3.0 + out * rng.randf_range(-0.05, 0.05), gate + out)
 		_play(p, ["Cheering", "Cheering", "Salute", "Cheering"][k % 4], rng)
 		Later.after(p, float(g.get("cheer_s", 25.0)) + rng.randf_range(0.0, 4.0), func():
 			if is_instance_valid(p):
 				_play(p, "Idle_Talking" if k % 2 else "Idle", rng))
 	for k in int(g.get("standards", 2)):
+		if not await _step(root):
+			return
 		var std: Node3D = Heraldry.standard(CROWN, col, PLANTED)
 		std.position = main.scenes.ground(gate + side * ((float(k) - 0.5) * gap * 4.5) + out * 0.08)
 		root.add_child(std)

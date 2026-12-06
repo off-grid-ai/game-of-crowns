@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const SceneCache := preload("res://scripts/scene_cache.gd")  # the horse, its seat and the lance read ahead and held
 ## A horse, and whoever rides it. The horse is fdoss001's "Horse Rigged All
 ## Gaits" on Tarnyloo's "Horse" (BlendSwap), exported for the realm with its
 ## own five loops: idle, walk, trot, canter and gallop
@@ -18,7 +19,15 @@ const Units := preload("res://scripts/world_units.gd")  # the world's one scale 
 const S := Units.M  # town scale, as people.gd: metres to world units
 const SIZE := 1.1  # the export stands 1.38 m at the withers; a warhorse is 1.5
 static var READ: float = preload("res://scripts/data.gd").num("people", "readable", 1.0)  # drawn larger, as its riders are (people.json readable)
-static var MODEL := preload("res://scripts/realistic.gd").path_of("horse")  # by component (realm/data/assets.json)
+## Its file, by component (realm/data/assets.json), asked when first needed: a static var read at load time ran before
+## realistic.gd's catalogue was read when a lives slice loaded the horse first, and came back "" (load(""), a null
+## scene: horse.gd:85 in every bake's lives slices, 2026-12-04).
+static var MODEL: String:
+	get:
+		if _model_path == "":
+			_model_path = preload("res://scripts/realistic.gd").path_of("horse")
+		return _model_path
+static var _model_path := ""
 const SEAT := "res://assets/anims/mixamo/Ride_Grasp.fbx"
 static var LANCE := preload("res://scripts/realistic.gd").path_of("lance")
 
@@ -82,7 +91,7 @@ var _idle_life: Array = []  # standing about, the moves of its idle life (animal
 
 func _init(coat := -1) -> void:
 	add_to_group(&"sounding", true)  # heard by sound_v2.gd (SOUNDING): no walk of the scene to find it
-	_model = (load(MODEL) as PackedScene).instantiate()
+	_model = (SceneCache.of(MODEL) as PackedScene).instantiate()
 	add_child(_model)
 	_model.owner = self  # its own insides, made again by _init: a kept town (town_store.gd) packs the horse, not its model
 	_model.scale = Vector3.ONE * S * SIZE * READ
@@ -176,7 +185,7 @@ func bear_lance() -> void:
 	if lance or rider == null:
 		return
 	lance = Node3D.new()
-	var m: Node3D = (load(LANCE) as PackedScene).instantiate()
+	var m: Node3D = (SceneCache.of(LANCE) as PackedScene).instantiate()
 	var k := LANCE_LONG / LANCE_FILE_LONG * S
 	var w := LANCE_GUARD / LANCE_FILE_GUARD * S
 	# Its length turned to point ahead (+Z), the grip at the holder's origin.
@@ -208,7 +217,7 @@ static func _seat() -> AnimationLibrary:
 	if _seat_lib:
 		return _seat_lib
 	_seat_lib = AnimationLibrary.new()
-	var src: Node = (load(SEAT) as PackedScene).instantiate()
+	var src: Node = (SceneCache.of(SEAT) as PackedScene).instantiate()
 	var player: AnimationPlayer = src.find_children("*", "AnimationPlayer", true, false)[0]
 	var a: Animation = player.get_animation(player.get_animation_list()[0]).duplicate(true)
 	src.free()
@@ -303,7 +312,21 @@ func _tilt(axis: Vector3, angle: float, pivot: Vector3) -> void:
 ## realm/data/animals.json kinds.horse: it drops its head to graze between spells
 ## of standing); walked, led or ridden it keeps its gaits as before.
 func live_idle(rng: RandomNumberGenerator) -> void:
-	_idle_life = preload("res://scripts/animals.gd").live(_model, "horse", rng, func() -> bool: return gait != "idle" or rider != null or _down)
+	var seed := rng.randi()
+	var own := RandomNumberGenerator.new()
+	own.seed = seed
+	_idle_life = preload("res://scripts/animals.gd").live(_model, "horse", own, func() -> bool: return gait != "idle" or rider != null or _down)
+	# Its idle life as a record (people_store.gd): a kept Life gives it again on load (relive_idle). The record is the
+	# horse's (its model is made again by _init, never packed); the model's own clock is covered by it.
+	preload("res://scripts/people_store.gd").redo(self, "res://scripts/horse.gd", "relive_idle", [seed])
+	_model.set_meta("_redo", [])
+
+
+## A kept Life's horse given its idle life again (people_store.gd live).
+static func relive_idle(horse: Node, _ctx: Dictionary, seed: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	horse.live_idle(rng)
 
 
 func _play(clip: String, rate: float) -> void:

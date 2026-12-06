@@ -24,23 +24,24 @@ func dress(root: Node3D, life: Node3D, _row: Dictionary, rng: RandomNumberGenera
 		roll.position = Vector3(q.x, tl._y(center, q) + 0.012, q.z)
 		roll.rotation = Vector3(PI / 2, atan2(dir.x, dir.z) + rng.randf_range(-0.2, 0.2), 0)
 		life.add_child(roll)
-	var smoke := CPUParticles3D.new()
-	smoke.amount = 8
-	smoke.lifetime = 3.0
-	smoke.direction = Vector3.UP
-	smoke.spread = 6
-	smoke.initial_velocity_min = 0.04
-	smoke.initial_velocity_max = 0.08
-	smoke.scale_amount_min = 0.03
-	smoke.scale_amount_max = 0.07
-	smoke.color = Color(0.35, 0.33, 0.31, 0.25)
-	smoke.angle_min = -180.0
-	smoke.angle_max = 180.0
+	# The camp's smoke, made straight on the GPU (2026-12-03: it was a CPU effect, converted).
 	var qm := QuadMesh.new()
 	qm.size = Vector2(1, 1)
 	qm.material = preload("res://scripts/towns.gd").smoke_material(true)
-	smoke.mesh = qm
+	var smoke: GPUParticles3D = tl.Particles.make(8, 3.0, qm)
+	var pm: ParticleProcessMaterial = tl.Particles.pm(smoke)
+	pm.direction = Vector3.UP
+	pm.gravity = Vector3(0.0, 0.02, 0.0)  # smoke rises (2026-12-03: unset, it took Godot's 9.8 down and sank at once)
+	pm.spread = 6
+	pm.initial_velocity_min = 0.04
+	pm.initial_velocity_max = 0.08
+	pm.scale_min = 0.03
+	pm.scale_max = 0.07
+	pm.color = Color(0.35, 0.33, 0.31, 0.25)
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	tl.Particles.fit(smoke)
 	var fp := camp - dir * 0.12
 	smoke.position = Vector3(fp.x, tl._y(center, fp) + 0.03, fp.z)
-	life.add_child(tl.Particles.to_gpu(smoke))
+	life.add_child(smoke)
 	return {"camp": {"at": Vector3.ZERO, "dir": dir}}

@@ -1,7 +1,7 @@
 extends ColorRect
 ## Signs at the edge of the screen when the reign goes badly: blood and soot
 ## creep in from the edges as the realm's peace falls, and the colour drains out
-## of the world as the royal treasury starves. Never in the middle of the view,
+## of the world's edges as the royal treasury starves. Never in the middle of the view,
 ## never over the interface (it sits under every card): the world itself
 ## darkens at its edges, so the King feels a bad reign before he reads it.
 
@@ -17,12 +17,16 @@ var _surge := 0.0  # a moment's blood at the edge (a war declared), fading back 
 ## The edge goes to war for a moment (WAR.md step 7: the declaration), then fades back to what the realm's peace says.
 func surge(v: float) -> void:
 	_surge = maxf(_surge, v)
+	set_process(true)
 
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear;
 uniform float blood = 0.0;
 uniform float drain = 0.0;
+uniform float drain_most = 0.8;
+uniform float drain_from = 0.75;
+uniform float drain_to = 1.35;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
 	vec2 i = floor(p);
@@ -39,12 +43,13 @@ float fbm(vec2 p) {
 void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec3 col = texture(screen, uv).rgb;
-	// A starving treasury: the colour leaches out of the world, toward a cold grey.
-	float g = dot(col, vec3(0.299, 0.587, 0.114));
-	col = mix(col, vec3(g) * vec3(0.94, 0.97, 1.02), drain * 0.8);
 	// How near the edge, ragged so it reads as smoke and stain, not a lens.
 	vec2 c = (uv - 0.5) * vec2(SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x, 1.0) * 1.6;
 	float r = length(c);
+	// A starving treasury: the colour leaches out of the world's edges, toward a cold grey; the middle, where the King
+	// looks, keeps its colours (2026-12-04: drained whole-screen, an empty purse turned all Kingsmere grey).
+	float g = dot(col, vec3(0.299, 0.587, 0.114));
+	col = mix(col, vec3(g) * vec3(0.94, 0.97, 1.02), drain * drain_most * smoothstep(drain_from, drain_to, r));
 	float ragged = (fbm(uv * 5.0) - 0.5) * 0.35;
 	// A rim, never the middle: the more the war, the thicker it grows, a sixth of the way in at most.
 	float soot = smoothstep(1.25 - blood * 0.12, 1.55, r + ragged * 0.6) * blood;
@@ -65,7 +70,14 @@ func _ready() -> void:
 	sh.code = SHADER
 	material = ShaderMaterial.new()
 	material.shader = sh
+	# How far the colour drains and where (ui.json omens).
+	var Data := preload("res://scripts/data.gd")
+	for k in ["drain_most", "drain_from", "drain_to"]:
+		(material as ShaderMaterial).set_shader_parameter(k, Data.num("ui", "omens." + k, {"drain_most": 0.8, "drain_from": 0.75, "drain_to": 1.35}[k]))
 	visible = false
+	# Settled, the signs sleep (Mac 2026-12-03: the main thread only applies; omens set its shader every frame with
+	# nothing moving): read() and surge() wake them, and a resized window while they show.
+	get_viewport().size_changed.connect(func(): set_process(true))
 
 
 ## Read from the realm: its peace (0-1) and the royal treasury against what a
@@ -74,6 +86,7 @@ func _ready() -> void:
 func read(peace: float, purse: float) -> void:
 	blood = 1.0 - smoothstep(0.1, 0.55, peace)
 	drain = 0.0 if purse < 0.0 else 1.0 - smoothstep(0.0, 150.0, purse)
+	set_process(true)
 
 
 func _process(delta: float) -> void:
@@ -100,3 +113,5 @@ func _process_timed(delta: float) -> void:
 			size = screen
 		(material as ShaderMaterial).set_shader_parameter("blood", b)
 		(material as ShaderMaterial).set_shader_parameter("drain", _drain)
+	if _blood == blood and _drain == drain and _surge == 0.0:
+		set_process(false)  # all eased in: nothing changes until the realm reads again

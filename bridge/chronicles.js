@@ -222,10 +222,12 @@ export function create({ name, scenario = "aldmere", minutes = 0, pace, fate = "
     // The baseline's history is shared; the hardships ahead are the player's choice.
     if (fs.existsSync(p.serv)) fs.writeFileSync(p.serv, servFor(fs.readFileSync(p.serv, "utf8"), opt));
     writeNations(path.join(p.data, "nation"), false, opt.temper);
-    // Test, film and check reigns keep the baseline exactly, so proofs repeat;
-    // every real reign is dealt its own dice, tensions and grudges (and a foe: fresh.js), whichever start it takes.
+    // Test, film and check reigns keep the baseline exactly, so proofs repeat. Every real reign opens on the same
+    // world too (Mac 2026-12-04: "I want the same map every time... same place, same number of people, same
+    // profession"): one fixed deal of tensions and the foe (fresh.js, seed 1066), so the baked realm (tools/bake.gd)
+    // is the realm every reign loads. The story runs its own way from the first turn on.
     const test = isTest({ name });
-    const seed = test ? 1066 : 1 + Math.floor(Math.random() * 2147483646);
+    const seed = 1066;
     const opening = test ? null : freshStart(p.base, seed);
     // The last reign's grudge (reign.js grudgeOf, in the Hall of Records): a real reign inherits the last real one's.
     const last = test ? null : [...records()].filter((r) => !isTest(r)).sort((a, b) => (b.ended ?? 0) - (a.ended ?? 0))[0];

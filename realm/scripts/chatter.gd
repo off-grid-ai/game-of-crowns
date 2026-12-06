@@ -587,8 +587,10 @@ func _follow() -> void:
 ## Screen pixels per world unit at one unit's distance (what fixed_size labels are drawn at).
 func _px_per_unit() -> float:
 	var cam := get_viewport().get_camera_3d()
-	var fov := cam.fov if cam else 50.0
-	return get_viewport().get_visible_rect().size.y / (2.0 * tan(deg_to_rad(fov) * 0.5))
+	var up := tan(deg_to_rad(cam.fov if cam else 50.0) * 0.5)
+	if cam and cam.keep_aspect == Camera3D.KEEP_WIDTH:
+		up /= maxf(get_viewport().get_visible_rect().size.aspect(), 0.01)  # a portrait screen holds the field across (camera_rig.gd _fit_aspect)
+	return get_viewport().get_visible_rect().size.y / (2.0 * up)
 
 
 func _rows(tag: Label3D) -> int:

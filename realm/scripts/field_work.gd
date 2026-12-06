@@ -74,6 +74,12 @@ func _process_timed(delta: float) -> void:
 		return
 	_walk_teams(delta)
 	_walk_flocks(delta)
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_look_done()
 	_wait -= delta
 	if _wait > 0.0:
 		return
@@ -82,6 +88,69 @@ func _process_timed(delta: float) -> void:
 	if cam == null:
 		return
 	_look(Vector2(cam.global_position.x, cam.global_position.z), Countryside._season_name if Countryside._season_name != "" else String(land.terrain.season), Countryside._through())
+
+
+## The fields near the eye are found on a worker thread (Mac 2026-12-03: the main thread never calculates; field_work
+## was 103 ms over ~14k frames in Kingsmere, every crop in the realm measured on the frame twice a second): the
+## crops' field middles are copied once (again only when the crops change in number), a WorkerThreadPool task picks
+## those within reach, nearest first, and the next frame sets the work going.
+var _task := -1
+var _crops: Array = []  # the crops the copy was taken of
+var _crop_at := PackedVector2Array()  # each one's field middle, flat
+var _crops_n := -1
+var _crops_at_ms := 0
+var _near_out: Array = []  # written by the task: the indices within reach, nearest first
+var _look_args: Array = []  # [eye, season, t, reach, keep] the look under way was asked with
+
+
+func _crops_copy() -> void:
+	var n := get_tree().get_node_count_in_group("crops")
+	var now := Time.get_ticks_msec()
+	if n == _crops_n and now - _crops_at_ms < 10000:
+		return  # the same crops (taken again every ten seconds all the same, for one swapped for another)
+	_crops_n = n
+	_crops_at_ms = now
+	_crops = []
+	_crop_at = PackedVector2Array()
+	for crop in get_tree().get_nodes_in_group("crops"):
+		if not crop.has_meta("field"):
+			continue
+		_crops.append(crop)
+		_crop_at.append(_flat((crop.get_meta("field") as Array)[0]))
+
+
+static func _near_fields(at: PackedVector2Array, eye: Vector2, reach: float, out: Array) -> void:
+	var near: Array = []
+	for i in at.size():
+		var d := at[i].distance_to(eye)
+		if d < reach:
+			near.append([d, i])
+	near.sort_custom(func(a, b): return a[0] < b[0])
+	for n in near:
+		out.append(n[1])
+
+
+func _look_done() -> void:
+	var season: String = _look_args[1]
+	var t: float = _look_args[2]
+	for i in _near_out:
+		if _worked.size() >= int(Data.num("fieldwork", "most_fields", 4)):
+			break
+		if int(i) >= _crops.size():
+			continue
+		var crop: Variant = _crops[int(i)]
+		if not is_instance_valid(crop) or _worked.has(crop) or not (crop as Node).is_inside_tree():
+			continue
+		var job := job_for(String(crop.get_meta("kind", "")), season, t, float(crop.get_meta("lag", 0.5)))
+		if job != "":
+			_start(crop, job, t)
+	_flock_look(_look_args[0], season, _look_args[3], _look_args[4])
+
+
+func _exit_tree() -> void:
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
 
 
 ## Once in a while: fields out of reach let go, near ones given the work their crop calls for now.
@@ -96,23 +165,10 @@ func _look(eye: Vector2, season: String, t: float) -> void:
 			_stop(crop)
 		elif w.has("stooks"):
 			_stooks(w, t)
-	var near: Array = []
-	for crop in get_tree().get_nodes_in_group("crops"):
-		if _worked.has(crop) or not crop.has_meta("field"):
-			continue
-		var f: Array = crop.get_meta("field")
-		var d := _flat(f[0]).distance_to(eye)
-		if d < reach:
-			near.append([d, crop])
-	near.sort_custom(func(a, b): return a[0] < b[0])
-	for n in near:
-		if _worked.size() >= int(Data.num("fieldwork", "most_fields", 4)):
-			break
-		var crop: Node3D = n[1]
-		var job := job_for(String(crop.get_meta("kind", "")), season, t, float(crop.get_meta("lag", 0.5)))
-		if job != "":
-			_start(crop, job, t)
-	_flock_look(eye, season, reach, keep)
+	_crops_copy()
+	_look_args = [eye, season, t, reach, keep]
+	_near_out = []
+	_task = preload("res://scripts/perf_tools.gd").task("field_work", _near_fields.bind(_crop_at, eye, reach, _near_out), false, "field_work near fields")
 
 
 static func _flat(v: Vector3) -> Vector2:

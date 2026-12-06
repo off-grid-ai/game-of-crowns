@@ -121,6 +121,7 @@ func _war_mode(colour: Dictionary, king_wars: Array) -> void:
 
 
 func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Array = [], cities: Array = [], king_wars: Array = []) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("political_overlay")  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	if _t._land_mat == null or owners.size() != _t.height or _t.land3d == null or _t.land3d.land == null:
 		return  # (the 3D land is still being raised: the next reading paints it)
 	var wars := {}
@@ -284,7 +285,7 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 	if full or _war_live == null:
 		_war_live = ImageTexture.create_from_image(_war_img)
 	else:
-		_war_live.update(_war_img)
+		_war_live.update(_war_img.duplicate() as Image)  # a copy: the render thread uploads later, the kept one is repainted in place
 	var war_tex := _war_live
 	standing_tex = war_tex  # the minimap draws the same seams from this one texture
 	_t._land_mat.set_shader_parameter("realm_tex", realm_tex)
@@ -318,16 +319,27 @@ static func scar_heals(m: Dictionary) -> float:
 	if String(m.get("kind", "")) == "razed" or m.get("seasons") == null:
 		return RAZED_BURN
 	return float(m["seasons"])
-var _scar_sig := ""
+## The marks change only by being added (at the end, as they happen) or dropped (from the front, as they heal off):
+## a change counter bumped when the list's count, first or last mark moved, instead of hashing the whole list every
+## sync (Mac 2026-12-04: work only on what changed). The scars are painted again only when it or the season moved.
+var marks_gen := 0
+var _marks_ends: Array = []
+var _scar_sig: Array = []
+var scars_painted := 0  # the probe counts them
 
 
 func set_marks(marks: Array, turn: int) -> void:
 	if _t.land3d == null or _t.land3d.land == null or _t.width == 0:
 		return
-	var sig := str(hash(marks)) + str(turn)
+	var ends: Array = [marks.size(), marks[0] if not marks.is_empty() else null, marks[-1] if not marks.is_empty() else null]
+	if ends != _marks_ends:
+		_marks_ends = ends
+		marks_gen += 1
+	var sig: Array = [marks_gen, turn]
 	if sig == _scar_sig:
 		return
 	_scar_sig = sig
+	scars_painted += 1
 	var img := Image.create(_t.width, _t.height, false, Image.FORMAT_RGBAF)
 	var left := func(c: Color) -> float:  # what still shows of a scar
 		return c.r * clampf(1.0 - (turn - c.g) / maxf(c.b, 1.0), 0.0, 1.0) if c.b > 0.0 else 0.0

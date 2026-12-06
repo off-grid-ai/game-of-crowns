@@ -74,6 +74,7 @@ func _towns_up() -> bool:
 ## Plays each scene the bridge reports once, by its kind's own class (scene_kinds.gd "play"; scene_kinds/), and
 ## tells who listens what it staged and what to follow. A kind with no class (a raid, a fire, a vigil) is news only.
 func sync(houses: Dictionary) -> void:
+	preload("res://scripts/perf_tools.gd").per_reign("scenes", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var store: Node = Awareness.store()
 	if not _towns_up():
 		get_tree().create_timer(1.0).timeout.connect(sync.bind(houses))
@@ -559,25 +560,9 @@ func _fit(n: Node3D, height: float) -> void:
 
 # --- fire, smoke and flight ---------------------------------------------------------
 
-func puffs(color: Color, amount: int, life: float, smin: float, smax: float, additive := false) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	p.amount = amount
-	p.lifetime = life
-	p.direction = Vector3.UP
-	p.spread = 18
-	p.initial_velocity_min = 0.2
-	p.initial_velocity_max = 0.45
-	p.gravity = Vector3(0.03, 0.04, 0)
-	p.scale_amount_min = smin
-	p.scale_amount_max = smax
-	var curve := Curve.new()
-	curve.add_point(Vector2(0, 0.4))
-	curve.add_point(Vector2(1, 1.8))
-	p.scale_amount_curve = curve
-	var g := Gradient.new()
-	g.set_color(0, color)
-	g.set_color(1, Color(color.r, color.g, color.b, 0.0))
-	p.color_ramp = g
+## Puffs of smoke, dust or flame, made straight on the GPU (2026-12-03: they were CPU particles, simulated on the
+## main thread every frame, then converted). The caller sets its knobs on Particles.pm(g), places it, then Particles.fit.
+func puffs(color: Color, amount: int, life: float, smin: float, smax: float, additive := false) -> GPUParticles3D:
 	var q := QuadMesh.new()
 	q.size = Vector2(0.5, 0.5)
 	var m := StandardMaterial3D.new()
@@ -589,8 +574,19 @@ func puffs(color: Color, amount: int, life: float, smin: float, smax: float, add
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	q.material = m
-	p.mesh = q
-	return p
+	var g := Particles.make(amount, life, q)
+	var pm := Particles.pm(g)
+	pm.direction = Vector3.UP
+	pm.spread = 18
+	pm.initial_velocity_min = 0.2
+	pm.initial_velocity_max = 0.45
+	pm.gravity = Vector3(0.03, 0.04, 0)
+	pm.scale_min = smin
+	pm.scale_max = smax
+	pm.scale_curve = Particles.grow(0.4, 1.8)
+	pm.color_ramp = Particles.fade(color, Color(color.r, color.g, color.b, 0.0))
+	Particles.fit(g)
+	return g
 
 
 ## Captions in the world now, oldest first: a new one near an older one goes a

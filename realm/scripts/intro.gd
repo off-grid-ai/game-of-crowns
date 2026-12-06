@@ -10,6 +10,7 @@ extends CanvasLayer
 
 signal finished
 
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
 const ART := "res://assets/intro/art/"
 const ATLAS := "res://assets/maps/atlas.png"
 const BACKDROP := "res://assets/ui/title-background.png"
@@ -62,6 +63,10 @@ var _tween: Tween
 func _ready() -> void:
 	layer = 30
 	visible = false
+	# Hidden, it has nothing to do on the frame (Mac 2026-12-03: intro was 522 ms over 13815 frames in Kingsmere, run
+	# every frame of play long after the loading card went): it is processed only while it shows.
+	set_process(false)
+	visibility_changed.connect(func(): set_process(visible))
 
 
 ## Built is not enough (Mac, 2026-11-16: "it started off at 1 FPS ... if we need a little more time to load everything
@@ -255,6 +260,8 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("intro", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+const HINT_EVERY := 0.1
+var _hint_in := 0.0
 func _process_timed(delta: float) -> void:
 	if visible and _page >= 0 and Time.get_ticks_msec() >= _turn_at:
 		_next()
@@ -268,7 +275,9 @@ func _process_timed(delta: float) -> void:
 			_steady_from = Time.get_ticks_msec() / 1000.0  # a slow frame: the steady run starts again
 		if delta > 0.034:  # a frame that missed 30 fps: what the realm was doing
 			_hitches.append([delta, String(Engine.get_meta("stage", ""))])
-	if visible and _hint:
+	_hint_in -= delta
+	if visible and _hint and _hint_in <= 0.0:
+		_hint_in = HINT_EVERY  # the hint's words (and the readiness they ask after) at most 10 times a second (2026-12-03)
 		# One quiet line, in sentence case, not a strip of keys in capitals (the audit; no key strips on screen):
 		# a click still turns the page and Esc still returns to the menu.
 		# Click to begin only once play will run smooth: while the realm stands but its frames haven't steadied, it says so.
@@ -371,8 +380,8 @@ static func _cover(pos: Vector2, size: Vector2, screen: Vector2) -> Vector2:
 ## A page's painting, from the background load asked for while the page
 ## before it played; loaded here only if that hasn't finished.
 func _take(path: String) -> Texture2D:
-	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		return ResourceLoader.load_threaded_get(path)
+	if Loader.status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		return Loader.take(path)
 	return load(path)
 
 
@@ -382,8 +391,8 @@ func _ask(page: int) -> void:
 	if page >= _pages.size():
 		page = _pages.size() - TIPS.size()
 	var path := ART + String(_pages[page][0]) + ".jpg"
-	if ResourceLoader.exists(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		ResourceLoader.load_threaded_request(path)
+	if ResourceLoader.exists(path) and Loader.status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		Loader.request(path)
 
 
 var _frames := 0

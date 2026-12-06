@@ -83,7 +83,7 @@ export const GOALS = AIMS;
 export function bannerSurname(townId) {
   let h = (Number(townId) * 2654435761 + 0x9e3779b9) >>> 0;
   h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
-  return SWORN[(h ^ (h >>> 13)) % SWORN.length];
+  return SWORN[((h ^ (h >>> 13)) >>> 0) % SWORN.length];  // unsigned: a signed hash went negative for half the towns ("Kenric undefined")
 }
 
 function pick(arr, r) {
@@ -317,7 +317,7 @@ export class Court {
   newPerson(fields, r) {
     const gender = fields.gender ?? (r() < 0.5 ? "male" : "female");
     // Nobody alive shares a first name, so the chronicle can always tell people apart.
-    const name = `${this.firstName(gender, r)} ${fields.surname}`;
+    const name = [this.firstName(gender, r), fields.surname].filter(Boolean).join(" ");  // no surname known: the first name alone
     while (this.people[`c${this.seq}`]) this.seq++;
     const c = {
       id: `c${this.seq++}`,

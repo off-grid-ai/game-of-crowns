@@ -8,6 +8,7 @@ extends Node3D
 const TeamColour := preload("res://scripts/team_colour.gd")  # a town in its holder's colours, handed over as it stands
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the slow-frame log (GOC_PERF_PROBE)
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 const Awareness := preload("res://scripts/awareness.gd")  # the view's one store: the realm's records (rec)
 const Kept := preload("res://scripts/kept.gd")  # baking: a town the bake kept is the baseline, never edited over
 const S := Units.M  # world units per metre: a 6 m house is 0.72 units, a tile is 4
@@ -16,7 +17,7 @@ var terrain: Node3D
 var towns := {}  # city id -> {node, signature, data}
 
 var _builder = preload("res://scripts/house_builder.gd").new()
-const DIRT := "res://assets/ground/painted_v2/earth.png"  # the painted ground's bare earth (yards, worn ground)
+const DIRT := "res://assets/ground/terrain3d/dirt-paint.png"  # the ground's own bare earth (yards, worn ground; tools/pack_ground.gd)
 const ROAD_TEX := "res://assets/ground/painted_v2/dirt_road.png"  # the painted ground's road (streets, lanes, tracks)
 ## Field crops by kind, each tinted dirt until its own texture is delivered.
 const SQUARE_TEX := "res://assets/ground/painted_v2/setts.png"  # the painted ground's setts (the squares and paved streets; towns.json paving.texture)
@@ -37,6 +38,7 @@ func _ready() -> void:
 ## (awareness.gd record_changed), never every town every report. New or grown ones are queued and raised over frames
 ## (ViewTier.spend_ok), nearest the camera first.
 var _walked := false  # every town has been walked on this land; since then only changed towns are touched
+var _opening_ids := {}  # city id -> true: the towns of the first walk (a restore); a town built later is an edit
 func sync(_houses_by_owner: Dictionary) -> void:
 	var st: Node = Awareness.store()
 	banners.raise()
@@ -51,9 +53,18 @@ func sync(_houses_by_owner: Dictionary) -> void:
 	if _walked:
 		return
 	_walked = true
+	_opening_ids.clear()
+	for c in _cities:
+		_opening_ids[int(c["id"])] = true  # the towns the realm opened with: restored; any other raised later is the reign's
 	var seen := {}
+	var realm_roads = get_parent().get("roads") if get_parent() else null
 	for c in _cities:
 		seen[int(c["id"])] = true
+		# A baked town's setts told to the roads before they are painted (its "roads" mark is in the baked ground, never
+		# replayed: imprint), so a road ends at its square as it did when the town laid it.
+		if realm_roads and realm_roads.has_method("clear_in"):
+			for d in TownGround.discs(terrain.land_key(), TownStore.at_of(c)):
+				realm_roads.clear_in.callv(d)
 		_city(int(c["id"]), c)
 	for id in towns.keys():
 		if not seen.has(id):
@@ -333,15 +344,6 @@ func building_at() -> String:
 	return "town %d at %s %.1f s ago, %d queued" % [_raising_id, _step_where, (Time.get_ticks_usec() - _step_at) / 1e6, _queue.size()]
 
 
-## How many of the towns the world names stand, of how many: the loading screen's line while they rise.
-func standing() -> Vector2i:
-	var n := 0
-	for c in _cities:
-		if towns.has(int(c["id"])) and not _queue.has(int(c["id"])):
-			n += 1
-	return Vector2i(n, _cities.size())
-
-
 ## The towns in view standing, with their life set up: what the loading screen waits for (supervisor, Mac 10:42: the
 ## card stayed up 10.5 minutes after the towns in view were ready, waiting on every town in the realm). The towns
 ## off screen are raised after, nearest the lens first, on the play pot (ViewTier), as the lens streams them in.
@@ -424,8 +426,8 @@ func _raise(best: int, job: Dictionary) -> void:
 	if towns.has(best) and is_instance_valid(towns[best]["node"]):
 		await _edit(best, job)
 		return
-	var path := TownStore.path_of(best, terrain.terrain, _reign())
-	var from := TownStore.source(best, terrain.terrain, _reign())
+	var path := TownStore.path_of(TownStore.at_of(job["c"]), terrain.terrain, _reign())
+	var from := TownStore.source(TownStore.at_of(job["c"]), terrain.terrain, _reign())
 	var node: Node3D = null
 	if from != "" and TownStore.ask(from):
 		Engine.set_meta("stage", "towns.read")
@@ -435,20 +437,33 @@ func _raise(best: int, job: Dictionary) -> void:
 			got = TownStore.take(from)
 		if got is Node3D:
 			node = got
+			PerfTools.read("towns", node)  # the load inventory (perf_tools.gd)
+			if node.get_node_or_null("Occluders"):
+				PerfTools.read("occluders.town", node.get_node("Occluders"))
 			await _readied(node, job["c"], job["house"])
 			if _behind(node, job["c"]):
 				_queue[best] = {"c": job["c"], "house": job["house"], "sig": job["sig"]}  # caught up at once: no 'was', so what it adds stands
 	if node == null:
+		var restoring := _opening_ids.has(int(job["c"].get("id", -1))) and not job.has("was")  # a town of the opening with no file: the bake missed it
+		var why := "town %s" % job["c"].get("name", job["c"].get("id", ""))
+		WorldStore.made("town", restoring, why)
 		node = await _build_town(job["c"], job["house"])
+		preload("res://scripts/walls.gd").lay(self, node, job["house"])  # its wall, part of its layout: kept in its file
+		WorldStore.made("towns", restoring, why, node)  # the load inventory: its layout (town_layout.gd) and its occluder worked out live
+		WorldStore.made("town_layout", restoring, why, node)
 		await _occlude(node)
+		if node.get_node_or_null("Occluders"):
+			WorldStore.made("occluders.town", restoring, why, node.get_node("Occluders"))
 		await _pace()  # the town packed for its file its own step (build@last: what is left after this pace)
-		await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)
+		if TownStore.keeps(_reign()):
+			await TownStore.save(node, path)  # off the tree: packed on a worker (town_store.gd)
 	var pt0 := Time.get_ticks_usec()
 	PerfTools.add("build@last", pt0 - _step_at)  # the build's last step, after its last _pace
 	Engine.set_meta("stage", "towns.add")  # each step after the paced build named, for the slow-frame log (perf_tools.gd)
 	add_child(node)
 	towns[best] = {"node": node, "signature": job["sig"], "data": job["c"], "path": String(node.get_meta("kept_file", ""))}
 	_watch(best, node)
+	get_tree().call_group(&"host_views", &"town_stood", node)  # a host standing on its ground goes outside its walls
 	PerfTools.add("towns.add", Time.get_ticks_usec() - pt0)
 	await _pace()  # its life, its season and its colours each their own step on the pot (a kept town's whole finish was one frame)
 	pt0 = Time.get_ticks_usec()
@@ -517,7 +532,7 @@ func _edit(best: int, job: Dictionary) -> void:
 	var pt0 := Time.get_ticks_usec()
 	PerfTools.add("build@last", pt0 - _step_at)
 	Engine.set_meta("stage", "towns.grow")
-	var path := TownStore.path_of(best, terrain.terrain, _reign())
+	var path := TownStore.path_of(TownStore.at_of(job["c"]), terrain.terrain, _reign())
 	if is_instance_valid(standing):
 		if grew:
 			_add_on(standing, add)
@@ -536,7 +551,7 @@ func _edit(best: int, job: Dictionary) -> void:
 	_graded_at = Time.get_ticks_msec()
 	if grew:
 		terrain.commit_grading()  # only its new plots' ground
-	if grew and is_instance_valid(standing) and not (Kept.baking and FileAccess.file_exists(path)):
+	if grew and is_instance_valid(standing) and TownStore.keeps(_reign()) and not (Kept.baking and FileAccess.file_exists(path)):
 		standing.set_meta("edition", int(standing.get_meta("edition", 0)) + 1)
 		towns[best]["path"] = path
 		await TownStore.save(standing, path, true)  # its layout only: never its life, dressing or a fire's shell
@@ -796,7 +811,8 @@ func _footprint_rect(root: Node3D, at: Vector3, size: Vector2, rot: float, top :
 ## oblique a town's houses hide the people, props and stalls behind them, and Godot culled none; project.godot
 ## rendering/occlusion_culling): one OccluderInstance3D a town, a prism inside each building that stands high enough
 ## (its footprint drawn in toward its middle by towns.json occlude.inset, up to occlude.height of its roof's height
-## over its ground), not the castle's (its walls ring an open bailey), made as the town is raised, so it is kept in the
+## over its ground), not the castle's (its walls ring an open bailey: its curtain, towers and keep get boxes of their own,
+## occluders.gd), made as the town is raised, so it is kept in the
 ## town's file. Drawn small, inside the walls, so nothing pops. A batch is culled whole: the win is on bodies and props.
 ## `standing`: the town a grown town's additions (`root`, _grow_town) go onto, where its castle stands.
 func _occlude(root: Node3D, standing: Node3D = null) -> void:
@@ -849,6 +865,10 @@ func _occlude(root: Node3D, standing: Node3D = null) -> void:
 			idx.append_array(PackedInt32Array([a, b, a + 1, b, b + 1, a + 1]))  # a side
 		for j in range(1, n - 1):
 			idx.append_array(PackedInt32Array([first + 1, first + j * 2 + 1, first + (j + 1) * 2 + 1]))  # the top
+	if castle:
+		var walls: Array = preload("res://scripts/occluders.gd").castle(castle, verts.size())  # its curtain, towers and keep, never its yard
+		verts.append_array(walls[0])
+		idx.append_array(walls[1])
 	if verts.is_empty():
 		return
 	var occ := ArrayOccluder3D.new()
@@ -1181,7 +1201,9 @@ func _square_trees(root: Node3D, center: Vector3, square_r: float, ways: Array, 
 var _imprint: Array = []
 func world(op: String, args: Array) -> void:
 	_imprint.append([op, args])
+	TownGround.writer = Vector2i(floori(_center.x / terrain.TILE), floori(_center.z / terrain.TILE))  # whose mark (town_ground.gd note)
 	_mark(op, args)
+	TownGround.writer = Vector2i(-1, -1)
 
 
 func _mark(op: String, args: Array) -> void:
@@ -1205,18 +1227,45 @@ func _mark(op: String, args: Array) -> void:
 
 ## A town's marks on the world (world), made again for a town read back from disk, a few a step on the frame's pot
 ## (_pace: a big town's hundreds of marks, its fires and its colours were one frame, resume.towns ~2 s in 10 s of play);
-## the ground is redrawn as a raised town's is (_raise's grading step).
-func imprint(root: Node3D) -> void:
-	for e in root.get_meta("imprint", []):
+## the ground is redrawn as a raised town's is (_raise's grading step). Only the marks not laid with the land: a baked
+## town standing when the land formed has its ground laid from the bake (town_ground.gd, keep_ground) and its fellings
+## in the kept woods, so read back at tile `at` it replays none, and one grown in a reign only what it added.
+func imprint(root: Node3D, at := Vector2i(-1, -1)) -> void:
+	var marks: Array = root.get_meta("imprint", [])
+	for e in marks.slice(TownGround.laid(terrain.land_key(), at, marks)):
+		TownGround.writer = Vector2i(floori(root.position.x / terrain.TILE), floori(root.position.z / terrain.TILE))  # whose mark (town_ground.gd note)
 		_mark(String(e[0]), e[1])
+		TownGround.writer = Vector2i(-1, -1)
+		WorldStore.built("imprint")  # built at load, not read from the bake (tools/load_builds_probe.gd)
 		await _pace()
+
+
+## The bake's (tools/bake.gd, wherever it stands towns): each standing town's ground, the heights it levelled and the
+## ground it wore, kept beside its town file with its marks (town_ground.gd). What was kept, said.
+func keep_ground() -> String:
+	var by_tile := {}
+	for id in towns:
+		var t: Dictionary = towns[id]
+		if is_instance_valid(t["node"]):
+			by_tile[TownStore.at_of(t["data"])] = ((t["node"] as Node).get_meta("imprint", []) as Array).duplicate(true)
+	var l3: Node3D = terrain.land3d
+	var data = l3.land.data if l3 and l3.get("land") else null
+	var raw: Image = l3._control_kept(l3.control_path(terrain), terrain) if data else null
+	var now: Image = null
+	if data and raw:
+		now = data.layered_to_image(Terrain3DRegion.TYPE_CONTROL)
+		now = now.get_region(Rect2i(Vector2i.ZERO, raw.get_size())) if now and now.get_width() >= raw.get_width() and now.get_height() >= raw.get_height() else null
+	return TownGround.keep(terrain.terrain, by_tile, terrain.land, terrain.get("_graded_k"), raw, now)
+
+
+const TownGround := preload("res://scripts/town_ground.gd")  # each baked town's ground, laid with the land
 
 
 ## A town read back from its file made ready to stand, off the tree, step by step on the pot: its marks on the world,
 ## its flames and smoke (never kept in the file: _kindle) and whoever holds it now (the file is kept by its shape alone).
 func _readied(node: Node3D, c: Dictionary, house: Dictionary) -> void:
 	_step_at = Time.get_ticks_usec()  # the read waited frames; this frame's step starts now
-	await imprint(node)
+	await imprint(node, TownStore.at_of(c))
 	relight(node)
 	await _pace()
 	_reown(node, c, house)
@@ -1399,7 +1448,7 @@ func _holds_wall(root: Node3D) -> bool:
 	return (dmg.get("walls", []) as Array).any(func(w: Variant) -> bool: return w is Dictionary and float((w as Dictionary).get("wear", 0.0)) > 0.0)
 
 
-## The town's stone wall round its edge, in place of the palisade: planned here (meta town_wall), built by walls.gd (towns.json town_wall; 01-town: the town wall in
+## The town's stone wall round its edge, in place of the palisade: planned here (meta town_wall), laid with the town (walls.gd lay) (towns.json town_wall; 01-town: the town wall in
 ## the distance, its towers with red cones and its arched gate): the castle's curtain in 2 m bays along the edge's
 ## outline, a round tower at each turn of it (round 9: towers every 36 m crowded it), a gatehouse (castle_builder.gd
 ## town_gate) where each main road runs out, and a gap where a lane does; never over water or into the castle.
@@ -2432,16 +2481,35 @@ static func cell_of(at: Vector3) -> Vector2i:
 	return Vector2i(floori(at.x / BATCH_CELL), floori(at.z / BATCH_CELL))
 
 
+## A town's small things (detail kinds that are nobody's home: barrels, crates, goods, yard clutter) batched by a
+## wider cell than its buildings (towns.json prop_cell, town-local units). 2026-12-03, Kingsmere: 2445 draw calls a frame
+## for a GPU 6% busy and a main thread at 146 ms; each batch is a draw (one a surface, again in the depth pass), and a
+## prop kind with a copy or two in each 12-unit cell drew a batch a cell. A 24 cell is a quarter of those batches. A
+## batch's draw distance is measured from its box's middle, so its reach grows by the half-diagonal the cell gained:
+## nothing goes sooner than it did (a few more far triangles, which the idle GPU takes). Homes keep BATCH_CELL: their
+## place in their cell's batch is what fire.gd and _hide_home hide a house by.
+static var PROP_CELL: float = maxf(Data.num("towns", "prop_cell", 24.0), BATCH_CELL)
+static func prop_cell_of(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / PROP_CELL), floori(at.z / PROP_CELL))
+static var PROP_REACH_ADD: float = (PROP_CELL - BATCH_CELL) * 0.7072  # the half-diagonal the wider cell gained
+
+
 func _flush(root: Node3D) -> void:
 	var raw := {}  # every copy as placed, by batch key: what a town that grows lays its new copies beside (_grow_town)
 	var in_cell := {}  # kind -> {its copy's place among the kind's: its place in its cell's batch}
+	var home_kinds := {}  # kinds someone lives in: always by BATCH_CELL (their place in their cell's batch is the house)
+	for h in root.get_meta("homes", []):
+		if (h as Array).size() >= 4:
+			home_kinds[String(h[3])] = true
 	for key: String in _batch:
 		var kind := key.get_slice("@", 0)
 		var xfs: Array = _batch[key]
 		raw[key] = xfs.duplicate()
+		var wide := is_detail(kind) and not home_kinds.has(kind)  # a prop: the wider cell (PROP_CELL)
 		var cells := {}  # cell -> the places of its copies among the kind's
 		for i in xfs.size():
-			(cells.get_or_add(cell_of((xfs[i] as Transform3D).origin), []) as Array).append(i)
+			var o: Vector3 = (xfs[i] as Transform3D).origin
+			(cells.get_or_add(prop_cell_of(o) if wide else cell_of(o), []) as Array).append(i)
 		if key == kind:
 			in_cell[kind] = {}
 		for cell: Vector2i in cells:
@@ -2454,8 +2522,11 @@ func _flush(root: Node3D) -> void:
 			for part in Real.parts(kind):
 				var mmi := Batch.make("", part[0], cx.map(func(x: Transform3D) -> Transform3D: return x * part[1]))
 				mmi.set_meta("kind", kind)  # which kit model it batches (fire.gd finds a burnt house's place in it)
-				mmi.set_meta("cell", cell)  # which cell of the town (cell_of): a home's batch is its cell's
-				if is_detail(kind):
+				mmi.set_meta("cell", cell)  # which cell of the town (cell_of; a prop's prop_cell_of): a home's batch is its cell's
+				if wide:
+					mmi.set_meta("prop_cell", true)  # its cell counted in PROP_CELL, never compared with cell_of
+					detail(mmi, _reach_for(kind) + PROP_REACH_ADD)  # a prop, cart or stall: gone by the far tier, faded, never sooner than in its 12 cell
+				elif is_detail(kind):
 					detail(mmi, _reach_for(kind))  # a prop, cart or stall: gone by the far tier, faded
 				else:
 					_fade_beyond(mmi, _reach_for(kind))
@@ -2543,9 +2614,7 @@ static func is_detail(kind: String) -> bool:
 
 
 func _fade_beyond(g: GeometryInstance3D, end: float) -> void:
-	g.visibility_range_end = end
-	g.visibility_range_end_margin = end * 0.15
-	g.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	preload("res://scripts/fade.gd").out(g, end)  # fades, never pops
 
 
 func _ground_y(center: Vector3, off: Vector3) -> float:
@@ -2662,7 +2731,7 @@ func _build_town(c: Dictionary, house: Dictionary) -> Node3D:
 	var buildings: Array = c["buildings"]
 	root.set_meta("buildings", buildings)  # what the square shows of them (a market's extra stalls)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(c["id"]) * 7919
+	rng.seed = hash(TownStore.at_of(c)) * 7919  # by its tile: the same town in every game
 	var color := preload("res://scripts/heraldry.gd").colour(house, Color.GRAY, "#888888")
 	_house = house
 	_rank = town_rank(bool(c.get("capital", false)), bool(house.get("crown", false)), size, c.get("family") is String)
@@ -2956,8 +3025,8 @@ func _smoke(root: Node3D, pos: Vector3, door := Vector3.INF) -> void:
 
 
 func _make_smoke(root: Node3D, pos: Vector3, door := Vector3.INF) -> void:
-	# A thread of chimney smoke on the GPU (particles.gd chimney: built once, copied): a town has a dozen hearths.
-	var gpu := preload("res://scripts/particles.gd").chimney({}, smoke_material())
+	# A thread of chimney smoke on the GPU (hearths.gd chimney: styled once, copied, one shared look): a town has a dozen hearths.
+	var gpu := preload("res://scripts/hearths.gd").chimney()
 	gpu.position = pos
 	if door != Vector3.INF:
 		gpu.set_meta("door", door)  # town-local doorstep of the house it rises from

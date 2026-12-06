@@ -1,5 +1,6 @@
 extends Node3D
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const WorldStore := preload("res://scripts/world_store.gd")  # what is built instead of restored, named in one inventory
 ## Builds the 3D land from Freeciv's tile map: a smooth heightfield coloured by
 ## terrain, a sea plane, the wild plants and woods (vegetation.gd, forest.gd), the realm map
 ## (political_overlay.gd) and the overland paths (land_paths.gd).
@@ -27,6 +28,11 @@ const COLOR := {
 var width := 0
 var height := 0
 var terrain: Array = []  # terrain name per tile, row-major
+# The same names packed (tile_at reads these): a typed array with no Variant boxing a read (2026-12-03 play profile:
+# tile_at 3.8 ms a frame over 3935 calls). `terrain` stays the Array it was, as land_key hashes it.
+var _tiles := PackedStringArray()
+var _w1 := -1  # width - 1, height - 1: tile_at's clamps
+var _h1 := -1
 var _noise := FastNoiseLite.new()
 
 
@@ -38,9 +44,13 @@ func build(map: Dictionary) -> void:
 	terrain.fill("Ocean")
 	for t in map["tiles"]:
 		terrain[int(t[1]) * width + int(t[0])] = String(t[2]).split("|")[0]
+	_tiles = PackedStringArray(terrain)
+	_w1 = width - 1
+	_h1 = height - 1
 	_noise.seed = 7
 	_noise.frequency = 0.08
 	_land_key = str(hash([width, height, terrain, land.get_size() if land else Vector2i.ZERO]))
+	await _lay_town_ground()  # the standing towns' levelled plots, baked (town_ground.gd): drawn with the land, never replayed
 	# Built in stages with a frame between each, so the window keeps answering
 	# the system while the realm forms (no spinning cursor).
 	built = false
@@ -94,11 +104,9 @@ func refresh_terrain(map: Dictionary) -> void:
 
 
 func tile_at(x: int, y: int) -> String:
-	if terrain.is_empty():
+	if _tiles.is_empty():
 		return ""  # no map yet, or cleared for a new chronicle
-	x = clampi(x, 0, width - 1)
-	y = clampi(y, 0, height - 1)
-	return terrain[y * width + x]
+	return _tiles[(0 if y < 0 else (_h1 if y > _h1 else y)) * width + (0 if x < 0 else (_w1 if x > _w1 else x))]
 
 
 func world_pos(tx: float, ty: float) -> Vector3:
@@ -307,6 +315,7 @@ func flatten(at: Vector3, size: Vector2, yaw: float, h: float, margin := 0.35, m
 			_graded_k[i] = k
 			var v := lerpf(old, h, k)
 			land.set_pixel(x, z, Color(v, 0, 0, 1))
+			TownGround.note(i)  # the marking town's own levelling (town_ground.gd: kept as its ground by the bake)
 			if data:
 				data.set_height(Vector3(x / per, 0, z / per), v)
 	var area := Rect2(at.x - reach, at.z - reach, reach * 2.0, reach * 2.0)
@@ -340,6 +349,42 @@ func _ungraded_at(wx: float, wz: float) -> float:
 	var top := lerpf(_ungraded[z0 * w + x0], _ungraded[z0 * w + x0 + 1], x - x0)
 	var bottom := lerpf(_ungraded[(z0 + 1) * w + x0], _ungraded[(z0 + 1) * w + x0 + 1], x - x0)
 	return lerpf(top, bottom, z - z0)
+
+
+## The heights the towns standing in the reign levelled (flatten), as the bake kept them town by town (town_ground.gd),
+## laid into the land before it is drawn, with how strongly each pixel was levelled: a town read back over them levels
+## nothing again, and one raised later measures on the land before any levelling, as it would have. The towns standing
+## are the world's (the store's cities): a moment's wait for the first /world when the map came first; none without a
+## store (the bake's bare land).
+func _lay_town_ground() -> void:
+	var st: Node = Awareness.store()
+	if st == null or land == null:
+		return
+	var t0 := Time.get_ticks_msec()
+	while is_instance_valid(st) and st.rec("cities") == null and Time.get_ticks_msec() - t0 < 10000:
+		await PerfTools.next_frame(&"terrain:cities")
+	if not is_instance_valid(st):
+		return
+	var ats := []
+	for c in st.rec("cities", []):
+		ats.append(Vector2i(int(c.get("x", -1)), int(c.get("y", -1))))
+	var d := TownGround.lay(_land_key, terrain, ats, land.get_width(), land.get_height())
+	var idx: PackedInt32Array = d["h_idx"]
+	if idx.is_empty():
+		return
+	var hs := land.get_data().to_float32_array()
+	_ungraded = hs.duplicate()
+	_graded_k = PackedFloat32Array()
+	_graded_k.resize(hs.size())
+	var val: PackedFloat32Array = d["h_val"]
+	var k: PackedFloat32Array = d["h_k"]
+	for j2 in idx.size():
+		hs[idx[j2]] = val[j2]
+		_graded_k[idx[j2]] = k[j2]
+	land = Image.create_from_data(land.get_width(), land.get_height(), false, Image.FORMAT_RF, hs.to_byte_array())
+
+
+const TownGround := preload("res://scripts/town_ground.gd")
 
 
 ## Pushes graded ground to Terrain3D once a town is laid out.
@@ -401,8 +446,20 @@ func _load_land(info) -> void:
 		return
 	land = Image.create_from_data(w, h, false, Image.FORMAT_RF, bytes)
 	land_per_unit = int(info.get("perUnit", 4))
-	if ResourceLoader.exists(RIVER_MASK):
+	river_mask = null
+	_river = PackedByteArray()
+	# The river bytes come from the bake (2026-12-03, Mac: "everything that can be computed at build time is"): the mask
+	# read, decompressed and turned to one byte a pixel once by tools/bake.gd and kept (kept.gd), so a load reads one
+	# small file instead of the texture and its conversion. Made and kept here when not baked.
+	var kept := _rivers_path(info)
+	if not (Kept.has(kept) and _read_rivers(kept)) and ResourceLoader.exists(RIVER_MASK):
+		WorldStore.built("rivers.mask")  # the load inventory (perf_tools.gd)
 		river_mask = (load(RIVER_MASK) as Texture2D).get_image()
+		_pack_rivers()
+		river_mask = Image.create_from_data(_rw, _rh, false, Image.FORMAT_R8, _river)  # as a read-back gives it
+		Kept.keep_bytes(kept, var_to_bytes([_rw, _rh, _river.size(), _river.compress(FileAccess.COMPRESSION_ZSTD)]))
+	if not _river.is_empty():
+		_wet_bytes()
 	_terrace()
 
 
@@ -442,15 +499,77 @@ func _terrace() -> void:
 ## at the land's resolution (bridge/tools/azgaar_rivers.py).
 const RIVER_MASK := "res://assets/maps/rivers-mask.png"
 var river_mask: Image
+# The mask's red byte per pixel (row-major) and its size, read once at load: river_near and in_river index it instead
+# of Image.get_pixel, which made a Color a call (2026-12-03 play profile: river_near 3.4 ms over 2612 calls, in_river
+# 6.1 ms in all). `_wet_from`: the least byte in_river counts as water (ground.json rivers.water against the same
+# reading river_near gives), so in_river is one compare.
+var _river := PackedByteArray()
+var _rw := 0
+var _rh := 0
+var _wet_from := 256
+
+
+func _pack_rivers() -> void:
+	var img := river_mask
+	if img.is_compressed():
+		img = img.duplicate()
+		img.decompress()
+	if img.get_format() != Image.FORMAT_L8 and img.get_format() != Image.FORMAT_R8:
+		img = img.duplicate()
+		img.convert(Image.FORMAT_R8)  # keeps the red channel (L8 would average the three)
+	_river = img.get_data()
+	_rw = img.get_width()
+	_rh = img.get_height()
+	if _river.size() != _rw * _rh:  # not one byte a pixel: read it the slow way, once
+		_river.resize(_rw * _rh)
+		for z in _rh:
+			for x in _rw:
+				_river[z * _rw + x] = river_mask.get_pixel(x, z).r8
+
+
+## Where the river bytes for this land are kept: by the land's file and size (the mask is drawn for it). The mask's own
+## date in the player's copy's name, as terrain.tiled does: a repainted mask is read again, never served stale; the
+## baked copy is made from the mask it ships with (a repainted mask in an export needs a kept.json bump).
+func _rivers_path(info: Dictionary) -> String:
+	return Kept.path("land", "rivers_" + str([String(info.get("file", "")).get_file(), int(info["w"]), int(info["h"]), ""]).md5_text().substr(0, 16), "bin")  # one key, the bake's (a source's date made a dev run miss it)
+
+
+## The kept river bytes read back into _river and river_mask (one byte a pixel, R8). False when the file is not whole.
+func _read_rivers(path: String) -> bool:
+	var got: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path))
+	if not (got is Array) or (got as Array).size() != 4:
+		return false
+	var bytes: PackedByteArray = (got[3] as PackedByteArray).decompress(int(got[2]), FileAccess.COMPRESSION_ZSTD)
+	if bytes.size() != int(got[0]) * int(got[1]) or bytes.is_empty():
+		return false
+	_rw = int(got[0])
+	_rh = int(got[1])
+	_river = bytes
+	river_mask = Image.create_from_data(_rw, _rh, false, Image.FORMAT_R8, _river)
+	return true
+
+
+## _wet_from from ground.json rivers.water: the least byte in_river counts as water.
+func _wet_bytes() -> void:
+	_water = Data.num("ground", "rivers.water", 0.9)
+	_wet_from = 256
+	for v in 256:
+		if (1.0 if v == 255 else v / 255.0) >= _water:
+			_wet_from = v
+			break
 
 
 ## Whether `(wx, wz)` lies in a river's water as rivers.gd draws it. The mask's 255 core is only the inner 0.85 of the
 ## channel (bridge/tools/azgaar_rivers.py): the drawn water runs to the bank, where the mask reads 230-254 (river
 ## footing probe, Mac 2026-11-15: men and a regiment's block stood on the water's edge). ground.json rivers.water.
 func in_river(wx: float, wz: float) -> bool:
-	if _water < 0.0:
-		_water = Data.num("ground", "rivers.water", 0.9)
-	return river_near(wx, wz) >= _water
+	if _river.is_empty():
+		return false  # no mask: river_near reads 0, under any water reading
+	var x := int(wx * land_per_unit)
+	var z := int(wz * land_per_unit)
+	x = 0 if x < 0 else (_rw - 1 if x >= _rw else x)
+	z = 0 if z < 0 else (_rh - 1 if z >= _rh else z)
+	return _river[z * _rw + x] >= _wet_from
 
 
 var _water := -1.0  # ground.json rivers.water, read once
@@ -458,12 +577,13 @@ var _water := -1.0  # ground.json rivers.water, read once
 
 ## 1 in a river's water, falling to 0 a few units from its edge.
 func river_near(wx: float, wz: float) -> float:
-	if river_mask == null:
+	if _river.is_empty():
 		return 0.0
-	var x := clampi(int(wx * land_per_unit), 0, river_mask.get_width() - 1)
-	var z := clampi(int(wz * land_per_unit), 0, river_mask.get_height() - 1)
-	var v := river_mask.get_pixel(x, z).r8
-	return 1.0 if v == 255 else v / 255.0
+	var x := int(wx * land_per_unit)
+	var z := int(wz * land_per_unit)
+	x = 0 if x < 0 else (_rw - 1 if x >= _rw else x)
+	z = 0 if z < 0 else (_rh - 1 if z >= _rh else z)
+	return _river[z * _rw + x] / 255.0
 
 
 func _land_height(wx: float, wz: float) -> float:
@@ -822,6 +942,7 @@ func _build_sea() -> void:
 	ocean.far_edge = 2000
 	ocean.material = mat
 	ocean.position = Vector3(width * TILE / 2, SEA_LEVEL, height * TILE / 2)
+	PerfTools.live("sea", ocean)  # a shader's water, never baked (the load inventory, perf_tools.gd)
 	add_child(ocean)
 	# Water casts no shadow: the rings were drawn again into every shadow band.
 	_no_shadows.call_deferred(ocean)
@@ -839,6 +960,7 @@ func _build_sea() -> void:
 ## past its edge nothing, so the sky's own colour showed through the water as a pale panel with a straight edge.
 ## One large dark plane just under the deepest floor gives the open sea the same deep water everywhere.
 func _build_sea_floor() -> void:
+	PerfTools.live("sea.floor", self)  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	var f: Variant = preload("res://scripts/data.gd").value("look", "sea.floor", {})
 	if not (f is Dictionary) or not bool((f as Dictionary).get("on", true)):
 		return
@@ -960,12 +1082,14 @@ func _plant() -> void:
 	var key := land_key()
 	if not (Chunks.kept("wild", key) and (forest == null or (Chunks.kept("woods", key) and Chunks.kept("woods_far", key)))):
 		var t0 := Time.get_ticks_msec()
+		WorldStore.built("vegetation")  # laid out live, not read from the bake (the load inventory, perf_tools.gd)
 		var made: Dictionary = vegetation.make()
 		Chunks.keep("wild", key, made["cells"])
 		if forest:
+			WorldStore.built("forest")
 			var woods: Dictionary = forest.make(made["pines"])
 			Chunks.keep("woods", key, woods["near"])
-			Chunks.keep("woods_far", key, woods["far"], woods["sight"])
+			Chunks.keep("woods_far", key, woods["far"], woods["sight"], self)  # the far woods always stand: they carry the land's occluders (hills hide what is behind them)
 		print_verbose("WOODS laid out and kept for this land, %d ms" % (Time.get_ticks_msec() - t0))
 	vegetation.start(key)
 	if forest:
@@ -1058,17 +1182,27 @@ static var PAINT_SNOW: float = preload("res://scripts/data.gd").num("ground", "w
 var _painted: Array = []
 var _paint_snow := 0.0
 func paint_snow(v: float) -> void:
+	if v == _paint_snow:
+		return  # every decal already shows this cover
 	_paint_snow = v
 	var keep: Array = []
+	var k := 1.0 - PAINT_SNOW * v
 	for d in _painted:
 		if is_instance_valid(d):
-			_snow_one(d)
+			var dec := d as Decal
+			if not dec.has_meta("mix"):
+				dec.set_meta("mix", dec.albedo_mix)
+			dec.albedo_mix = float(dec.get_meta("mix")) * k
 			keep.append(d)
 	_painted = keep
 
 
+## A decal just painted given the snow's cover. With no snow lying its own mix stands as its caller set it, so nothing
+## is done: the mix is kept (meta "mix") the first time snow thins it (paint_snow), the same value it would have kept
+## here (2026-12-03 play profile: _snow_one 2.1 ms over 956 calls, a town's decals painted in one frame, mostly
+## outside winter).
 func _snow_one(d: Variant) -> void:
-	if not is_instance_valid(d):
+	if _paint_snow == 0.0 or not is_instance_valid(d):
 		return
 	var dec := d as Decal
 	if not dec.has_meta("mix"):
@@ -1121,13 +1255,15 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# first appearance, and a kept town points at the file rather than carrying the pixels (22 MB a town).
 	# The source's own date in the player's copy's name: a repainted texture is made again, never served stale. The
 	# game's baked copy is made from the art it ships with, which an export can't date (its source isn't in it).
-	var dated := "" if Kept.baking or OS.has_feature("template") else str(FileAccess.get_modified_time(path))
-	var cached := Kept.path("tiled", (key + dated).md5_text())
+	# One key, the bake's and play's alike (world_store.gd): a repainted source is a rebake, never a second copy made in
+	# play (a dev run's key carried the source's date and never found the bake's: 4 tiled textures built per load).
+	var cached := Kept.path("tiled", key.md5_text())
 	if Kept.has(cached):
 		var kept := load(cached) as Texture2D  # kept_texture.gd: drawn from the pixels the file holds
 		if kept:
 			_tiled[key] = kept
 			return kept
+	preload("res://scripts/world_store.gd").built("tiled", key)  # tiled in play: the bake's copy is missing (world_store.gd)
 	var N := clampi(TILED_MOST / maxi(nx, ny), 32, 256)
 	var fscale := 256.0 / N  # the edges' noise is sized for 256 pixels a copy: the same on the ground at any N
 	var src := _source_image(path)

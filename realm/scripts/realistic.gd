@@ -239,7 +239,18 @@ static var _cache := {}
 ## A fresh instance of a kit model at real scale, or null if it isn't there.
 static func make(name: String) -> Node3D:
 	var t := _template(name)
-	return t["scene"].instantiate() if t else null
+	return _scene(t).instantiate() if t else null
+
+
+## A model's scene, packed from its kept root the first time one is made (_finish keeps the root unpacked).
+static func _scene(t: Dictionary) -> PackedScene:
+	if not t.has("scene"):
+		var scene := PackedScene.new()
+		scene.pack(t["root"])
+		(t["root"] as Node).free()
+		t.erase("root")
+		t["scene"] = scene
+	return t["scene"]
 
 
 ## The model's footprint in game units (x across, y deep) at real scale.
@@ -422,7 +433,7 @@ static func warm() -> void:
 			continue
 		var path := String(_model[n])
 		if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
-			ResourceLoader.load_threaded_request(path)
+			Loader.request(path)
 	_merge_ahead()
 
 
@@ -434,7 +445,7 @@ static func _is_kept(name: String) -> bool:
 ## Whether a kept model's files are read on the loader's threads (its whole and its low), so _finish never blocks.
 static func _kept_loaded(name: String) -> bool:
 	for path in [_kept(name), _kept(name, "low")]:
-		if FileAccess.file_exists(path) and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if FileAccess.file_exists(path) and Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			return false
 	return true
 
@@ -452,7 +463,7 @@ static func _merge_ahead() -> void:
 		if not BUILT.has(n):
 			if not ResourceLoader.exists(path):
 				continue
-			while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			while Loader.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				await PerfTools.next_frame(&"realistic:435")
 		if not (_cache.has(n) or _pending.has(n)):
 			_begin(n)
@@ -510,11 +521,13 @@ static func _begin(name: String, whole := false) -> bool:
 	if not whole and FileAccess.file_exists(_kept(name)) and FileAccess.file_exists(_kept_meta(name)):
 		var m: Variant = bytes_to_var(FileAccess.get_file_as_bytes(_kept_meta(name)))
 		if m is Array and (m as Array).size() == 3:
-			ResourceLoader.load_threaded_request(_kept(name))
+			Loader.request(_kept(name))
 			if FileAccess.file_exists(_kept(name, "low")):
-				ResourceLoader.load_threaded_request(_kept(name, "low"))
+				Loader.request(_kept(name, "low"))
 			_pending[name] = {"task": -1, "out": ["kept"], "root": null, "parts": [], "k": float(m[0]), "box": m[1], "frame": m[2]}
 			return true
+	if not whole:
+		preload("res://scripts/world_store.gd").built("models", name)  # merged in play: the bake's copy is missing (world_store.gd)
 	var model: Node3D = _built(name) if BUILT.has(name) else (load(path) as PackedScene).instantiate()
 	still(model, path)  # a skinned figure stood in its pose as plain meshes (assets.json poses)
 	# Some kits carry things that don't belong in this age (cannon and shot).
@@ -581,11 +594,11 @@ static func _begin(name: String, whole := false) -> bool:
 		hlod["max_error"] = float(hlod.get("error_px", 1.0)) * 2.0 * tan(deg_to_rad(22.5)) * Data.num("camera", "view_tier.near_below", 18.0) / float(hlod.get("screen_px", 1600.0))
 		if FileAccess.file_exists(_kept(name)):
 			out = ["kept"]  # made in an earlier game: read on the loader's threads, never merged again
-			ResourceLoader.load_threaded_request(_kept(name))
+			Loader.request(_kept(name))
 			if FileAccess.file_exists(_kept(name, "low")):
-				ResourceLoader.load_threaded_request(_kept(name, "low"))
+				Loader.request(_kept(name, "low"))
 		else:
-			task = WorkerThreadPool.add_task(func():
+			task = preload("res://scripts/perf_tools.gd").task("realistic", func():
 				out[0] = _lods(by_mat, cut, budget)
 				out.append(_low(out[0], hlod)), false, "merge " + name)
 	_pending[name] = {"task": task, "out": out, "root": root, "parts": parts, "k": k, "box": box, "frame": built_frame}
@@ -602,11 +615,11 @@ static func _finish(name: String) -> Dictionary:
 	var root: Node3D = p["root"]
 	if root == null:
 		# Read back from its kept merge alone (_begin): built after all if the file would not load.
-		var got := ResourceLoader.load_threaded_get(_kept(name)) as ArrayMesh
+		var got := Loader.take(_kept(name)) as ArrayMesh
 		if got == null:
 			_begin(name, true)
 			return _finish(name)
-		p["out"] = [got, ResourceLoader.load_threaded_get(_kept(name, "low")) if FileAccess.file_exists(_kept(name, "low")) else null]
+		p["out"] = [got, Loader.take(_kept(name, "low")) if FileAccess.file_exists(_kept(name, "low")) else null]
 		root = Node3D.new()
 	var parts: Array = p["parts"]
 	var k: float = p["k"]
@@ -620,9 +633,9 @@ static func _finish(name: String) -> Dictionary:
 		merged = p["out"][0]
 		low = p["out"][1] as ArrayMesh
 	elif p["out"][0] is String:
-		merged = ResourceLoader.load_threaded_get(_kept(name)) as ArrayMesh
+		merged = Loader.take(_kept(name)) as ArrayMesh
 		if FileAccess.file_exists(_kept(name, "low")):
-			low = ResourceLoader.load_threaded_get(_kept(name, "low")) as ArrayMesh
+			low = Loader.take(_kept(name, "low")) as ArrayMesh
 	else:
 		var im: ImporterMesh = p["out"][0]
 		merged = im.get_mesh() if im else null  # the mesh handed to the renderer on the main thread
@@ -630,6 +643,8 @@ static func _finish(name: String) -> Dictionary:
 		low = low_im.get_mesh() if low_im else null
 		made = merged != null
 		plain = [im, low_im]
+		if merged:
+			MeshCpu.keep(merged, im)  # measured from its plain arrays (nav_ground), never read back from the renderer
 	if merged:
 		if not BUILT.has(name):
 			merged.set_meta("path", _path(name))  # its model's file: the one drawer (bulk.gd) draws its impostor far off
@@ -664,10 +679,9 @@ static func _finish(name: String) -> Dictionary:
 			Kept.keep(low, _kept(name, "low"), plain[1])
 	if merged and not FileAccess.file_exists(_kept_meta(name)):
 		Kept.keep_bytes(_kept_meta(name), var_to_bytes([k, box, built_frame]))  # what a launch needs to skip the build
-	var scene := PackedScene.new()
-	scene.pack(root)
-	root.free()
-	_cache[name] = {"scene": scene, "foot": Vector2(box.size.x, box.size.z) * k, "top": box.size.y * k, "parts": parts}
+	# Packed only when make() first asks (_scene): PackedScene.pack lists every mesh node's instance uniforms, a wait
+	# on the render thread for each part (2026-12-04 fl.log, towns._flush -> parts -> here); towns use parts alone.
+	_cache[name] = {"root": root, "foot": Vector2(box.size.x, box.size.z) * k, "top": box.size.y * k, "parts": parts}
 	return _cache[name]
 
 
@@ -1006,3 +1020,7 @@ static func _bounds(n: Node3D) -> AABB:
 		box = b if first else box.merge(b)
 		first = false
 	return box
+
+
+const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const MeshCpu := preload("res://scripts/mesh_cpu.gd")

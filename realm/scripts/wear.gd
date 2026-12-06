@@ -44,6 +44,17 @@ func _process(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").add("wear", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## The main thread only gathers and applies (Mac 2026-12-03: no calculations on the main thread; wear was up to 73 ms
+## a frame): it reads where the people stand and what the realm says (hosts, gates, roads) into a list of wear to lay,
+## and a Jobs worker lays it into the patches' bytes (Pixels), grows them back and hands the changed patches back to
+## be uploaded. One job out at a time: the Pixels are the worker's while it is out, the main thread's images only
+## ever replaced whole from its result (wear_at reads those).
+var _px := Pixels.new()
+var _ops: Array = []  # wear waiting for the next job: [at] a footprint, [at, r, amount, hold] a soft brush
+var _out := false  # a job is out
+var _up_due := false  # the next job also grows a patch back and hands the changed patches back
+
+
 func _process_timed(delta: float) -> void:
 	_stamp_t += delta
 	_up_t += delta
@@ -59,13 +70,43 @@ func _process_timed(delta: float) -> void:
 				var id := p.get_instance_id()
 				var at := p.global_position
 				seen[id] = at
-				if _was.has(id) and Vector2(at.x - (_was[id] as Vector3).x, at.z - (_was[id] as Vector3).z).length() >= WALK and not _on_stone(at):
-					_stamp(at)
+				if _was.has(id) and Vector2(at.x - (_was[id] as Vector3).x, at.z - (_was[id] as Vector3).z).length() >= WALK:
+					_ops.append([at])
 		_was = seen
 	if _up_t >= UPLOAD:
 		_up_t = 0.0
 		_facts()
-		_upload()
+		_up_due = true
+	if not _out and (_up_due or not _ops.is_empty()):
+		_send()
+
+
+func _send() -> void:
+	var ops := _ops
+	_ops = []
+	var up := _up_due
+	_up_due = false
+	_out = true
+	var px := _px
+	var stone: Array = [] if STONE else _stone_list()
+	var cfg := {"step": STEP, "grow": GROW, "floor": float(ROADS.get("floor", 0.6))}
+	get_node("/root/Jobs").run(func() -> Dictionary: return px.lay(ops, stone, up, cfg), _landed, "wear")  # the Jobs autoload
+
+
+## A job's changed patches: a new one gets its decal, every one its image replaced whole and uploaded.
+func _landed(out: Dictionary) -> void:
+	_out = false
+	if not is_inside_tree():
+		return
+	var changed: Dictionary = out.get("changed", {})
+	for key: Vector2i in changed:
+		var img := Image.create_from_data(PX, PX, false, Image.FORMAT_LA8, changed[key])
+		var t: Dictionary = _tiles.get(key, {})
+		if t.is_empty():
+			_new_tile(key, img)
+		else:
+			t["img"] = img
+			(t["tex"] as ImageTexture).update(img)
 
 
 # --- the realm's own traffic: hosts and roads (ground.json wear.hosts, wear.roads) ------------------------------
@@ -151,39 +192,16 @@ func _facts() -> void:
 
 
 ## Wear along a segment, `half` units either side, soft at its edges; `hold` also raises the patch's floor there (a
-## road's verges stay worn: growing back stops at the floor).
+## road's verges stay worn: growing back stops at the floor). Laid by the next job.
 func _band(a: Vector3, b: Vector3, half: float, amount: float, hold: bool) -> void:
 	var n := maxi(1, ceili(a.distance_to(b) / maxf(half * 0.7, 0.1)))
 	for i in n + 1:
 		_brush(a.lerp(b, float(i) / n), half, amount / sqrt(float(n) * 0.2 + 1.0), hold)
 
 
-## Soft round wear, `r` units across its radius, strongest at its middle, never into laid stone.
+## Soft round wear, `r` units across its radius, strongest at its middle, never into laid stone. Laid by the next job.
 func _brush(at: Vector3, r: float, amount: float, hold := false) -> void:
-	if _on_stone(at):
-		return
-	var rp := maxi(1, int(r / TILE * PX))
-	for oy in range(-rp, rp + 1, 1):
-		for ox in range(-rp, rp + 1, 1):
-			var d := Vector2(ox, oy).length() / float(rp)
-			if d > 1.0:
-				continue
-			var p := at + Vector3(float(ox) / PX * TILE, 0.0, float(oy) / PX * TILE)
-			var key := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
-			var t: Dictionary = _tiles.get(key, {})
-			if t.is_empty():
-				t = _new_tile(key)
-			var x := clampi(int((p.x / TILE - key.x) * PX), 0, PX - 1)
-			var y := clampi(int((p.z / TILE - key.y) * PX), 0, PX - 1)
-			var k := amount * (1.0 - d * d)
-			var img: Image = t["img"]
-			var c := img.get_pixel(x, y)
-			c.a = minf(1.0, c.a + k)
-			img.set_pixel(x, y, c)
-			if hold:
-				var fl: PackedByteArray = t["floor"]
-				fl[y * PX + x] = maxi(fl[y * PX + x], int(minf(1.0, k * 2.0) * 255.0 * float(ROADS.get("floor", 0.6))))
-			t["dirty"] = true
+	_ops.append([at, r, amount, hold])
 
 
 ## How worn the ground is at a world point, 0..1 (snow tracks and mud read this).
@@ -196,76 +214,19 @@ func wear_at(at: Vector3) -> float:
 	return (_tiles[key]["img"] as Image).get_pixel(x, y).a
 
 
-func _stamp(at: Vector3) -> void:
-	var key := Vector2i(floori(at.x / TILE), floori(at.z / TILE))
-	var t: Dictionary = _tiles.get(key, {})
-	if t.is_empty():
-		t = _new_tile(key)
-	var img: Image = t["img"]  # the store itself: a stamp sets a few pixels, nothing is copied
-	var cx := int((at.x / TILE - key.x) * PX)
-	var cy := int((at.z / TILE - key.y) * PX)
-	# A footprint a pixel or two across, strongest in the middle.
-	for dy in range(-1, 2):
-		for dx in range(-1, 2):
-			var x := cx + dx
-			var y := cy + dy
-			if x < 0 or y < 0 or x >= PX or y >= PX:
-				continue
-			var c := img.get_pixel(x, y)
-			c.a = minf(1.0, c.a + STEP * (1.0 if dx == 0 and dy == 0 else 0.4))
-			img.set_pixel(x, y, c)
-	t["dirty"] = true
-
-
-## A patch's wear: luminance-alpha bytes (white, how worn), drawn tinted the earth's colour.
-func _new_tile(key: Vector2i) -> Dictionary:
-	var data := PackedByteArray()
-	data.resize(PX * PX * 2)
-	for i in PX * PX:
-		data[i * 2] = 255
-	var img := Image.create_from_data(PX, PX, false, Image.FORMAT_LA8, data)
+## A patch's decal (main thread, from a job's result): its image, white, how worn, drawn tinted the earth's colour.
+func _new_tile(key: Vector2i, img: Image) -> void:
 	var tex := ImageTexture.create_from_image(img)
 	var centre := Vector3((key.x + 0.5) * TILE, 0.0, (key.y + 0.5) * TILE)
 	centre.y = terrain.height_at(centre.x, centre.z) if terrain else 0.0
 	var decal: Decal = terrain.paint(self, tex, centre, Vector2(TILE, TILE), 0.0, COLOUR, 12.0, 120.0)
 	decal.sorting_offset = -2.0  # under the roads, the squares and their verges
-	var fl := PackedByteArray()
-	fl.resize(PX * PX)  # the least wear each pixel keeps (a road's verges, _brush hold)
-	var t := {"img": img, "tex": tex, "decal": decal, "dirty": false, "floor": fl}
-	_tiles[key] = t
-	_order.append(key)
-	return t
+	_tiles[key] = {"img": img, "tex": tex, "decal": decal}
 
 
-## Changed patches to the GPU; and one patch a time grows back a little (each patch every
-## few uploads), so the cost stays a few milliseconds whatever the town's size.
-var _order: Array[Vector2i] = []
-var _next := 0
-func _upload() -> void:
-	if GROW > 0.0 and not _order.is_empty():
-		_next = (_next + 1) % _order.size()
-		var t: Dictionary = _tiles[_order[_next]]
-		var img: Image = t["img"]
-		var data := img.get_data()  # one copy a turn
-		var less := int(GROW * 255.0 * _order.size()) + 1  # this patch's share of the growth since its last turn
-		var fl: PackedByteArray = t["floor"]
-		for i in range(1, data.size(), 2):
-			if data[i] > 0:
-				data[i] = maxi(fl[i >> 1], data[i] - less)
-		img.set_data(PX, PX, false, Image.FORMAT_LA8, data)
-		t["dirty"] = true
-	for key in _tiles:
-		var t: Dictionary = _tiles[key]
-		if t["dirty"]:
-			(t["tex"] as ImageTexture).update(t["img"])
-			t["dirty"] = false
-
-
-## Whether a world point lies on a town's laid stone (towns.gd _note_paved): no earth is worn into setts. The list is
-## read again every few seconds, as towns are built.
-func _on_stone(at: Vector3) -> bool:
-	if STONE:
-		return false
+## Each town's laid stone as [a, b, half] in the world (towns.gd _note_paved), read again every few seconds as towns
+## are built: handed to the job, which wears no earth into setts.
+func _stone_list() -> Array:
 	var now := Time.get_ticks_msec()
 	if _stone_t < 0 or now - _stone_t > 5000:
 		_stone_t = now
@@ -274,8 +235,109 @@ func _on_stone(at: Vector3) -> bool:
 			var o := Vector2((t as Node3D).global_position.x, (t as Node3D).global_position.z)
 			for p in (t as Node3D).get_meta("paved", []):
 				_stone.append([o + (p[0] as Vector2), o + (p[1] as Vector2), float(p[2])])
-	var q := Vector2(at.x, at.z)
-	for p in _stone:
-		if q.distance_to(Geometry2D.get_closest_point_to_segment(q, p[0], p[1])) <= float(p[2]):
-			return true
-	return false
+	return _stone
+
+
+## One patch's bytes, worker side: written in place through its own methods (a PackedByteArray read out of a
+## Dictionary is a copy, and writing that copy copied the whole patch for every pixel).
+class Patch extends RefCounted:
+	var data := PackedByteArray()  # luminance-alpha: white, how worn
+	var floor_ := PackedByteArray()  # the least wear each pixel keeps (a road's verges)
+	var dirty := true
+
+	func _init() -> void:
+		data.resize(PX * PX * 2)
+		for i in PX * PX:
+			data[i * 2] = 255
+		floor_.resize(PX * PX)
+
+	func add(x: int, y: int, k: float) -> void:
+		var i := (y * PX + x) * 2 + 1
+		data[i] = mini(255, data[i] + int(round(k * 255.0)))
+		dirty = true
+
+	func hold(x: int, y: int, v: int) -> void:
+		floor_[y * PX + x] = maxi(floor_[y * PX + x], v)
+
+	func grow(less: int) -> void:
+		for i in range(1, data.size(), 2):
+			if data[i] > 0:
+				data[i] = maxi(floor_[i >> 1], data[i] - less)
+		dirty = true
+
+
+## The wear's patches, laid on a Jobs worker (one job at a time owns them): footprints and brushes, a patch grown
+## back a little each upload, the changed patches handed back as copies.
+class Pixels extends RefCounted:
+	var tiles := {}  # Vector2i -> Patch
+	var order: Array[Vector2i] = []
+	var next := 0
+
+	func lay(ops: Array, stone: Array, up: bool, cfg: Dictionary) -> Dictionary:
+		for op: Array in ops:
+			var at: Vector3 = op[0]
+			if _on_stone(at, stone):
+				continue
+			if op.size() == 1:
+				_stamp(at, float(cfg["step"]))
+			else:
+				_brush(at, float(op[1]), float(op[2]), bool(op[3]), float(cfg["floor"]))
+		var changed := {}
+		if not up:
+			return {"changed": changed}
+		var grow := float(cfg["grow"])
+		if grow > 0.0 and not order.is_empty():
+			next = (next + 1) % order.size()
+			(tiles[order[next]] as Patch).grow(int(grow * 255.0 * order.size()) + 1)  # its share since its last turn
+		for key: Vector2i in tiles:
+			var t: Patch = tiles[key]
+			if t.dirty:
+				changed[key] = t.data.duplicate()
+				t.dirty = false
+		return {"changed": changed}
+
+	func _tile(key: Vector2i) -> Patch:
+		var t: Patch = tiles.get(key)
+		if t == null:
+			t = Patch.new()
+			tiles[key] = t
+			order.append(key)
+		return t
+
+	func _stamp(at: Vector3, step: float) -> void:
+		var key := Vector2i(floori(at.x / TILE), floori(at.z / TILE))
+		var t := _tile(key)
+		var cx := int((at.x / TILE - key.x) * PX)
+		var cy := int((at.z / TILE - key.y) * PX)
+		# A footprint a pixel or two across, strongest in the middle.
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var x := cx + dx
+				var y := cy + dy
+				if x < 0 or y < 0 or x >= PX or y >= PX:
+					continue
+				t.add(x, y, step * (1.0 if dx == 0 and dy == 0 else 0.4))
+
+	func _brush(at: Vector3, r: float, amount: float, hold: bool, floor_k: float) -> void:
+		var rp := maxi(1, int(r / TILE * PX))
+		for oy in range(-rp, rp + 1, 1):
+			for ox in range(-rp, rp + 1, 1):
+				var d := Vector2(ox, oy).length() / float(rp)
+				if d > 1.0:
+					continue
+				var p := at + Vector3(float(ox) / PX * TILE, 0.0, float(oy) / PX * TILE)
+				var key := Vector2i(floori(p.x / TILE), floori(p.z / TILE))
+				var t := _tile(key)
+				var x := clampi(int((p.x / TILE - key.x) * PX), 0, PX - 1)
+				var y := clampi(int((p.z / TILE - key.y) * PX), 0, PX - 1)
+				var k := amount * (1.0 - d * d)
+				t.add(x, y, k)
+				if hold:
+					t.hold(x, y, int(minf(1.0, k * 2.0) * 255.0 * floor_k))
+
+	static func _on_stone(at: Vector3, stone: Array) -> bool:
+		var q := Vector2(at.x, at.z)
+		for p in stone:
+			if q.distance_to(Geometry2D.get_closest_point_to_segment(q, p[0], p[1])) <= float(p[2]):
+				return true
+		return false

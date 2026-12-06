@@ -41,6 +41,8 @@ static func dress(root: Node3D, ground: Callable, seed: int, pace := Callable(),
 		var got := load(file)
 		if got != null and got.has_meta("placed"):
 			return await _lay(root, got.get_meta("placed"), got.get_meta("counts", {}), got.get_meta("fronts", []), pace)
+	if kept != "":
+		preload("res://scripts/world_store.gd").built("dressing", kept)  # laid out in play: the bake's layout is missing (world_store.gd)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed
 	var rank := float((Data.value("dressing", "rank", {}) as Dictionary).get(String(root.get_meta("rank", "village")), 0.5))
@@ -175,7 +177,7 @@ static func dress(root: Node3D, ground: Callable, seed: int, pace := Callable(),
 				return {}  # the town went meanwhile
 	# The castle's bailey lived in (dressing.json bailey; Mac: "the emptiness looks kinda weird", a lawn with scattered
 	# props): a training yard (dummies, weapon racks, a target), the stores' barrels, crates and sacks stacked by the
-	# wall, a wagon, the smith's anvil, buckets, banners by the gate and the keep. Each row [kit/model, across, toward
+	# wall, a wagon, the smith's anvil, buckets (its standards are castle_life.gd's, planted on poles). Each row [kit/model, across, toward
 	# the gate (shares of the castle's footprint, from its middle), turn (degrees, + the castle's), scale]; set on the
 	# ground as everything is, but not tested against the castle's footprint, which covers its whole yard.
 	var castle: Array = root.get_meta("castle_frame", [])
@@ -323,6 +325,7 @@ static func mesh_of(model: String) -> Array:
 	var kept := _kept(model)  # made once and kept in a file of its own: a kept town's dressing points at it
 	var m: ArrayMesh = load(kept) as ArrayMesh if Kept.has(kept) else null
 	if m == null and ResourceLoader.exists(path):
+		preload("res://scripts/world_store.gd").built("dressing.models", model)  # merged in play: the bake's copy is missing (world_store.gd)
 		if _builder == null:
 			_builder = preload("res://scripts/house_builder.gd").new()
 		m = _builder.bake_path(path)

@@ -22,6 +22,7 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 
 const Data := preload("res://scripts/data.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (spend_ok)
+const SceneCache := preload("res://scripts/scene_cache.gd")  # every body's file read ahead and held
 const Ground := preload("res://scripts/ground.gd")  # the one answer to where a body may stand
 const People := preload("res://scripts/people.gd")
 const Works := preload("res://scripts/works.gd")
@@ -934,6 +935,11 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 			_took("place", p0)
 		if not await _paced(k, &"town_scenes.body"):  # the place found and the body made are two pieces on the pot
 			return
+		if not SceneCache.done() or not People.measured():  # its body's file still on the loader threads, or its measures on Jobs (people.gd warm_measures): wait, never do either here
+			await SceneCache.settled()
+			await People.measures_settled()
+			if TownLife()._gone(k["root"], k["life"]):
+				return
 		var b0 := Time.get_ticks_usec()
 		var body: Node3D
 		if role.has("beast"):
@@ -1181,6 +1187,11 @@ func _stage_walkers(k: Dictionary, role: Dictionary, a: Dictionary, does: String
 				var yaw := atan2(first.x, first.z)
 				var right := Vector3(cos(yaw), 0, -sin(yaw))
 				for j in 2:
+					if j > 0:
+						_took("walker_beat", w0)
+						if not await _paced(k, &"town_scenes.walker"):  # one body per look at the pot, his mate after
+							return
+						w0 = Time.get_ticks_usec()
 					var at: Vector3 = route[0] + right * float(W.get("abreast", 0.1)) * j
 					at.y = tl.ground_at(root, at)
 					var g: Node3D = tl.cast(root, at, String(role.get("who", "soldier")), "Sword_Idle", rng.randi(), tl.house_colour(root) if role.get("tint", "") == "house" else Color.WHITE, "", "")
@@ -1235,8 +1246,9 @@ func _stage_walkers(k: Dictionary, role: Dictionary, a: Dictionary, does: String
 				_walker(man, Round.new(), {"route": order.map(func(q): return root.to_global(q)), "plan": {"goal": Vector3.INF, "until": 0, "leg": 0}, "lead": true, "side": 0.0,
 					"pause": W.get("pause", [2.0, 6.0]), "rest": [String(W.get("set_down", "PickUp_Table"))], "waits": []}, String(ld[0]), float(W.get("pace", 0.15)))
 			"cart":
-				_cart(k, role, W, r)
-		_took("walker_" + does, w0)
+				await _cart(k, role, W, r)
+		if does != "cart":  # the cart times its own two pieces (_cart), either side of its wait
+			_took("walker_" + does, w0)
 
 
 ## The watch's torch after dark (a beat row's `torch`: light colour, energy, range; Stronghold's and Manor Lords' night
@@ -1253,6 +1265,7 @@ func _torch(g: Node3D, life: Node3D, T: Dictionary) -> void:
 	light.omni_range = float(T.get("range", 0.6))
 	light.position = Vector3(0, float(T.get("up", 0.5)), 0)
 	held.add_child(light)
+	preload("res://scripts/fade.gd").light(light)  # dims out past fade.light_from, then culled (fade.gd)
 	held.visible = false
 	tick.lights.append(held)
 
@@ -1305,6 +1318,7 @@ func _beat(root: Node3D, tl: Object, r: float, k: int, rng: RandomNumberGenerato
 ## up an alley to the yards and back from the market now and then (walk.alleys), waiting at the market (its tail a
 ## porter's slot meanwhile), at the yards' end of an alley and at the streets' ends.
 func _cart(k: Dictionary, role: Dictionary, W: Dictionary, r: float) -> void:
+	var w0 := Time.get_ticks_usec()
 	var root: Node3D = k["root"]
 	var life: Node3D = k["life"]
 	var tl: Object = k["tl"]
@@ -1327,9 +1341,16 @@ func _cart(k: Dictionary, role: Dictionary, W: Dictionary, r: float) -> void:
 		if lane.is_empty() or (lane[0] as Vector3).length() > (lane[lane.size() - 1] as Vector3).length():
 			lane.reverse()  # the square's end first
 		lanes.append(lane)
-	var rig: Node3D = TownLife().horse_cart(tl._people, k["rng"], String(role.get("load", "cart.load")))
+	var rig: Node3D = TownLife().horse_cart(tl._people, k["rng"], String(role.get("load", "cart.load")), false)
 	if rig == null:
 		return
+	# The horse and its carter are two bodies: made on two looks at the frame's pot (one rig in one step held 0.63 s).
+	_took("walker_cart", w0)
+	if not await _paced(k, &"town_scenes.walker"):
+		rig.free()
+		return
+	w0 = Time.get_ticks_usec()
+	TownLife().cart_carter(rig, tl._people, k["rng"])
 	# Drawn up at its street's end where nobody stands (the watch's beat can start at that same mouth).
 	var start := root.to_local(Kit.free_near(life, Blackboard.new(), root.to_global(ends[0]), null, float(W.get("room", 0.2))))
 	rig.position = Vector3(start.x, tl.ground_at(root, start), start.z)
@@ -1370,7 +1391,11 @@ func _cart(k: Dictionary, role: Dictionary, W: Dictionary, r: float) -> void:
 	# Someone walking beside it (the role's `beside`: the plague's dead cart, its bell-ringer calling at each stop):
 	# at its side, stopping when it stops, playing one of `rest` there.
 	var bs: Dictionary = role.get("beside", {})
+	_took("walker_cart", w0)
 	if not bs.is_empty():
+		if not await _paced(k, &"town_scenes.walker"):  # a third body: a look of its own
+			return
+		w0 = Time.get_ticks_usec()
 		var man: Node3D = tl._people.make(k["rng"], String(bs.get("who", "peasant")), Data.colour(bs.get("tint"), Color.WHITE))
 		if man != null:
 			man.position = rig.position + Vector3(float(bs.get("side", 0.14)), 0, 0)
@@ -1379,6 +1404,7 @@ func _cart(k: Dictionary, role: Dictionary, W: Dictionary, r: float) -> void:
 			for mk in bs.get("meta", []):
 				man.set_meta(String(mk), true)
 			_walker(man, Follow.new(), {"after": rig, "gap": float(bs.get("gap", 0.0)), "side": float(bs.get("side", 0.14)), "rest": bs.get("rest", ["Looking_Around"])}, "Walk", float(W.get("pace", 0.16)) * 1.3)
+		_took("walker_cart", w0)
 
 
 ## The funeral round the square: its head (the priest) walks the ring; each behind follows the one before at
