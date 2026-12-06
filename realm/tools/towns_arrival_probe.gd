@@ -2,8 +2,9 @@ extends SceneTree
 ## Headless check of the towns-arriving fixes (docs/perf/spikes-towns.md; ISSUES T5, T10, T21, T22): each paced or
 ## worker path gives the same answer as the one-frame path it replaced (GAME_PRACTICES G4), and the work it moved is
 ## off the main thread or skipped when its inputs are unchanged.
-##   - open_spots_off == open_spots, cover_people_off == cover_people on a staged square (G4); their pure parts ran on
-##     the worker pool, not the main thread (counted by thread id);
+##   - open_spots_off and cover_people_off on a staged square equal their steps run here in a row on the main thread
+##     (the one-frame forms they replaced, retired in CENTRAL.md P3; G4); their pure parts ran on the worker pool, not
+##     the main thread (counted by thread id);
 ##   - NavGround.warm leaves the same outlines a synchronous outlines() reads, kept under the layout's key, so the next
 ##     outlines() is a cache hit (no walk);
 ##   - the town part's layout key leaves the Life out: a Life added or put in place of another does not ask the whole
@@ -80,16 +81,16 @@ func _run() -> void:
 	_check(NavGround.layout(a)[0] != k1[0], "a town piece added changes the town part's key")
 	shed.free()
 
-	# Open spots and the coverage: the worker path against the one-frame path, on the same town.
+	# Open spots and the coverage: the worker path against its own steps run in a row on the main thread, on one town.
 	var main_id := OS.get_thread_caller_id()
-	var sync_spots: Array = TS.call("open_spots", b, 4.0, 0.7)
+	var sync_spots := _spots_here(TS, b, 4.0, 0.7)
 	b.remove_meta("open_spots")
 	var off_spots: Array = await TS.call("open_spots_off", b, 4.0, 0.7)
-	_check(not sync_spots.is_empty() and str(sync_spots) == str(off_spots), "open_spots_off == open_spots (%d spots)" % off_spots.size())
+	_check(not sync_spots.is_empty() and str(sync_spots) == str(off_spots), "open_spots_off == its steps in one frame (%d spots)" % off_spots.size())
 	var seeds := [Vector2(2.0, 2.0) * um, Vector2(-3.0, -1.0) * um]
-	var sync_cover: Array = TS.call("cover_people", b, seeds, 8, 0.85)
+	var sync_cover := _cover_here(TS, b, seeds, 8, 0.85)
 	var off_cover: Array = await TS.call("cover_people_off", b, seeds, 8, 0.85)
-	_check(str(sync_cover) == str(off_cover), "cover_people_off == cover_people (%d people)" % off_cover.size())
+	_check(not sync_cover.is_empty() and str(sync_cover) == str(off_cover), "cover_people_off == its steps in one frame (%d people)" % off_cover.size())
 	var on_thread := [-1]
 	var job: Dictionary = TS.call("_open_job", b, 5.0, 0.6)
 	await preload("res://scripts/jobs.gd").off("town_scenes", func() -> void:  # the path town_scenes' workers take (Jobs.off)
@@ -108,3 +109,35 @@ func _run() -> void:
 
 	print("towns arrival probe: %d failures" % fails)
 	quit(1 if fails > 0 else 0)
+
+
+## The lane test the off path paces, here at once (town_scenes.gd _on_lane).
+static func _off_lanes_here(TS: Script, root: Node3D, points: Array, keep: Array) -> Array:
+	var TL: GDScript = TS.call("TownLife")
+	var out: Array = []
+	for i in points.size():
+		if not TS.call("_on_lane", TL, root, points[i]):
+			out.append(keep[i])
+	return out
+
+
+## open_spots_off's steps run in a row on the main thread: what the retired one-frame open_spots did.
+static func _spots_here(TS: Script, root: Node3D, apart: float, within: float) -> Array:
+	var job: Dictionary = TS.call("_open_job", root, apart, within)
+	if job.has("spots"):
+		return job["spots"]
+	TS.call("_open_far", job)
+	job["cells"] = _off_lanes_here(TS, root, (job["far"] as Array).map(func(c): return c[1]), job["far"])
+	TS.call("_open_pick", job)
+	return job["picked"]
+
+
+## cover_people_off's steps run in a row on the main thread: what the retired one-frame cover_people did.
+static func _cover_here(TS: Script, root: Node3D, seeds: Array, budget: int, within: float) -> Array:
+	var job: Dictionary = TS.call("_cover_job", root, seeds, budget, within)
+	if job.has("spots"):
+		return job["spots"]
+	TS.call("_cover_cells", job)
+	job["cells"] = _off_lanes_here(TS, root, job["cand"], job["cells_of"])
+	TS.call("_cover_pick", job)
+	return job["spots"]
