@@ -203,7 +203,8 @@ var _eye := Vector3.INF  # where the camera stood when the levels were last draw
 var _dirty := false
 static var LEVELS: Array = Data.value("ground", "paint.levels", [[1.6, 2048, 7.0, 24.0], [6.4, 2048, 28.0, 96.0], [0.0, 2048, 400.0, 400.0]])
 static var ZOOM_STEPS: float = Data.num("ground", "paint.zoom_steps", 4.0)  # a level's span changes in steps of 2^(1/this), not with every ease of the zoom
-static var STEP: float = Data.num("ground", "paint.step", 0.25)  # how far the camera moves before the paint is drawn again
+static var STEP: float = Data.num("ground", "paint.step", 0.25)
+static var LOOK_BACK: float = Data.num("ground", "paint.look_back", 0.15)  # a level's share of its span it reaches nearer than where the lens looks (the near ground is the screen's densest)  # how far the camera moves before the paint is drawn again
 static var LEAD: float = Data.num("ground", "paint.lead", 0.25)  # a level stands this share of its span ahead of the camera
 static var SNAP: float = Data.num("ground", "paint.snap", 8.0)  # a level moves in steps of this many of its pixels
 
@@ -287,6 +288,11 @@ func _paint() -> void:
 	ahead = ahead.normalized() if ahead.length_squared() > 0.0001 else Vector2.ZERO
 	var rects: Array = []
 	var over := maxf(eye.y - float(_height.call(eye.x, eye.z)), 0.0) if _height.is_valid() else INF
+	# Where the lens looks (its forward ray down to the land's height under it): the screen's middle, which a fine level
+	# must hold, lies this far ahead of the eye (a pitched lens at 9 looks ~6 ahead; a level placed by the eye alone
+	# held the near ground and left the market's setts to the next, four times coarser).
+	var fwd := -cam.global_basis.z
+	var look := over * Vector2(fwd.x, fwd.z).length() / maxf(-fwd.y, 0.15) if over < INF else 0.0
 	for i in _levels.size():
 		var lv: Array = _levels[i]
 		var vp: SubViewport = lv[0]
@@ -295,7 +301,7 @@ func _paint() -> void:
 			lv[1] = span
 			lv[2] = Vector2.INF  # drawn afresh at its new size
 		var px := span / float(vp.size.x)  # one texel, in world units
-		var want := Vector2(eye.x, eye.z) + ahead * span * LEAD - Vector2(span, span) * 0.5
+		var want := Vector2(eye.x, eye.z) + ahead * maxf(span * LEAD, look - span * LOOK_BACK) - Vector2(span, span) * 0.5
 		var corner: Vector2 = lv[2]
 		if corner == Vector2.INF or want.distance_to(corner) > span * 0.125:
 			corner = (want / (px * SNAP)).floor() * px * SNAP  # whole steps, so a texel never slides
