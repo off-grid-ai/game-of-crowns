@@ -39,6 +39,11 @@ var _edits := {}  # cell -> Array[Callable]: f(batch) -> PackedInt32Array of the
 var _look := 0
 var _dirty := {}  # cell -> true: edited since it was last saved into the player's copy
 var _save_at := 0
+## The chunks with something to do (G5, ISSUES H6): wanted and not standing, being read, made or joined, or standing and
+## no longer wanted. A frame walks only these, in the layer's own order (_order), never every chunk; a chunk joins when
+## its want or its edits change (_stir) and leaves once it has settled (_settled).
+var _active := {}  # cell -> true
+var _order := {}  # cell -> its index in _cells: the order the full walk handed the frame's budget out in
 enum { IDLE, READING, MAKING, MADE, IN }
 
 
@@ -164,6 +169,7 @@ func _ready() -> void:
 	_land = bool(idx.get("land", false))
 	for c in _cells:
 		_chunks[c] = {"state": IDLE}
+		_order[c] = _order.size()
 	if ground and ground.has_signal("ground_changed"):
 		ground.ground_changed.connect(_regraded)
 	if Kept.baking:
@@ -203,51 +209,90 @@ func _process_untimed(_delta: float) -> void:
 		_look = LOOK_EVERY
 		_wanted()
 	_save_due()
-	for c: Vector2i in _chunks:
+	if _active.is_empty():
+		return
+	for c: Vector2i in _in_order():
 		var ch: Dictionary = _chunks[c]
-		match int(ch["state"]):
-			IDLE:
-				if ch.get("want", false):
-					ch["path"] = path_of(layer, land, c)
-					# Sub-threads: a chunk's own dependencies read on more cores too (2026-12-03, load on every core).
-					Loader.request(ch["path"], "PackedScene")
-					ch["state"] = READING
-			READING:
-				var p := String(ch["path"])
-				var st := Loader.status(p)
-				if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-					continue
-				var scene := Loader.take(p) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
-				if scene == null or not ch.get("want", false):
-					ch["state"] = IDLE
-					if scene == null:
-						push_error("REALM %s: chunk %s unreadable" % [layer, c])
-						ch["want"] = false
-						ch["broken"] = true
-					continue
-				var edits: Array = (_edits.get(c, []) as Array).duplicate()
-				ch["edits_done"] = edits.size()
-				ch["regrade"] = []
-				ch["out"] = []
-				ch["task"] = preload("res://scripts/perf_tools.gd").task("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
-				ch["scene"] = scene  # held past the task's wait, let go after it (kept.gd _held: a scene freed inside the wait deadlocks)
-				ch["state"] = MAKING
-			MAKING:
-				if WorkerThreadPool.is_task_completed(int(ch["task"])):
-					WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
-					ch.erase("scene")
-					ch["state"] = MADE
-			MADE:
-				if not ch.get("want", false):
-					_drop_made(ch)
-					ch["state"] = IDLE
-				elif ViewTier.spend_ok(&"chunks"):
-					_join(c, ch)
-			IN:
-				if not ch.get("want", false) and not _dirty.has(c) and ViewTier.spend_ok(&"chunks"):
-					(ch["node"] as Node).queue_free()
-					ch.erase("node")
-					ch["state"] = IDLE
+		_step(c, ch)
+		if _settled(c, ch):
+			_active.erase(c)
+
+
+## The active chunks in the layer's order: the frame's budget goes to them as the full walk gave it.
+func _in_order() -> Array:
+	var cells := _active.keys()
+	if cells.size() > 1:
+		cells.sort_custom(_before)
+	return cells
+
+
+func _before(a: Vector2i, b: Vector2i) -> bool:
+	return int(_order[a]) < int(_order[b])
+
+
+## A chunk with work to do looked at again on the next frames.
+func _stir(c: Vector2i) -> void:
+	if not _settled(c, _chunks[c]):
+		_active[c] = true
+
+
+## Nothing to do for this chunk until its want or its edits change: not wanted and not standing (or broken), or
+## standing and wanted, or standing unwanted until its edits are saved (_save_due stirs it then).
+func _settled(c: Vector2i, ch: Dictionary) -> bool:
+	var want := bool(ch.get("want", false))
+	match int(ch["state"]):
+		IDLE:
+			return not want
+		IN:
+			return want or _dirty.has(c)
+	return false
+
+
+## One chunk's state carried on a step (the frame's share of the stream for it).
+func _step(c: Vector2i, ch: Dictionary) -> void:
+	match int(ch["state"]):
+		IDLE:
+			if ch.get("want", false):
+				ch["path"] = path_of(layer, land, c)
+				# Sub-threads: a chunk's own dependencies read on more cores too (2026-12-03, load on every core).
+				Loader.request(ch["path"], "PackedScene")
+				ch["state"] = READING
+		READING:
+			var p := String(ch["path"])
+			var st := Loader.status(p)
+			if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				return
+			var scene := Loader.take(p) as PackedScene if st == ResourceLoader.THREAD_LOAD_LOADED else null
+			if scene == null or not ch.get("want", false):
+				ch["state"] = IDLE
+				if scene == null:
+					push_error("REALM %s: chunk %s unreadable" % [layer, c])
+					ch["want"] = false
+					ch["broken"] = true
+				return
+			var edits: Array = (_edits.get(c, []) as Array).duplicate()
+			ch["edits_done"] = edits.size()
+			ch["regrade"] = []
+			ch["out"] = []
+			ch["task"] = preload("res://scripts/perf_tools.gd").task("realm_chunks", _make.bind(scene, edits, ch["out"], _mine(layer, land, c)), false, "chunk %s %s" % [layer, c])
+			ch["scene"] = scene  # held past the task's wait, let go after it (kept.gd _held: a scene freed inside the wait deadlocks)
+			ch["state"] = MAKING
+		MAKING:
+			if WorkerThreadPool.is_task_completed(int(ch["task"])):
+				WorkerThreadPool.wait_for_task_completion(int(ch["task"]))
+				ch.erase("scene")
+				ch["state"] = MADE
+		MADE:
+			if not ch.get("want", false):
+				_drop_made(ch)
+				ch["state"] = IDLE
+			elif ViewTier.spend_ok(&"chunks"):
+				_join(c, ch)
+		IN:
+			if not ch.get("want", false) and not _dirty.has(c) and ViewTier.spend_ok(&"chunks"):
+				(ch["node"] as Node).queue_free()
+				ch.erase("node")
+				ch["state"] = IDLE
 
 
 ## One edited chunk standing in the tree saved again into the player's copy, a while after the last edit.
@@ -260,6 +305,7 @@ func _save_due() -> void:
 			continue  # read back first (its edits replayed), then saved; one write of a chunk at a time
 		_dirty.erase(c)
 		_save(ch["node"], _mine(layer, land, c))
+		_stir(c)  # saved: an unwanted chunk may go now
 		return
 
 
@@ -352,12 +398,14 @@ func _wanted() -> void:
 			continue
 		if reach <= 0.0:
 			ch["want"] = true
+			_stir(c)
 			continue
 		if cam == null:
 			continue
 		var r := Rect2(Vector2(c) * CELL, Vector2.ONE * CELL)
 		var d := eye.distance_to(eye.clamp(r.position, r.end))
 		ch["want"] = d < (reach * 1.25 if ch["state"] != IDLE else reach)
+		_stir(c)
 
 
 ## A chunk made a node on a worker, off the tree: the player's kept places laid over it (`mine`), its batches given
