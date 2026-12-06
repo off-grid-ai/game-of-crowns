@@ -1225,7 +1225,7 @@ func set_atlas_mix(v: float) -> void:
 		_sea_mat.set_shader_parameter("atlas_mix", v)
 
 
-# --- painted ground (Godot's Decal) ------------------------------------------------
+# --- painted ground (paint_stamp.gd, painted into the land by ground_paint.gd) ------------
 
 var _tiled := {}
 
@@ -1236,8 +1236,12 @@ var _tiled := {}
 ## Painted ground fades out as the camera pulls away (from `fade` units on):
 ## from across the realm, streets, tracks and fields would only read as brown
 ## scratches and confetti over the atlas, which draws the land better there.
+## The paint is a stamp (paint_stamp.gd: a Decal's record, never drawn as one) that the land paints into its own shader
+## (ground_paint.gd, W2): no Decal is looked up per pixel per frame.
+const PaintStamp := preload("res://scripts/paint_stamp.gd")
+const GroundPaint := preload("res://scripts/ground_paint.gd")
 func paint(parent: Node3D, tex: Texture2D, at: Vector3, size: Vector2, yaw := 0.0, tint := Color.WHITE, depth := 1.5, fade := 40.0) -> Decal:
-	var d := Decal.new()
+	var d: Decal = PaintStamp.new()
 	d.distance_fade_enabled = true
 	d.distance_fade_begin = fade
 	d.distance_fade_length = fade * 0.75
@@ -1253,46 +1257,21 @@ func paint(parent: Node3D, tex: Texture2D, at: Vector3, size: Vector2, yaw := 0.
 	d.normal_fade = PAINT_STEEP
 	d.position = at
 	d.rotation.y = yaw
-	parent.add_child(d)
-	_painted.append(d)
-	_snow_one.call_deferred(d)  # after its caller sets its own mix
+	parent.add_child(d)  # handed to the land's painter (paint_stamp.gd), which reads it once its caller has set it up
 	return d
 
 
 ## Painted ground under winter's snow (ground.json winter.paint: how much of a road's, a square's, a field's or a worn
-## path's paint the snow hides at full cover; g25 raid: the worn paths glowed orange through the snow): each decal's
-## own mix thinned as the land's snow lies (land3d.gd _set_snow), so the tracks show as trodden lines in the snow.
+## path's paint the snow hides at full cover; g25 raid: the worn paths glowed orange through the snow): every stamp's
+## own mix thinned as the land's snow lies (land3d.gd _set_snow), so the tracks show as trodden lines in the snow. One
+## value for the painter (ground_paint.gd snow), never a walk over the stamps.
 static var PAINT_STEEP: float = preload("res://scripts/data.gd").num("ground", "paint.normal_fade", 0.0)
 static var PAINT_SNOW: float = preload("res://scripts/data.gd").num("ground", "winter.paint", 0.75)
+## roadside.gd (another build's file) still appends its read-back strips here for the old per-decal snow; nothing
+## reads it now (ground_paint.gd thins every stamp). Goes once roadside.gd's line does (docs/perf/build-ground.md).
 var _painted: Array = []
-var _paint_snow := 0.0
 func paint_snow(v: float) -> void:
-	if v == _paint_snow:
-		return  # every decal already shows this cover
-	_paint_snow = v
-	var keep: Array = []
-	var k := 1.0 - PAINT_SNOW * v
-	for d in _painted:
-		if is_instance_valid(d):
-			var dec := d as Decal
-			if not dec.has_meta("mix"):
-				dec.set_meta("mix", dec.albedo_mix)
-			dec.albedo_mix = float(dec.get_meta("mix")) * k
-			keep.append(d)
-	_painted = keep
-
-
-## A decal just painted given the snow's cover. With no snow lying its own mix stands as its caller set it, so nothing
-## is done: the mix is kept (meta "mix") the first time snow thins it (paint_snow), the same value it would have kept
-## here (2026-12-03 play profile: _snow_one 2.1 ms over 956 calls, a town's decals painted in one frame, mostly
-## outside winter).
-func _snow_one(d: Variant) -> void:
-	if _paint_snow == 0.0 or not is_instance_valid(d):
-		return
-	var dec := d as Decal
-	if not dec.has_meta("mix"):
-		dec.set_meta("mix", dec.albedo_mix)
-	dec.albedo_mix = float(dec.get_meta("mix")) * (1.0 - PAINT_SNOW * _paint_snow)
+	GroundPaint.snow(1.0 - PAINT_SNOW * v)
 
 
 ## `path` if that art has been delivered, otherwise `fallback`, so new

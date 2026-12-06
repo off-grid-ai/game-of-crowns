@@ -128,6 +128,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	PerfTools.add("land3d.layers.material", Time.get_ticks_usec() - t_l)
 	t_l = Time.get_ticks_usec()
 	_drape_atlas(mat, terrain)
+	if mat.shader_override_enabled:  # the roads', streets' and fields' paint, drawn into the land's shader (W2)
+		paint = GroundPaint.new()
+		add_child(paint)
+		paint.attach(mat)
 	PerfTools.add("land3d.layers.drape", Time.get_ticks_usec() - t_l)
 	# Winter's snow colour on the land (ground.json winter.snow; the light pass, 38f9f33d: the blown whites in the
 	# square's stills were mostly the snow round it).
@@ -487,6 +491,36 @@ const WET_GROUND := """
 const SNOW_ALBEDO := "\n\tfloat snow_lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));\n\tfloat snow_drift = 0.5 + 0.5 * sin(v_vertex.x * 0.9 + sin(v_vertex.z * 0.7) * 1.7) * sin(v_vertex.z * 1.1 + v_vertex.x * 0.3);\n\tALBEDO = mix(ALBEDO, snow_col * (0.8 + 0.12 * mat.albedo_height.a + 0.08 * snow_drift) * mix(1.0, 0.75 + 0.5 * snow_lum, 0.35), snow_k * 0.94);"
 
 
+## The painted ground (ground_paint.gd, W2): the roads, streets, squares and fields that were ~1,000 Godot Decals a
+## town, read from the painter's clipmap (paint_tex: finest level first, each blending into the next over its last
+## paint_edge of span) and laid over the land as the decals were, one after another: ALBEDO * (1 - a) + rgb. Each
+## fades where the ground turns steep under it, as Decal.normal_fade did (ground.json paint.normal_fade, against the
+## land's own normal, which is what Godot's decals read).
+const GroundPaint := preload("res://scripts/ground_paint.gd")
+var paint: Node  # the painter (ground_paint.gd), made with the land's shader
+const PAINT_UNIFORMS := """
+uniform sampler2D paint_tex[3] : filter_linear, repeat_disable;
+uniform vec4 paint_rect[3];  // each level: xy its least world x/z, z 1 / its span
+uniform float paint_on = 0.0;
+uniform float paint_steep = 0.0;
+uniform float paint_edge = 0.08;
+"""
+const PAINT_ALBEDO := """
+	if (paint_on > 0.5) {
+		vec4 pc = vec4(0.0);
+		float pleft = 1.0;
+		for (int pi = 0; pi < 3; pi++) {
+			vec2 puv = (v_vertex.xz - paint_rect[pi].xy) * paint_rect[pi].z;
+			float pw = clamp(min(min(puv.x, puv.y), min(1.0 - puv.x, 1.0 - puv.y)) / paint_edge, 0.0, 1.0) * pleft;
+			pc += texture(paint_tex[pi], puv) * pw;
+			pleft -= pw;
+		}
+		float pf = paint_steep > 0.0 ? smoothstep(paint_steep, 1.0, w_normal.y * 0.5 + 0.5) : 1.0;
+		ALBEDO = ALBEDO * (1.0 - pc.a * pf) + pc.rgb * pf;
+	}
+"""
+
+
 ## The realm's atlas (assets/maps/atlas.png, Azgaar's map drawn from its own
 ## data by bridge/tools/make_atlas.sh) laid over the ground: Terrain3D's own
 ## shader, with one line added that blends toward the atlas by atlas_mix, which
@@ -501,14 +535,15 @@ func _drape_atlas(mat: Terrain3DMaterial, terrain: Node3D) -> void:
 	if sh == null or not sh.code.contains("varying vec3 v_vertex;"):
 		mat.shader_override_enabled = false
 		return
-	var code := sh.code.replace("varying vec3 v_vertex;", "varying vec3 v_vertex;\nuniform sampler2D atlas_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;\nuniform vec2 atlas_size = vec2(1.0);\nuniform float atlas_mix = 0.0;\n" + SNOW_UNIFORMS + REALM_UNIFORMS + SCAR_UNIFORMS)
+	var code := sh.code.replace("varying vec3 v_vertex;", "varying vec3 v_vertex;\nuniform sampler2D atlas_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;\nuniform vec2 atlas_size = vec2(1.0);\nuniform float atlas_mix = 0.0;\n" + SNOW_UNIFORMS + REALM_UNIFORMS + SCAR_UNIFORMS + PAINT_UNIFORMS)
 	# The snow, worked out where Terrain3D sets its roughness and specular, before it applies them.
 	code = code.replace("\t// Apply PBR", MATTE + SNOW_COVER + WET_GROUND + "\n\t// Apply PBR")
 	var at := code.find("ALBEDO = ")
 	var end := code.find("\n", at)
 	# The atlas under the snow, never over it: a summer-green painted map laid over the season turned winter's land
 	# green as the camera drew back (fps5, Mac: "in between I saw it turn green").
-	code = code.insert(end, SCAR_ALBEDO + "\n\tif (atlas_mix > 0.0) { ALBEDO = mix(ALBEDO, texture(atlas_tex, v_vertex.xz / atlas_size).rgb, atlas_mix); }" + SNOW_ALBEDO + REALM_WASH)
+	# The painted ground last of all, over everything the land drew (where Godot laid its decals: after the material).
+	code = code.insert(end, SCAR_ALBEDO + "\n\tif (atlas_mix > 0.0) { ALBEDO = mix(ALBEDO, texture(atlas_tex, v_vertex.xz / atlas_size).rgb, atlas_mix); }" + SNOW_ALBEDO + REALM_WASH + PAINT_ALBEDO)
 	var drape := Shader.new()
 	drape.code = code
 	mat.shader_override = drape

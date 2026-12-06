@@ -964,6 +964,7 @@ static func _ground_season(d: Decal, season: String, t: float) -> void:
 	d.set_meta("stage", stage)
 	var D := preload("res://scripts/data.gd")
 	d.modulate = D.colour((D.value("countryside", "field_ground_tints", {}) as Dictionary).get(stage, []), Color.WHITE)
+	preload("res://scripts/ground_paint.gd").changed(d)  # the land paints it again in its new tint (W2)
 
 
 # --- grass ----------------------------------------------------------------------------

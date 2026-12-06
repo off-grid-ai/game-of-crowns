@@ -1,0 +1,212 @@
+extends Node
+## The land's painted ground (W2, docs/perf/build-ground.md): every road stretch, street, square and field strip
+## (paint_stamp.gd, laid by terrain.gd paint) painted into textures the land's own shader reads (land3d.gd PAINT_*),
+## instead of ~1,000 Godot Decals a town looked up for every pixel of every frame (GODOT S3).
+##
+## The paint is a clipmap of a few levels round the camera (ground.json paint.levels: [span, pixels]), the finest
+## nearest, each one SubViewport drawing the same canvas: one canvas item a stamp, its own texture at its own place,
+## tint and mix, blended over the stamps under it as Godot blends decals (premultiplied, in linear colour: the land
+## mixes ALBEDO * (1 - a) + rgb, which is the decals' mix one after another). Each stamp fades with the camera's
+## distance from its centre exactly as a Decal's distance fade does (the canvas shader, from the camera's place), and
+## thins under snow by the same share (terrain.gd paint_snow). A level is drawn again only when the camera has moved
+## (paint.step), a stamp changed or the snow did: a still camera draws nothing.
+##
+## Stamps tell it themselves (paint_stamp.gd: in the tree, out of it, shown or hidden, moved); a caller that changes
+## a laid stamp's tint, texture or mix says so (changed). New stamps are drawn on the frame's budget (ViewTier).
+
+const Data := preload("res://scripts/data.gd")
+const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget: a town's stamps drawn a share a frame
+const PerfTools := preload("res://scripts/perf_tools.gd")
+
+static var _one: Node  # the land standing now's painter (land3d.gd makes it); null before the land is built
+static var _early: Array = []  # stamps laid before it: handed over when it starts
+
+
+## A stamp come into the tree (paint_stamp.gd).
+static func add(s: Decal) -> void:
+	if _one:
+		_one._due[s.get_instance_id()] = s
+	else:
+		_early.append(s)
+
+
+## A stamp gone from the tree: its paint goes with it.
+static func drop(s: Decal) -> void:
+	_early.erase(s)
+	if _one:
+		_one._forget(s.get_instance_id())
+
+
+## A laid stamp changed (its tint, texture, mix, visibility or place): drawn again.
+static func changed(s: Decal) -> void:
+	if _one and s.is_inside_tree():
+		_one._due[s.get_instance_id()] = s
+
+
+## Snow lying: every stamp's mix times `k` (terrain.gd paint_snow: 1 - winter.paint * cover), kept for a painter
+## started later.
+static var _snow := 1.0
+static func snow(k: float) -> void:
+	if _snow == k:
+		return
+	_snow = k
+	if _one:
+		RenderingServer.material_set_param(_one._mat.get_rid(), &"snow", k)
+		_one._dirty = true
+
+
+const CANVAS := """
+shader_type canvas_item;
+render_mode blend_premul_alpha, unshaded;
+uniform vec3 eye;  // the camera's place, as a Decal's distance fade measures from
+uniform float snow = 1.0;  // the share of each stamp's mix the snow leaves (terrain.gd paint_snow)
+instance uniform vec4 at_fade = vec4(0.0, 0.0, 0.0, -1.0);  // xyz: the stamp's centre; w: where its fade begins (< 0: never)
+instance uniform vec2 mix_len = vec2(1.0, 1.0);  // x: its albedo_mix; y: its fade's length
+void fragment() {
+	vec4 t = COLOR;  // its texture times its tint (modulate), in linear colour
+	float f = 1.0;
+	float d = distance(eye, at_fade.xyz);
+	if (at_fade.w >= 0.0 && d > at_fade.w) {
+		f = smoothstep(0.0, 1.0, 1.0 - (d - at_fade.w) / mix_len.y);  // Godot's decal fade (texture_storage.cpp)
+	}
+	float a = t.a * f * mix_len.x * snow;
+	COLOR = vec4(t.rgb * a, a);
+}
+"""
+
+var _world := World2D.new()  # the one canvas every level draws
+var _mat := ShaderMaterial.new()
+var _items := {}  # stamp instance id -> its canvas item
+var _due := {}  # stamp instance id -> stamp: to be drawn (new or changed)
+var _levels: Array = []  # [SubViewport, span, least corner (Vector2)]
+var _land: Resource  # the land's Terrain3DMaterial
+var _eye := Vector3.INF  # where the camera stood when the levels were last drawn
+var _dirty := false
+static var LEVELS: Array = Data.value("ground", "paint.levels", [[24, 2048], [96, 2048], [400, 2048]])
+static var STEP: float = Data.num("ground", "paint.step", 0.25)  # how far the camera moves before the paint is drawn again
+static var LEAD: float = Data.num("ground", "paint.lead", 0.25)  # a level stands this share of its span ahead of the camera
+static var SNAP: float = Data.num("ground", "paint.snap", 8.0)  # a level moves in steps of this many of its pixels
+
+
+## Starts painting the land whose material is `mat` (land3d.gd, once its shader holds PAINT_ALBEDO).
+func attach(mat: Resource) -> void:
+	_land = mat
+	var sh := Shader.new()
+	sh.code = CANVAS
+	_mat.shader = sh
+	_mat.set_shader_parameter(&"snow", _snow)
+	var texs: Array = []
+	for l in LEVELS:
+		var vp := SubViewport.new()
+		vp.size = Vector2i(int(l[1]), int(l[1]))
+		vp.disable_3d = true
+		vp.transparent_bg = true
+		vp.use_hdr_2d = true  # linear colour, as decals blend
+		vp.world_2d = _world
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+		add_child(vp)
+		_levels.append([vp, float(l[0]), Vector2.INF])
+		texs.append(vp.get_texture())
+	_land.set_shader_param("paint_tex", texs)
+	_land.set_shader_param("paint_steep", Data.num("ground", "paint.normal_fade", 0.0))
+	_land.set_shader_param("paint_edge", Data.num("ground", "paint.edge", 0.08))
+	_land.set_shader_param("paint_on", 1.0)
+	_one = self
+	for s in _early:
+		if is_instance_valid(s):
+			_due[s.get_instance_id()] = s
+	_early.clear()
+
+
+func _exit_tree() -> void:
+	if _one == self:
+		_one = null
+	for id in _items:
+		RenderingServer.free_rid(_items[id])
+	_items.clear()
+
+
+## How many stamps are painted now, and how many wait (tools/ground_paint_probe.gd).
+func painted() -> int:
+	return _items.size()
+
+
+func waiting() -> int:
+	return _due.size()
+
+
+func _process(_delta: float) -> void:
+	PerfTools.timed("ground_paint", _paint)
+
+
+func _paint() -> void:
+	if not _due.is_empty():
+		for id: int in _due.keys():
+			if not ViewTier.spend_ok(&"ground_paint"):
+				break
+			var s: Variant = _due[id]
+			_due.erase(id)
+			if is_instance_valid(s):
+				_draw_one(s)
+			_dirty = true
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _levels.is_empty():
+		return
+	var eye := cam.global_position
+	if not _dirty and eye.distance_squared_to(_eye) < STEP * STEP:
+		return  # nothing moved: the levels hold
+	_dirty = false
+	_eye = eye
+	RenderingServer.material_set_param(_mat.get_rid(), &"eye", eye)
+	var ahead := Vector2(-cam.global_basis.z.x, -cam.global_basis.z.z)
+	ahead = ahead.normalized() if ahead.length_squared() > 0.0001 else Vector2.ZERO
+	var rects: Array = []
+	for i in _levels.size():
+		var lv: Array = _levels[i]
+		var vp: SubViewport = lv[0]
+		var span: float = lv[1]
+		var px := span / float(vp.size.x)  # one texel, in world units
+		var want := Vector2(eye.x, eye.z) + ahead * span * LEAD - Vector2(span, span) * 0.5
+		var corner: Vector2 = lv[2]
+		if corner == Vector2.INF or want.distance_to(corner) > span * 0.125:
+			corner = (want / (px * SNAP)).floor() * px * SNAP  # whole steps, so a texel never slides
+			lv[2] = corner
+			vp.canvas_transform = Transform2D(0.0, Vector2.ONE / px, 0.0, -corner / px)
+		rects.append(Vector4(corner.x, corner.y, 1.0 / span, 0.0))
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_land.set_shader_param("paint_rect", rects)
+
+
+## A stamp's canvas item made, or made again, from what it holds now; none while it is hidden or holds no texture.
+func _draw_one(s: Decal) -> void:
+	var id := s.get_instance_id()
+	var item: RID = _items.get(id, RID())
+	if not s.is_inside_tree() or not s.is_visible_in_tree() or s.texture_albedo == null:
+		_forget(id)
+		return
+	if item.is_valid():
+		RenderingServer.canvas_item_clear(item)
+	else:
+		item = RenderingServer.canvas_item_create()
+		RenderingServer.canvas_item_set_parent(item, _world.canvas)
+		RenderingServer.canvas_item_set_material(item, _mat.get_rid())
+		RenderingServer.canvas_item_set_default_texture_filter(item, RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC)
+		_items[id] = item
+	var g := s.global_transform
+	var size := Vector2(s.size.x, s.size.z)
+	# Its box's x and z as the land's x and z: the decal's own texture axes (u along x, v along z).
+	RenderingServer.canvas_item_set_transform(item, Transform2D(Vector2(g.basis.x.x, g.basis.x.z), Vector2(g.basis.z.x, g.basis.z.z), Vector2(g.origin.x, g.origin.z)))
+	RenderingServer.canvas_item_set_z_index(item, clampi(roundi(s.sorting_offset), RenderingServer.CANVAS_ITEM_Z_MIN, RenderingServer.CANVAS_ITEM_Z_MAX))  # a verge (-1) under its track
+	RenderingServer.canvas_item_add_texture_rect(item, Rect2(-size * 0.5, size), s.texture_albedo.get_rid(), false, s.modulate)
+	RenderingServer.canvas_item_set_instance_shader_parameter(item, &"at_fade", Vector4(g.origin.x, g.origin.y, g.origin.z, s.distance_fade_begin if s.distance_fade_enabled else -1.0))
+	RenderingServer.canvas_item_set_instance_shader_parameter(item, &"mix_len", Vector2(s.albedo_mix, maxf(s.distance_fade_length, 0.001)))
+
+
+func _forget(id: int) -> void:
+	_due.erase(id)
+	var item: RID = _items.get(id, RID())
+	if item.is_valid():
+		RenderingServer.free_rid(item)
+		_items.erase(id)
+		_dirty = true

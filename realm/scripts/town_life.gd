@@ -887,6 +887,7 @@ func _fields(root: Node3D, hungry: bool) -> void:
 			f.texture_albedo = terrain.tiled(dead, reps.x, reps.y) if hungry else f.get_meta("crop")
 		else:
 			f.modulate = Color(0.42, 0.33, 0.24) if hungry else f.get_meta("ripe")
+		preload("res://scripts/ground_paint.gd").changed(f)  # the land paints it again (W2)
 
 
 ## A building site: the structure rises with real progress under scaffolding,
