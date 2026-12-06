@@ -630,9 +630,21 @@ static func _flat(col: Color) -> GradientTexture2D:
 
 
 ## A leaf material's turn now: rgb the colour, a how much of it lies over the painted leaves.
+## Each texture is 8 bits a channel: a turn that leaves both the same 8-bit colours redraws nothing (a gradient change
+## regenerates its texture image and replaces it on the render thread; the season's settle asked that of every leaf
+## material every frame, H4). The pixels drawn are the same either way.
+static var turn_writes := 0  # textures redrawn (tools/hidden_probe.gd counts them)
 static func set_turn(mat: BaseMaterial3D, turn: Color) -> void:
-	(mat.detail_albedo as GradientTexture2D).gradient.set_color(0, Color(turn.r, turn.g, turn.b))
-	(mat.detail_mask as GradientTexture2D).gradient.set_color(0, Color(turn.a, turn.a, turn.a))
+	var drawn: Array = mat.get_meta("turn_px", [-1, -1])
+	var c := turn.clamp()  # the texels as GradientTexture2D writes them (Color.get_r8: rounded, clamped)
+	var px := [Color(c.r, c.g, c.b), Color(c.a, c.a, c.a)]
+	var tex := [mat.detail_albedo, mat.detail_mask]  # the turn's colour, and how much of it lies over the leaves
+	for k in 2:
+		if int(drawn[k]) != (px[k] as Color).to_rgba32():
+			drawn[k] = (px[k] as Color).to_rgba32()
+			(tex[k] as GradientTexture2D).gradient.set_color(0, px[k])
+			turn_writes += 1
+	mat.set_meta("turn_px", drawn)
 	mat.set_meta("turn", turn)
 
 

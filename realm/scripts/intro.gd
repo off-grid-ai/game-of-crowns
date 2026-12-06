@@ -87,6 +87,10 @@ func _is_ready() -> bool:
 		_built_at = now
 		_steady_from = now
 		preload("res://scripts/perf_tools.gd").mark("towns in view")
+		# The realm stands: drawn behind the opaque card from now on (world_cover.gd draw_behind), so its first full
+		# draw happens here, not on the frame the card lifts, and "steady" is judged on frames that draw it (H3).
+		if not watching:
+			preload("res://scripts/world_cover.gd").draw_behind(true)
 	var D := preload("res://scripts/data.gd")
 	var ok := now - _steady_from >= D.num("ui", "loading.steady_s", 3.0) or now - _built_at >= D.num("ui", "loading.most_s", 90.0)
 	if ok and not _said_steady:
@@ -436,6 +440,7 @@ func _end() -> void:
 	if _tween:
 		_tween.kill()
 	visible = false
+	preload("res://scripts/world_cover.gd").draw_behind(false)
 	preload("res://scripts/world_cover.gd").cover("loading", false)
 	ViewTier.loading = false
 	for c in get_children():

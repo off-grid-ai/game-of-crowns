@@ -26,7 +26,17 @@ func _init(owner: Node) -> void:
 	_rng.seed = 900
 
 
-func _process(_delta: float) -> void:
+## Its share of the frame named (GOC_PERF_PROBE; G19, H5: node _process time no probe named sat in nodes_ms).
+func _process(delta: float) -> void:
+	if not preload("res://scripts/perf_tools.gd").probing:
+		_process_untimed(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_process_untimed(delta)
+	preload("res://scripts/perf_tools.gd").add("army_near", Time.get_ticks_usec() - t0)
+
+
+func _process_untimed(_delta: float) -> void:
 	if not Data.value("army", "near.on", true):
 		return
 	var main: Node = field.get("main")

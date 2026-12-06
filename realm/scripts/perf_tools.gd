@@ -64,6 +64,7 @@ static var _ph_first := 0
 static var _ph_last := 0
 ## A census of what the engine animates and simulates (GOC_PERF_CENSUS=1, every 5 s): written on that frame's line.
 static var census := ""
+const _After := preload("res://scripts/perf_after.gd")  # the untimed stretches named (after phase, render-thread tasks, gap)
 static func _phase(tag: String, now: int) -> void:
 	match tag:
 		"physics_frame":
@@ -72,6 +73,7 @@ static func _phase(tag: String, now: int) -> void:
 			_ph_n += 1
 		"process_frame":
 			var start := _ph_at if _ph_n > 0 else now
+			_After.frame_start(start)
 			_ph_cur = [_ph_n, now - _ph_at if _ph_n > 0 else 0, 0, 0, 0, start - _ph_pre if _ph_pre > 0 else 0]
 			_ph_n = 0
 			_ph_pf = now
@@ -81,9 +83,11 @@ static func _phase(tag: String, now: int) -> void:
 		"last":
 			_ph_last = now
 			_ph_cur[3] = now - _ph_first
+			_After.last(now)
 		"pre_draw":
 			_ph_cur[4] = now - _ph_last
 			ph_done = _ph_cur.duplicate()
+			_After.pre_draw(now)
 			_ph_pre = now
 			_render_lock.lock()
 			_rt_q = now
@@ -93,6 +97,7 @@ static func _phase(tag: String, now: int) -> void:
 			if _rt_q > 0:
 				rt_draw = now - _rt_q
 			_render_lock.unlock()
+			_After.post_draw(now)
 
 
 static func stage(tag: String) -> void:
@@ -273,12 +278,26 @@ static func worker(what: String, usec: int) -> void:
 	_builds_lock.unlock()
 
 
+## A pool task's time: the worker column, and (probing) told when the render thread ran it (perf_after.gd).
+static func _ran(what: String, usec: int) -> void:
+	worker(what, usec)
+	if probing and _After.on_rt():
+		_After.rt_task(what, usec)
+
+
+## Jobs' pool tasks (jobs.gd _work): the worker column by component, the whole tag when the render thread ran it.
+static func ran(tag: String, usec: int) -> void:
+	worker(component_of(tag), usec)
+	if probing and _After.on_rt():
+		_After.rt_task(tag, usec)
+
+
 ## WorkerThreadPool.add_task, its time tallied to `what` (the component: its file's name).
 static func task(what: String, f: Callable, high := false, desc := "") -> int:
 	return WorkerThreadPool.add_task(func() -> void:
 		var t0 := Time.get_ticks_usec()
 		f.call()
-		worker(what, Time.get_ticks_usec() - t0), high, desc if desc != "" else what)
+		_ran(what, Time.get_ticks_usec() - t0), high, desc if desc != "" else what)
 
 
 ## A task nobody waits on (fire and forget): as task(), and reaped by reap_loose() once it has finished. Godot's
@@ -290,7 +309,7 @@ static func loose(what: String, f: Callable, high := false, desc := "") -> int:
 	var job := func() -> void:
 		var t0 := Time.get_ticks_usec()
 		f.call()
-		worker(what, Time.get_ticks_usec() - t0)
+		_ran(what, Time.get_ticks_usec() - t0)
 	var id := WorkerThreadPool.add_task(job, high, desc if desc != "" else what)
 	_loose.append([id, job])
 	return id
@@ -324,7 +343,7 @@ static func group_task(what: String, f: Callable, count: int, tasks := -1, high 
 	return WorkerThreadPool.add_group_task(func(i: int) -> void:
 		var t0 := Time.get_ticks_usec()
 		f.call(i)
-		worker(what, Time.get_ticks_usec() - t0), count, tasks, high, desc if desc != "" else what)
+		_ran(what, Time.get_ticks_usec() - t0), count, tasks, high, desc if desc != "" else what)
 
 
 ## The component a lap, timed call or job tag belongs to: its first word ("terrain:49", "towns.sync", "nav read c"),
@@ -635,6 +654,9 @@ static func _frame_line(took: float) -> void:
 	_render_lock.unlock()
 	var ph: Array = ph_done
 	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, census]
+	if _After.note != "":
+		_frame_buf[-1] += ("; " if census != "" else "") + _After.note
+		_After.note = ""
 	census = ""
 	if _frame_buf.size() >= 120:
 		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)

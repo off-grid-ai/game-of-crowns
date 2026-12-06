@@ -317,10 +317,16 @@ var _sweep_at := 0.0  # seconds to the next step of the caches' one sweep (cache
 
 
 func _process(_delta: float) -> void:
+	var tr := Time.get_ticks_usec()
 	_reap()
 	preload("res://scripts/perf_tools.gd").reap_loose()  # fire-and-forget pool tasks waited on once done (never leaked)
+	_PT.add("jobs.reap", Time.get_ticks_usec() - tr)
+	tr = Time.get_ticks_usec()
 	_ld_apply()
-	preload("res://scripts/assets.gd").pump()  # the asset pipeline's finished reads handed to their tickets
+	_PT.add("jobs.loads", Time.get_ticks_usec() - tr)
+	tr = Time.get_ticks_usec()
+	preload("res://scripts/assets.gd").pump()
+	_PT.add("assets.pump", Time.get_ticks_usec() - tr)  # the asset pipeline's finished reads handed to their tickets
 	# Every cache's eviction, one sweep (cache.gd), a short step four times a second on the frame's pot.
 	_sweep_at -= _delta
 	if _sweep_at <= 0.0 and ViewTier.spend_ok(&"cache.sweep"):
@@ -344,7 +350,9 @@ func _process(_delta: float) -> void:
 			dropped += 1  # cancelled or overtaken (latest): never applied
 			continue
 		if (item[0] as Callable).is_valid():
+			var ta := Time.get_ticks_usec()
 			(item[0] as Callable).call(item[1])
+			_PT.add("jobs.then:" + String(item[2]), Time.get_ticks_usec() - ta)  # each result's apply named by its tag (GOC_PERF_PROBE)
 		applied += 1
 		# At least one a frame, so nothing waits forever; past the budget or the frame's pot, the rest wait a frame.
 		if Time.get_ticks_usec() - t0 >= budget or not ViewTier.spend_ok(&"jobs"):
@@ -387,7 +395,7 @@ func _reap() -> void:
 func _work(work: Callable, then: Callable, tag: String, gen: int) -> void:
 	var t0 := Time.get_ticks_usec()
 	var result: Variant = work.call()
-	_PT.worker(_PT.component_of(tag if tag != "" else "jobs"), Time.get_ticks_usec() - t0)  # the load inventory's worker column
+	_PT.ran(tag if tag != "" else "jobs", Time.get_ticks_usec() - t0)  # the load inventory's worker column; told if the render thread ran it
 	_mutex.lock()
 	_done.append([then, result, tag, gen])
 	_finished += 1
@@ -397,7 +405,7 @@ func _work(work: Callable, then: Callable, tag: String, gen: int) -> void:
 func _work_item(index: int, state: Dictionary) -> void:
 	var t0 := Time.get_ticks_usec()
 	var r: Variant = (state["work"] as Callable).call(state["items"][index])
-	_PT.worker(_PT.component_of(String(state.get("tag", "jobs"))), Time.get_ticks_usec() - t0)
+	_PT.ran(String(state.get("tag", "jobs")), Time.get_ticks_usec() - t0)
 	_mutex.lock()
 	state["out"][index] = r
 	_mutex.unlock()

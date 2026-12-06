@@ -43,7 +43,17 @@ func _ready() -> void:
 	_rng.randomize()
 
 
-func _process(delta: float) -> void:  # (each miner's day is his own mind's: npc_mind post "miner")
+## Its share of the frame named (GOC_PERF_PROBE; G19, H5: node _process time no probe named sat in nodes_ms).
+func _process(delta: float) -> void:
+	if not preload("res://scripts/perf_tools.gd").probing:
+		_process_untimed(delta)
+		return
+	var t0 := Time.get_ticks_usec()
+	_process_untimed(delta)
+	preload("res://scripts/perf_tools.gd").add("gold_mines", Time.get_ticks_usec() - t0)
+
+
+func _process_untimed(delta: float) -> void:  # (each miner's day is his own mind's: npc_mind post "miner")
 	_wait -= delta
 	if _wait <= 0.0:
 		_wait = 1.0

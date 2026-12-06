@@ -100,6 +100,11 @@ world/map_use_async_iterations=true
 
 ; Every task the game hands the worker pool is low-priority (merges, town packs, kept writes, navigation, roads), and
 ; some wait on others; at Godot's default 0.3 a 3-core Mac (GitHub's build runner) had one thread for them and the
-; bake froze at Gildport for the 5-hour timeout (reproduced with worker_pool/max_threads=3). No task is high-priority, so
-; the whole pool is theirs.
-worker_pool/low_priority_thread_ratio=1.0
+; bake froze at Gildport for the 5-hour timeout (reproduced with worker_pool/max_threads=3).
+; 0.75 (H1, spikes-hidden 2026-12-06) keeps that: Godot clamps the cap to threads - 1, so 2-4 threads get the same cap as
+; 1.0. On bigger machines a quarter of the pool stays free of our tasks: the engine's own tasks are high-priority
+; (navigation's region and map builds, nav_map_3d.cpp:396, nav_region_3d.cpp:275), and with every other thread busy on
+; ours Godot hands a new one to a thread that is waiting, the render thread's pump among them (worker_thread_pool.cpp
+; _notify_threads, second round; rendering_server_default.cpp _thread_loop yields to the pool). The main thread's
+; RenderingServer.sync then waits for that task: the 1.1 s, 401 ms and 60-360 ms "after" frames of gate r6.
+worker_pool/low_priority_thread_ratio=0.75

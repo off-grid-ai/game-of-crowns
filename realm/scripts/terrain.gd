@@ -170,8 +170,7 @@ func set_season(name: String, towns: Array = [], settle := 10.0) -> void:
 	# put on before it builds up, and only taken off once it has melted.
 	var from: float = _snow.get_shader_parameter("amount") if _snow.get_shader_parameter("amount") != null else 0.0
 	if s["snow"] > 0.0:
-		for node in towns:
-			_snow_on(node, true)
+		_snow_towns(towns, true)  # town by town on the frame's budget (H4): each walks every mesh of the town
 	if _snow_fade:
 		_snow_fade.kill()
 	_snow_fade = create_tween()
@@ -180,36 +179,49 @@ func set_season(name: String, towns: Array = [], settle := 10.0) -> void:
 		RenderingServer.global_shader_parameter_set("snow", v), from, float(s["snow"]), maxf(2.0, Awareness.season_seconds / 2.0))  # snow settles or melts over half the realm's season; the global `snow` the leaves and the low plants read (snow_leaf, plant_wind)
 	if s["snow"] <= 0.0:
 		var gone := towns.duplicate()
-		_snow_fade.tween_callback(func():
-			for node in gone:
-				if is_instance_valid(node):
-					_snow_on(node, false))
+		_snow_fade.tween_callback(func(): _snow_towns(gone, false))
 	if name == season:
 		return
 	season = name
 	const Forest := preload("res://scripts/forest.gd")
 	Forest.season = name
 	Forest.row = s
-	for mat in Forest.marked:  # every tree's and plant's leaves, wherever they stand (forest.gd leaves)
-		# Leaves turn and grass dulls over the settle, never in a frame. A tree with its own turn
-		# (assets.json woods.kit.seasons) takes that instead.
-		create_tween().tween_property(mat, "albedo_color", (mat.get_meta("summer", mat.albedo_color) as Color) * Forest.tint(mat), settle)
+	# Every tree's and plant's leaves, wherever they stand (forest.gd leaves): leaves turn and grass dulls over the
+	# settle, never in a frame; a tree with its own turn (assets.json woods.kit.seasons) takes that instead. One tween
+	# drives them all (H4, G3/G6: it was three tweens a material, every one stepped by Godot each frame of the settle,
+	# each writing its colour, turn and cut-out whether it moved or not); a material's part that doesn't change this
+	# season is never written, and its turn textures are redrawn only when their 8-bit colour moves (Forest.set_turn).
+	var leaves: Array = []  # [material, albedo from, to, turn from, to, scissor from, to]
+	for mat in Forest.marked:
 		var was: Color = mat.get_meta("turn", Color(0, 0, 0, 0))
 		var goal := Forest.turn_of(mat)
 		if was.a <= 0.0:
 			was = Color(goal.r, goal.g, goal.b, 0.0)  # coming in from none: its colour from the start, only the amount grows
 		elif goal.a <= 0.0:
 			goal = Color(was.r, was.g, was.b, 0.0)  # going to none: the colour held while it fades
-		var leaf_kit: GDScript = Forest  # (a lambda can't see a local const)
-		create_tween().tween_method(func(t: float): leaf_kit.set_turn(mat, was.lerp(goal, t)), 0.0, 1.0, settle)
-		create_tween().tween_property(mat, "alpha_scissor_threshold", Forest.scissor_of(mat), settle)  # the broadleaves bare in winter
+		leaves.append([mat, mat.albedo_color, (mat.get_meta("summer", mat.albedo_color) as Color) * Forest.tint(mat), was, goal,
+			mat.alpha_scissor_threshold, Forest.scissor_of(mat)])  # the broadleaves bare in winter
 		_leaf_snow(mat, String(mat.get_meta("leaf", "")) != "grass" and s["snow"] > 0.0)
+	if _leaf_turn:
+		_leaf_turn.kill()  # a newer season takes over from where the last left them (it was the later tween winning)
+	var leaf_kit: GDScript = Forest  # (a lambda can't see a local const)
+	_leaf_turn = create_tween()
+	_leaf_turn.tween_method(func(t: float):
+		for l: Array in leaves:
+			var mat: BaseMaterial3D = l[0]
+			if not is_instance_valid(mat):
+				continue
+			if l[1] != l[2]:
+				mat.albedo_color = (l[1] as Color).lerp(l[2], t)
+			if l[3] != l[4]:
+				leaf_kit.set_turn(mat, (l[3] as Color).lerp(l[4], t))
+			if l[5] != l[6]:
+				mat.alpha_scissor_threshold = lerpf(l[5], l[6], t), 0.0, 1.0, settle)
 	for mat in Forest.impostors:  # the far woods (forest.gd impostor): the same tint and turn over their summer bake
 		if mat.has_meta("leaf"):
 			# Only what its shader has (the godot-imposter shader has neither: 324 empty tweens and 18 errors a material).
-			var has := {}
-			for u in (mat.shader.get_shader_uniform_list() if mat.shader else []):
-				has[u["name"]] = true
+			# Read once per shader, not once per material each season (H4).
+			var has: Dictionary = _uniforms_of(mat.shader)
 			# A uniform never set reads back null and can't be tweened from: it takes its value at once instead.
 			for u: Array in [["albedo", Forest.tint(mat)], ["turn", Forest.turn_of(mat)]]:
 				if not has.has(u[0]):
@@ -247,10 +259,42 @@ func _leaf_snow(mat: BaseMaterial3D, on: bool) -> void:
 		mat.next_pass = _leaf_passes[mat]
 
 
+var _leaf_turn: Tween  # the leaves' one turn tween (set_season)
+var _uniform_names := {}  # shader -> {uniform name: true} (set_season's impostors)
+func _uniforms_of(sh: Shader) -> Dictionary:
+	if sh == null:
+		return {}
+	if not _uniform_names.has(sh):
+		var has := {}
+		for u in sh.get_shader_uniform_list():
+			has[u["name"]] = true
+		_uniform_names[sh] = has
+	return _uniform_names[sh]
+
+
 ## A town raised after the season was set: give it the season's snow too.
 func season_on(node: Node) -> void:
 	if OVERLAY_SNOW and season != "" and SEASONS[season]["snow"] > 0.0:
 		_snow_on(node, true)
+
+
+## The snow overlay put on (or taken off) town by town while the frame's budget lasts, the rest in the next frames
+## (ViewTier.spend_ok + PerfTools.next_frame, RULES 5; G3): each town is a walk of its whole tree. The snow fades in
+## from nothing over seconds, so a town reached a frame later looks the same. A newer call supersedes an older one.
+var _snow_gen := 0
+func _snow_towns(towns: Array, on: bool) -> void:
+	_snow_gen += 1
+	var gen := _snow_gen
+	for node in towns:
+		if gen != _snow_gen:
+			return
+		if not is_instance_valid(node):
+			continue
+		if not preload("res://scripts/view_tier.gd").spend_ok(&"terrain.snow"):
+			await preload("res://scripts/perf_tools.gd").next_frame(&"terrain.snow")
+			if gen != _snow_gen or not is_instance_valid(node):
+				continue
+		preload("res://scripts/perf_tools.gd").timed("terrain.snow", _snow_on.bind(node, on))
 
 
 func _snow_on(node: Node, on: bool) -> void:
