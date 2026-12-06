@@ -14,6 +14,7 @@ const Batch := preload("res://scripts/batch.gd")
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one staging pot (warm's node reads)
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const Jobs := preload("res://scripts/jobs.gd")  # warm's mesh work on a worker, awaited (Jobs.off)
 
 ## On the one cache (cache.gd), each let go once what it describes is freed (stale), never by age: a town's outlines
 ## missed are walked again on the main thread (outlines), a mesh's foot and cells on a worker.
@@ -39,7 +40,7 @@ static func outlines(root: Node3D, terrain: Node3D = null) -> Dictionary:
 	var to_town := root.global_transform.affine_inverse()
 	# The town's own pieces are read again only when they change (built, rebuilt, a wall breached); the life's,
 	# small, whenever it sets something down or takes it away.
-	if not kept.is_empty() and kept[0][0] == sig[0] and kept[0][2] == sig[2] and is_instance_valid(life):
+	if _town_kept(kept, sig, life):
 		out["town"] = kept[1]["town"]
 		_walk(life, root, life, to_town, terrain, K, out)
 	else:
@@ -79,7 +80,7 @@ static func warm(root: Node3D, terrain: Node3D = null) -> void:
 	var out := {"town": [], "life": []}
 	var todo: Array = []
 	var life_shown := is_instance_valid(life) and life.visible  # snap leaves out a hidden piece and all under it
-	if not kept.is_empty() and kept[0][0] == sig[0] and kept[0][2] == sig[2] and is_instance_valid(life):
+	if _town_kept(kept, sig, life):
 		out["town"] = kept[1]["town"]  # the town's own pieces unchanged: only its life read again
 		if life_shown:
 			snap(life, root, life, terrain, K, entries, meshes, false)
@@ -94,22 +95,27 @@ static func warm(root: Node3D, terrain: Node3D = null) -> void:
 			else:
 				todo.append(c)
 	for n in todo:
-		if not ViewTier.spend_ok(&"nav_ground"):
-			await PerfTools.next_frame(&"nav_ground.warm")
-			if not is_instance_valid(root):
-				_warming.remove_at(_warming.find(id))
-				return
+		await ViewTier.pace(&"nav_ground", &"nav_ground.warm")
+		if not is_instance_valid(root):
+			_warming.remove_at(_warming.find(id))
+			return
 		if is_instance_valid(n):
 			snap(n, root, life, terrain, K, entries, meshes)
-	var task := PerfTools.task("nav_ground", func() -> void:
-		outline_from(entries, meshes, to_town, K, out)
-		out["grid"] = _grid(out), false, "town outlines")
-	while not WorkerThreadPool.is_task_completed(task):
-		await PerfTools.next_frame(&"nav_ground.warm")
-	WorkerThreadPool.wait_for_task_completion(task)
+	await Jobs.off("nav_ground", _outline_all.bind(entries, meshes, to_town, K, out), "town outlines", &"nav_ground.warm")
 	_warming.remove_at(_warming.find(id))
 	if is_instance_valid(root):
 		_cache.put(id, [sig, out])
+
+
+## Whether a town's kept outlines still hold for its own pieces (only its Life changed): outlines() and warm() alike.
+static func _town_kept(kept: Array, sig: Array, life: Variant) -> bool:
+	return not kept.is_empty() and kept[0][0] == sig[0] and kept[0][2] == sig[2] and is_instance_valid(life)
+
+
+## warm()'s worker half: the outlines from the snapped entries, and their lookup grid (any thread).
+static func _outline_all(entries: Array, meshes: Dictionary, to_town: Transform3D, K: Dictionary, out: Dictionary) -> void:
+	outline_from(entries, meshes, to_town, K, out)
+	out["grid"] = _grid(out)
 
 
 ## The outlines by the grid cells their bounds cover: cell -> [[key, outline]]. A placer asks for thousands of points
