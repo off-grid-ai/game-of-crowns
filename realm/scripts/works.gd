@@ -14,6 +14,8 @@ const WorldClock := preload("res://scripts/world_clock.gd")  # the realm's clock
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
 const Data := preload("res://scripts/data.gd")
 const S := Units.M  # world units per metre, as towns.gd
+const ViewTier := preload("res://scripts/view_tier.gd")  # a mill wheel turns only on the lens (T15)
+const MILL_R := 2.0  # world units: a wheel's reach for the on-lens test
 
 
 static func on() -> bool:
@@ -403,20 +405,28 @@ class Tick extends Node:
 		_rng.randomize()
 
 	func _process(delta: float) -> void:
+		var t0 := Time.get_ticks_usec()
+		_process_timed(delta)
+		preload("res://scripts/perf_tools.gd").add("works.tick", Time.get_ticks_usec() - t0)  # a town's works (GOC_PERF_PROBE)
+
+	func _process_timed(delta: float) -> void:
 		if root == null or not is_instance_valid(root):
 			return
 		_horses(delta)
 		_strikes()
 		var h := Works.hour()
 		var working := Works.within(h, "work")
-		# A mill whose wheel is gone (its town rebuilt round it) leaves the list: read into a typed variable, a freed
-		# node raised "previously freed instance" here every frame (309 in the FPS run at 6aaf2121).
-		mills = mills.filter(func(m: Dictionary) -> bool: return is_instance_valid(m["node"]))
+		# A wheel is turned only while it is drawn near enough to see turn (T15: every wheel of every town turned every
+		# frame, wherever the lens was); its speed still eases, so it is at its pace when it comes into sight. A freed
+		# wheel (its town rebuilt round it) is skipped here and leaves the list once a second (_each_second).
+		var ease: float = delta * Data.num("works", "mill.ease", 0.25)
 		for m: Dictionary in mills:
+			if not is_instance_valid(m["node"]):
+				continue
 			var n: Node3D = m["node"]
 			var want: float = float(m["rpm"]) if working and bool(m.get("grain", true)) else 0.0
-			m["speed"] = move_toward(float(m["speed"]), want, delta * float(m["rpm"]) * Data.num("works", "mill.ease", 0.25))
-			if float(m["speed"]) > 0.0:
+			m["speed"] = move_toward(float(m["speed"]), want, ease * float(m["rpm"]))
+			if float(m["speed"]) > 0.0 and ViewTier.of(n.global_position, MILL_R) > ViewTier.FAR:
 				n.rotate_object_local(m["axis"], float(m["speed"]) * TAU / 60.0 * delta)
 		_slow -= delta
 		if _slow > 0.0:
@@ -458,6 +468,9 @@ class Tick extends Node:
 		for p in by_day:
 			if is_instance_valid(p):
 				(p as Node3D).visible = benches if p.has_meta("bench") else working
+		# A wheel that is gone leaves the list: read into a typed variable, a freed node raised "previously freed
+		# instance" every frame (309 in the FPS run at 6aaf2121).
+		mills = mills.filter(func(m: Dictionary) -> bool: return is_instance_valid(m["node"]))
 		for m: Dictionary in mills:
 			m["grain"] = Works.stock(root, "mill") > 0 or not m.has("needs_grain")
 		for st: Dictionary in stacks:
