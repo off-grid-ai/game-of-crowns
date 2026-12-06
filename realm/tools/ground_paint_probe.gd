@@ -19,7 +19,12 @@ extends SceneTree
 ##     caller asks for has its own way in the canvas shader (tiled_ground.gd EDGES, ground_paint.gd CANVAS), a stamp
 ##     holding one is painted with its art, and the census counts the bake's stamps whose ground is still an image
 ##     (a tiled image drawn and kept) against those holding a TiledGround: after W3, none an image.
-##   cd realm && godot --headless --path . -s tools/ground_paint_probe.gd [-- --baked=res://baked/ --baseline=<dir or counts.json>]
+##  7. snow in a frame pair: with `--snow-pair=<before.png>,<after.png>` (one held world, held_world.sh, shot by both
+##     builds) the share of the before frame's snow (bright near-white: luma > 0.8, saturation < 0.15) that is not snow
+##     in the after frame, the interface masked, over the whole frame and the lower-left quadrant, must stay under
+##     SNOW_LOST. A mean cover can't see a drift lost in one place while snow is gained in another; the lost share can.
+##   cd realm && godot --headless --path . -s tools/ground_paint_probe.gd [-- --baked=res://baked/ --baseline=<dir or counts.json>
+##       --snow-pair=<before.png>,<after.png>]
 ##   -> "GROUND-PAINT fails=0"
 const T := preload("res://scripts/terrain.gd")
 const GroundPaint := preload("res://scripts/ground_paint.gd")
@@ -27,6 +32,8 @@ const PaintStamp := preload("res://scripts/paint_stamp.gd")
 const TiledGround := preload("res://scripts/tiled_ground.gd")
 const Land3D := preload("res://scripts/land3d.gd")
 const Fields := preload("res://scripts/countryside.gd")
+
+const SNOW_LOST := 0.05  # the share of a frame's snow another build may lose (two runs of one build: ~0.02)
 
 var fails := 0
 
@@ -43,11 +50,14 @@ func _check(ok: bool, what: String) -> void:
 func _run() -> void:
 	var baked := "res://baked/"
 	var baseline := ""
+	var pair := PackedStringArray()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--baked="):
 			baked = a.substr(8)
 		elif a.begins_with("--baseline="):
 			baseline = a.substr(11)
+		elif a.begins_with("--snow-pair="):
+			pair = a.substr(12).split(",")
 	var terrain: Node3D = T.new()
 	root.add_child(terrain)
 	var mat: Resource = ClassDB.instantiate("Terrain3DMaterial")
@@ -213,8 +223,49 @@ func _run() -> void:
 		before.erase("_scanned")
 		for t in before:
 			_check(here.has(t) and int(here[t]) == int(before[t]), "town %s: plants inside its square %d, baseline %d" % [t, int(here.get(t, -1)), int(before[t])])
+	# 7. Snow lost between a frame pair of one held world.
+	if pair.size() == 2:
+		_snow_pair(pair[0], pair[1])
 	print("GROUND-PAINT fails=%d" % fails)
 	quit()
+
+
+## The before frame's snow pixels that are not snow in the after frame, as a share, the interface masked (top bar, left
+## edge, bottom panel, town card), over the whole frame and the lower-left quadrant on its own.
+func _snow_pair(before_path: String, after_path: String) -> void:
+	var b := Image.load_from_file(before_path)
+	var a := Image.load_from_file(after_path)
+	if b == null or a == null or b.get_size() != a.get_size():
+		_check(false, "snow pair %s, %s: two frames of one size" % [before_path, after_path])
+		return
+	var w := b.get_width()
+	var h := b.get_height()
+	var nb := [0, 0]
+	var lost := [0, 0]
+	for y in range(0, h, 2):
+		var fy := float(y) / h
+		if fy < 0.07 or fy > 0.84:
+			continue
+		for x in range(0, w, 2):
+			var fx := float(x) / w
+			if fx < 0.08 or (fx > 0.61 and fx < 0.86 and fy > 0.32 and fy < 0.55):
+				continue
+			if not _snow(b.get_pixel(x, y)):
+				continue
+			var ll := 1 if fx < 0.5 and fy >= 0.5 else 0
+			nb[0] += 1
+			nb[1] += ll
+			if not _snow(a.get_pixel(x, y)):
+				lost[0] += 1
+				lost[1] += ll
+	for i in 2:
+		var share := float(lost[i]) / maxf(float(nb[i]), 1.0)
+		_check(share < SNOW_LOST, "snow pair, %s: %.3f of the before frame's snow lost (%d px), under %.2f" % [["whole frame", "lower-left"][i], share, nb[i], SNOW_LOST])
+
+
+static func _snow(c: Color) -> bool:
+	var mx := maxf(c.r, maxf(c.g, c.b))
+	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114 > 0.8 and (mx - minf(c.r, minf(c.g, c.b))) / maxf(mx, 1e-6) < 0.15
 
 
 ## Each kept town (its tile key) -> how many plants and trees of every kept scene stand inside its square (towns.gd
