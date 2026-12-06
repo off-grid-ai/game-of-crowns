@@ -342,8 +342,7 @@ func _drop_site(key: String, s: Dictionary) -> void:
 
 ## Waits for the next frame when this one's staging pot is spent (ViewTier.spend_ok): asked before each piece.
 func _pace() -> void:
-	if not ViewTier.spend_ok(&"roadside"):
-		await PerfTools.next_frame(&"roadside:raise")
+	await ViewTier.pace(&"roadside", &"roadside:raise")
 
 
 ## A raised site into its cell.

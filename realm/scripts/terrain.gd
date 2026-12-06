@@ -293,11 +293,10 @@ func _snow_towns(towns: Array, on: bool) -> void:
 			return
 		if not is_instance_valid(node):
 			continue
-		if not preload("res://scripts/view_tier.gd").spend_ok(&"terrain.snow"):
-			await preload("res://scripts/perf_tools.gd").next_frame(&"terrain.snow")
-			if gen != _snow_gen or not is_instance_valid(node):
-				continue
-		preload("res://scripts/perf_tools.gd").timed("terrain.snow", _snow_on.bind(node, on))
+		await ViewTier.pace(&"terrain.snow", &"terrain.snow")
+		if gen != _snow_gen or not is_instance_valid(node):
+			continue
+		PerfTools.timed("terrain.snow", _snow_on.bind(node, on))
 
 
 func _snow_on(node: Node, on: bool) -> void:

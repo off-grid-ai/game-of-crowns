@@ -2754,8 +2754,7 @@ func _pace() -> void:
 
 ## A step on the frame's pot outside a raise (a revive runs beside the town being raised: never touches its _step_at).
 func _pace_alone() -> void:
-	if not ViewTier.spend_ok(&"towns"):
-		await PerfTools.next_frame(&"towns:alone")
+	await ViewTier.pace(&"towns", &"towns:alone")
 
 
 ## The houses a town's plots take: townhouses mostly; now and then an inn-like timber house or a barn (the tavern
