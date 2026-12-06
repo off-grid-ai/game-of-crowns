@@ -117,7 +117,9 @@ def label_file(lab, names):
 
 RULES_DOC = """Rules (scan.py --check): 1. no per-frame work without a limit (frame budget, on screen, LOD, paced);
 2. no one-frame twin of a paced function (foo() beside foo_paced()); 3. every texture import has a size limit;
-4. no new global dictionary: a cache is a Cache (cache.gd), one eviction for all.
+4. no new global dictionary: a cache is a Cache (cache.gd), one eviction for all; 5. reads through tickets;
+6. threads through Jobs; 7. one fallback per data key (a key read in two places never disagrees on its default);
+8. no new probe counter kept in a game script (a field a tools/ probe reads that the script bumps: PerfTools' to own).
 A known case is listed in KNOWN below with its ISSUES id, so the check fails only on new ones."""
 
 # Known cases being fixed, by issue id: the check fails only when a new one appears.
@@ -127,6 +129,8 @@ KNOWN = {
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
     "direct_reads": 75,  # a count (2026-12-05, before the callers moved onto tickets): load()/ResourceLoader.load outside jobs.gd and assets.gd (rule 5)
     "own_threads": 2,  # a count: Thread / WorkerThreadPool tasks outside jobs.gd and perf_tools.gd (rule 6)
+    "data_fallbacks": 10,  # a count (2026-12-06, central review): data keys read with two different fallbacks (rule 7)
+    "probe_counters": 43,  # a count (2026-12-06, central review): game-script ints bumped there and read by a probe (rule 8)
     "static_dicts": 158,  # a count: global dictionaries in scripts/ today (2026-12-05: the central owners' own state added: the pipeline (assets.gd), the pool, the bake step, 152 -> 158; before: 168, then the leaking nav, ground and fire caches onto Cache; then 162 -> 152: house bakes, dressing, crowd bakes, army soldiers, undyed cloth, crops, weapon fits, heraldry x3); every new cache is a Cache (cache.gd), so the check fails if it grows
 }
 
@@ -201,9 +205,53 @@ def check(comps):
                          ("own_threads", threads, "rule 6: %d threads/pool tasks outside jobs.gd (was %d): Jobs.run / PerfTools.task")):
         if KNOWN[key] is not None and n > KNOWN[key]:
             bad.append(what % (n, KNOWN[key]))
+    # Rule 7: Data is the one source of a tunable (data.gd). A "read once" copy (static var NAME = Data.num(...)) is
+    # fine, but a key read in two places with two fallbacks has two truths the moment the data file lacks it.
+    # Rule 8: a probe's counter (static var written := 0, bumped in the game script, read by tools/*.gd) is probe
+    # state living in game code; PerfTools should own counters (proposal in docs/review/CENTRAL.md). Counts only fall.
+    fallbacks, counters = _data_fallbacks(), _probe_counters()
+    for key, n, what in (("data_fallbacks", fallbacks, "rule 7: %d data keys read with different fallbacks (was %d): one read, one fallback (Data)"),
+                         ("probe_counters", counters, "rule 8: %d probe counters in game scripts (was %d): count through PerfTools")):
+        if n > KNOWN[key]:
+            bad.append(what % (n, KNOWN[key]))
     if os.environ.get("SCAN_COUNTS"):
-        print(f"counts: direct_reads={reads} own_threads={threads} static_dicts={dicts}")
+        print(f"counts: direct_reads={reads} own_threads={threads} static_dicts={dicts} data_fallbacks={fallbacks} probe_counters={counters}")
     return bad, missing
+
+
+def _game_scripts():
+    for dp, _, fs in os.walk(os.path.join(ROOT, "scripts")):
+        for f in fs:
+            if f.endswith(".gd"):
+                yield os.path.join(dp, f)
+
+
+def _data_fallbacks():
+    """Data keys ("file", "dotted.path") read with more than one fallback across the game scripts."""
+    pat = re.compile(r'(?:Data|data\.gd"\))\.(?:num|value)\(\s*"([A-Za-z_]+)"\s*,\s*"([^"]+)"\s*,\s*([^)]*?)\)')
+    seen = defaultdict(set)
+    for p in _game_scripts():
+        for line in open(p, errors="replace"):
+            for m in pat.finditer(line.split("#", 1)[0]):
+                seen[(m.group(1), m.group(2))].add(m.group(3).strip())
+    return sum(1 for v in seen.values() if len(v) > 1)
+
+
+def _probe_counters():
+    """Ints a game script declares (var x := 0) and bumps (x += ), which a tools/ script reads (.x)."""
+    tools = ""
+    for dp, _, fs in os.walk(os.path.join(ROOT, "tools")):
+        for f in fs:
+            if f.endswith(".gd"):
+                tools += open(os.path.join(dp, f), errors="replace").read()
+    n = 0
+    for p in _game_scripts():
+        text = open(p, errors="replace").read()
+        for m in re.finditer(r"(?m)^(?:static )?var ([a-z][a-z0-9_]*) *(?:: *int)? *:?= *0\b", text):
+            name = m.group(1)
+            if re.search(r"\b%s \+= " % name, text) and re.search(r"\.%s\b" % name, tools):
+                n += 1
+    return n
 
 
 def main():

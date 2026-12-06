@@ -194,4 +194,47 @@ check_walk_in_frame() {
   done
 }
 check_walk_in_frame
+#   pool-by-hand: the worker pool is Jobs' (scripts/jobs.gd: run, latest, group, start/Ticket, off) and PerfTools'
+#   (task, loose, group_task). No other script hands it a task or waits on one itself: a task id kept and polled
+#   (is_task_completed, wait_for_task_completion) is a private copy of Jobs.start/off, its quit-time wait forgotten
+#   (central review 2026-12-06: eleven copies of that loop; docs/review/CENTRAL.md).
+check "pool-by-hand" 'WorkerThreadPool\.(add_task|add_group_task|is_task_completed|wait_for_task_completion|is_group_task_completed|wait_for_group_task_completion)\(' \
+  'scripts/(jobs|perf_tools)\.gd'
+#   pace-by-hand: a staged loop paces with `await ViewTier.pace(who, wait_as)`, never its own
+#   `if not spend_ok(..): await next_frame(..)` pair (one pacing step, one place to change it; CENTRAL.md).
+check_pace() {
+  local rule="pace-by-hand"
+  for f in $srcs; do
+    [[ $f == scripts/view_tier.gd ]] && continue
+    local hits=$(awk '{c=$0; sub(/#.*/, "", c)} c ~ /not +(ViewTier|preload\("res:\/\/scripts\/view_tier\.gd"\))\.spend_ok\(/ {p=FNR; l=$0; next} p && FNR==p+1 && c ~ /next_frame\(/ {print FILENAME":"p": "l} {p=0}' $f)
+    if [[ -n $hits ]]; then
+      grep -qx "$f:$rule" $known 2>/dev/null && continue
+      print -r -- "$hits" | sed "s#\$#   <- $rule#"; fail=1
+    elif grep -qx "$f:$rule" $known 2>/dev/null; then
+      echo "$f:$rule   <- fixed: take it off $known"; fail=1
+    fi
+  done
+}
+check_pace
+#   private-reach: no script reads or calls another script's _private member (Kept._held, HouseBuilder._ahead,
+#   TownLife()._gone): the owner gives a public function for what others need (SRP; CENTRAL.md). A script's own
+#   inner classes and its own constants of itself are not "another".
+#   Comments are not code; Godot's own virtuals (_process, _ready...) named in passing are not a reach.
+check_private() {
+  local rule="private-reach"
+  for f in $srcs; do
+    local hits=$(awk '{c=$0; sub(/#.*/, "", c)} c ~ /(^|[^A-Za-z0-9_])[A-Z][A-Za-z0-9]*(\(\))?\._[a-z][A-Za-z0-9_]*/ && c !~ /\._(process|physics_process|ready|init|enter_tree|exit_tree|notification|draw|input|unhandled_input)\(/ {print FILENAME":"FNR": "$0}' $f)
+    if [[ -n $hits ]]; then
+      grep -qx "$f:$rule" $known 2>/dev/null && continue
+      print -r -- "$hits" | sed "s#\$#   <- $rule#"; fail=1
+    elif grep -qx "$f:$rule" $known 2>/dev/null; then
+      echo "$f:$rule   <- fixed: take it off $known"; fail=1
+    fi
+  done
+}
+check_private
+#   static-lambda: a static var made from an inline lambda (Cache.make(.., func(..)), `static var f := func`): the lambda
+#   outlives its script until the engine's last teardown and corrupts the heap at quit (docs/perf/CRASH_REPORT.md).
+#   A named static function instead (cache.gd held_none, gone_id, gone_first_id).
+check "static-lambda" '^static var [^#]*[^A-Za-z0-9_]func *\(' 'scripts/(tools)/'
 exit $fail
