@@ -78,7 +78,10 @@ def play_metrics(header, rows):
     return {"play_frames": len(ms), "frame_p50_ms": r1(pct(ms, 50)), "frame_p90_ms": r1(pct(ms, 90)),
             "frame_p99_ms": r1(pct(ms, 99)), "process_p90_ms": r1(pct(proc, 90)),
             "gpu_p50_ms": r1(pct(gpu, 50)), "gpu_p90_ms": r1(pct(gpu, 90)),
-            "smooth": r1(100.0 * sum(v for v in ms if v <= SMOOTH_MS) / total) if total > 0 else None}
+            "smooth": r1(100.0 * sum(v for v in ms if v <= SMOOTH_MS) / total) if total > 0 else None,
+            # in play only (the run-wide worst_frame_ms and frames_over_200ms include loading): the hitches a player feels
+            "play_worst_ms": r1(ms[-1]), "play_over_100ms": sum(1 for v in ms if v > 100.0),
+            "play_over_200ms": sum(1 for v in ms if v > 200.0)}
 
 
 def read_lines(path):
@@ -128,7 +131,8 @@ def measure(run_dir):
     """Every metric the gate knows for one run dir; a metric is None when its source is missing."""
     m = dict.fromkeys(["video_mb", "peak_video_mb", "worst_frame_ms", "frames_over_200ms",
                        "scene_cold", "script_errors", "play_frames", "frame_p50_ms", "frame_p90_ms", "frame_p99_ms",
-                       "process_p90_ms", "gpu_p50_ms", "gpu_p90_ms", "smooth", "draws"])
+                       "process_p90_ms", "gpu_p50_ms", "gpu_p90_ms", "smooth", "draws",
+                       "play_worst_ms", "play_over_100ms", "play_over_200ms"])
     notes = []
     log = read_lines(os.path.join(run_dir, "game.log"))
     if log is None:

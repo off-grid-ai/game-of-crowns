@@ -1,5 +1,5 @@
 {
-  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes. Play-frame budgets (pan, battle; frames from the realm's first full draw on): frame ms p50 and p90 and smooth = % of play time in frames <= 16.7 ms, a floor ({\"min\": x}). Runs have vsync off (common.sh; GOC_GATE_VSYNC=1 turns it on): on Wayland Godot fakes vsync by waiting on the main thread, which is noise, not the game. No process_ms budget: it is the engine's max per second, so one spike a second sets it; frame p50/p90 and smooth measure what a player feels.",
+  "_about": "Performance gate budgets (docs/perf/GATE.md). A metric fails when actual > budget. Memory budgets = round-2 runs (2026-12-05: /tmp/goc-r2-*) + ~5%. Frame budgets are the owner's target, not today's numbers. known_open lists budgets failing today with the ISSUES row that owns the fix; remove an entry when it passes. Play-frame budgets (pan, battle; frames from the realm's first full draw on): frame ms p50 and p90 and smooth = % of play time in frames <= 16.7 ms, a floor ({\"min\": x}). Runs have vsync off (common.sh; GOC_GATE_VSYNC=1 turns it on): on Wayland Godot fakes vsync by waiting on the main thread, which is noise, not the game. No process_ms budget: it is the engine's max per second, so one spike a second sets it; frame p50/p90 and smooth measure what a player feels. Studio bar (2026-12-06): pan and battle in play p50 <= 12 ms, p90 <= 20, p99 <= 33.3, smooth >= 90%, worst play frame <= 100 ms, no play frame over 100 ms; run-wide worst/over-200 still cover loading.",
   "runs": {
     "title": {
       "video_mb": 1397,
@@ -14,11 +14,15 @@
       "frames_over_200ms": 5,
       "scene_cold": 0,
       "script_errors": 0,
-      "frame_p50_ms": 16.7,
-      "frame_p90_ms": 33.3,
+      "frame_p50_ms": 12.0,
+      "frame_p90_ms": 20.0,
       "smooth": {
-        "min": 80
-      }
+        "min": 90
+      },
+      "frame_p99_ms": 33.3,
+      "play_worst_ms": 100,
+      "play_over_100ms": 0,
+      "play_over_200ms": 0
     },
     "battle": {
       "peak_video_mb": 5645,
@@ -26,24 +30,33 @@
       "frames_over_200ms": 5,
       "scene_cold": 0,
       "script_errors": 0,
-      "frame_p50_ms": 16.7,
-      "frame_p90_ms": 33.3,
+      "frame_p50_ms": 12.0,
+      "frame_p90_ms": 20.0,
       "smooth": {
-        "min": 80
-      }
+        "min": 90
+      },
+      "frame_p99_ms": 33.3,
+      "play_worst_ms": 100,
+      "play_over_100ms": 0,
+      "play_over_200ms": 0
     }
   },
   "known_open": {
     "pan.worst_frame_ms": "spikes (J1/P5/P6/P9); r4: 1.6 s life.dressing at towns.read",
-    "pan.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 45 frames",
     "battle.worst_frame_ms": "spikes (J1/P5/P6/P9); r4: 1.1 s land_use land.tex",
-    "battle.frames_over_200ms": "spikes (J1/P5/P6/P9); r4: 148 frames",
     "title.video_mb": "P12: town sites behind the title ask the town life's whole ticket (~166 models, 2.05 GB r4); exact-path tickets fix it",
-    "pan.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 18.6 -> 18.6; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "pan.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 43.2 -> 40.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "pan.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 20.2% -> 20.8%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "battle.frame_p50_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 16.6 -> 16.8; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "battle.frame_p90_ms": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 44.5 -> 42.8 (30.3 with --disable-vsync); GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)",
-    "battle.smooth": "perf/smooth 2026-12-05, grabs on, harvest LLM on, load ~33 (base 74ba42e2+lock -> branch): 28.5% -> 28.5%; GPU ~14 ms a frame (opaque 5, transparent 2.7, DOF 1.4-1.8, sky 1.2-1.7) plus the Wayland vsync wait (gap phase: 5 ms median, 21 ms p90; 0.1/3 with --disable-vsync) and staged world building (land.field/tex, land_use)"
+    "pan.frame_p90_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "pan.frame_p99_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "pan.smooth": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "pan.play_worst_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "pan.play_over_100ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "pan.play_over_200ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.frame_p90_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.frame_p99_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.smooth": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.play_worst_ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.play_over_100ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.play_over_200ms": "studio bar (Mac 2026-12-06: genre RTS/city builder, in-play frames): spikes from world building during play (towns.build/grow, season, ui.set_world); owned by the steady-play work, docs/perf/STUDIO_BAR.md",
+    "battle.frame_p50_ms": "studio bar: 12.5 ms in play (gate2 2026-12-06); GPU p50 9.9 + main-thread world building; owned by the steady-play work, docs/perf/STUDIO_BAR.md"
   }
 }
