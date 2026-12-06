@@ -7,7 +7,7 @@ const DrawCensus := preload("res://scripts/draw_census.gd")  # triangles in view
 
 var _t := 0.0
 var label := Label.new()
-var _scene := ""  # what is being drawn, worked out every two seconds (_drawn)
+var _scene := ""  # what is being drawn, counted every two seconds (_Count)
 var _scene_t := 0.0
 var _tris := ""  # triangles in view by part, the dearest eight (DrawCensus)
 
@@ -50,6 +50,8 @@ func _process(delta: float) -> void:
 
 func _process_timed(delta: float) -> void:
 	preload("res://scripts/perf_tools.gd").timed("fps_meter.census_step", _census_step)
+	if _count != null:
+		preload("res://scripts/perf_tools.gd").timed("fps_meter.drawn", _count_step)
 	_t -= delta
 	if _t > 0.0:
 		return
@@ -82,9 +84,11 @@ func _process_timed(delta: float) -> void:
 		_scene_t = 2.0
 		# Under a screen that covers the window the realm isn't drawn (world_cover.gd): say so, not what the lens frames.
 		var covered := preload("res://scripts/world_cover.gd").covered()
-		var t_d := Time.get_ticks_usec()
-		_scene = "the realm isn't drawn (a screen covers it)" if covered else _drawn()
-		PerfTools.add("fps_meter.drawn", Time.get_ticks_usec() - t_d)
+		if covered:
+			_scene = "the realm isn't drawn (a screen covers it)"
+			_count = null
+		elif _count == null:
+			_count = _Count.new(self)  # counted a slice a frame (_count_step); its line shown when done
 		if covered:
 			_tris = ""
 		elif _walk == null:
@@ -139,41 +143,82 @@ func _card_up() -> bool:
 
 
 ## What the frame is drawing (Mac: "log what you are rendering"): objects the renderer drew, towns and people in
-## view, trees in view by tier (near models, middle, far cards). Cheap enough for every two seconds: positions and
-## counts only, no mesh read back.
-func _drawn() -> String:
+## view, trees in view by tier (near models, middle, far cards). Positions and counts only, no mesh read back.
+## Counted a slice a frame on the frame's budget (ViewTier.spend_ok), never in one frame (H2, G1/G5: every person
+## in a battle and every wood batch tested in one frame every two seconds, up to 111-248 ms in gate r6). The lens is
+## read again each slice; the line is what the last whole count saw, as the two-second line always was.
+var _count: _Count = null
+class _Count extends RefCounted:
+	const STEP := 128  # items between budget checks
+	var meter: Node
+	var lists: Array = []  # [kind, items]: town roots, people, wood batches (read once when the count begins)
+	var li := 0
+	var i := 0
+	var towns := 0
+	var folk := 0
+	var trees := {}
+	func _init(m: Node) -> void:
+		meter = m
+		var tree := m.get_tree()
+		lists = [["town", tree.get_nodes_in_group("town_roots")], ["folk", tree.get_nodes_in_group("people")]]
+		var main := m.get_parent()
+		var forest: Node = main.terrain.forest if main and main.get("terrain") and main.terrain.get("forest") else null
+		if forest:
+			lists.append(["wood", forest.batches()])  # forest.gd: its kept chunks' batches standing now
+	## Counts on while the frame's pot lasts; true once every list is counted.
+	func step(cam: Camera3D) -> bool:
+		var reach: float = preload("res://scripts/people.gd").SEEN_TO
+		var eye := cam.global_position
+		while li < lists.size():
+			if not preload("res://scripts/view_tier.gd").spend_ok(&"fps_meter"):
+				return false
+			var kind: String = lists[li][0]
+			var items: Array = lists[li][1]
+			var end := mini(i + STEP, items.size())
+			while i < end:
+				var held: Variant = items[i]
+				i += 1
+				if not is_instance_valid(held):
+					continue  # freed since the count began
+				match kind:
+					"town":
+						if held is Node3D and (held as Node3D).is_visible_in_tree() and cam.is_position_in_frustum((held as Node3D).global_position):
+							towns += 1
+					"folk":
+						var b := held as Node3D
+						if b and b.is_visible_in_tree() and cam.is_position_in_frustum(b.global_position) and eye.distance_to(b.global_position) < reach:
+							folk += 1
+					"wood":
+						var g := held as MultiMeshInstance3D
+						if g != null and g.multimesh:
+							_wood(g, eye, cam)
+			if i >= items.size():
+				li += 1
+				i = 0
+		return true
+	func _wood(g: MultiMeshInstance3D, eye: Vector3, cam: Camera3D) -> void:
+		# The batch's own box, not get_aabb(): that waits on the render thread once per batch (P1, audit 2026-12-05).
+		var box := g.multimesh.custom_aabb
+		var c := (g.global_transform * box).get_center() if box.has_volume() else g.global_position
+		var d := eye.distance_to(c)
+		if d >= g.visibility_range_begin and (g.visibility_range_end <= 0.0 or d <= g.visibility_range_end) and cam.is_position_in_frustum(c):
+			var tier := String(g.get_meta("tier", "?"))
+			trees[tier] = int(trees.get(tier, 0)) + g.multimesh.instance_count
+	func line() -> String:
+		var tr := PackedStringArray()
+		for k in trees:
+			tr.append("%s %d" % [k, trees[k]])
+		return "drawing %d objects  ·  %d towns  ·  %d people  ·  trees %s" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), towns, folk, ", ".join(tr) if not tr.is_empty() else "0"]
+
+
+func _count_step() -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
-		return ""
-	var towns := 0
-	for t in get_tree().get_nodes_in_group("town_roots"):
-		if t is Node3D and (t as Node3D).is_visible_in_tree() and cam.is_position_in_frustum((t as Node3D).global_position):
-			towns += 1
-	var folk := 0
-	var reach: float = preload("res://scripts/people.gd").SEEN_TO
-	for n in get_tree().get_nodes_in_group("people"):
-		var b := n as Node3D
-		if b and b.is_visible_in_tree() and cam.is_position_in_frustum(b.global_position) and cam.global_position.distance_to(b.global_position) < reach:
-			folk += 1
-	var trees := {}
-	var main := get_parent()
-	var forest: Node = main.terrain.forest if main and main.get("terrain") and main.terrain.get("forest") else null
-	if forest:
-		for mmi in forest.batches():  # forest.gd: its kept chunks' batches standing now
-			if not (mmi as MultiMeshInstance3D).multimesh:
-				continue
-			var g := mmi as MultiMeshInstance3D
-			# The batch's own box, not get_aabb(): that waits on the render thread once per batch (P1, audit 2026-12-05).
-			var box := g.multimesh.custom_aabb
-			var c := (g.global_transform * box).get_center() if box.has_volume() else g.global_position
-			var d := cam.global_position.distance_to(c)
-			if d >= g.visibility_range_begin and (g.visibility_range_end <= 0.0 or d <= g.visibility_range_end) and cam.is_position_in_frustum(c):
-				var tier := String(g.get_meta("tier", "?"))
-				trees[tier] = int(trees.get(tier, 0)) + g.multimesh.instance_count
-	var tr := PackedStringArray()
-	for k in trees:
-		tr.append("%s %d" % [k, trees[k]])
-	return "drawing %d objects  ·  %d towns  ·  %d people  ·  trees %s" % [int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)), towns, folk, ", ".join(tr) if not tr.is_empty() else "0"]
+		_count = null
+		return
+	if _count.step(cam):
+		_scene = _count.line()
+		_count = null
 
 
 ## The readout's lines, also into user://perf.log every two seconds (METER), to line up a slow moment with what was drawn.
