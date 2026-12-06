@@ -254,7 +254,9 @@ function newestSave(kind = "") {
 // diplomacy), so the save is their one source; rapture comes live (snapshot.lua).
 function detail() {
   try {
-    const newest = newestSave("auto");
+    // Before the reign's first autosave (a new or resumed reign, the opening view), the save it resumed from: its
+    // worked and tilled maps are the ones the bake laid the starting fields from (realm land_use.gd, field_ground.gd).
+    const newest = newestSave("auto") || newestSave();
     if (!newest) return detailCache.data;
     const mtime = fs.statSync(newest).mtimeMs;
     if (newest !== detailCache.file || mtime !== detailCache.mtime) {

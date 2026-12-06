@@ -418,6 +418,7 @@ func _lay_town_ground() -> void:
 	var ats := []
 	for c in st.rec("cities", []):
 		ats.append(Vector2i(int(c.get("x", -1)), int(c.get("y", -1))))
+	FieldGround.lay(_land_key, LandUse.wants(st.realm.get_var(&"worked", []), st.realm.get_var(&"tilled", []), st.rec("cities", []), tile_at), land.get_width(), land.get_height())  # the starting fields' soil, before land3d reads its control map
 	var d := TownGround.lay(_land_key, terrain, ats, land.get_width(), land.get_height())
 	var idx: PackedInt32Array = d["h_idx"]
 	if idx.is_empty():
@@ -435,6 +436,8 @@ func _lay_town_ground() -> void:
 
 
 const TownGround := preload("res://scripts/town_ground.gd")
+const FieldGround := preload("res://scripts/field_ground.gd")  # the starting fields' ploughed soil, laid with the land
+const LandUse := preload("res://scripts/land_use.gd")  # which tiles the reign works, and how (wants)
 
 
 ## Pushes graded ground to Terrain3D once a town is laid out.

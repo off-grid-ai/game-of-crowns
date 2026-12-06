@@ -162,11 +162,12 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		land.vertex_spacing = 1.0 / terrain.land_per_unit
 		# The ground's layers come from 1.2 million samples: worked out once for this land (on a background thread) and
 		# kept (kept.gd 'land': the bake's copy ships), so a launch reads them back (build once, load only).
-		# The starting towns' worn ground laid over them as the bake kept it (town_ground.gd), never painted again.
+		# The starting towns' worn ground laid over them as the bake kept it (town_ground.gd), never painted again; then
+		# the starting fields' ploughed soil (field_ground.gd), never ploughed again.
 		var at := control_path(terrain)
 		var key := String(terrain.land_key())
 		var out := [null]
-		var task := preload("res://scripts/perf_tools.gd").task("land3d", func(): out[0] = preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain)))
+		var task := preload("res://scripts/perf_tools.gd").task("land3d", func(): out[0] = FieldGround.lay_control(key, preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain))))
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"land3d:140")
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -887,6 +888,9 @@ func paint_mud(at: Vector3, r: float, seed: int) -> void:
 static var _soil_feather: float = maxf(0.05, Data.num("land_use", "fields.soil_feather", 0.12))
 
 
+const FieldGround := preload("res://scripts/field_ground.gd")  # the starting fields' soil, kept by the bake, laid here with the land
+
+
 func paint_field(at: Vector3, size: Vector2, yaw: float) -> void:
 	var b := Basis(Vector3.UP, -yaw)
 	var step := land.vertex_spacing
@@ -900,6 +904,7 @@ func paint_field(at: Vector3, size: Vector2, yaw: float) -> void:
 			var l := b * (p - Vector3(at.x, 0.0, at.z))
 			var out := maxf(absf(l.x) - size.x * 0.5, absf(l.z) - size.y * 0.5)
 			if out < _soil_feather and land.data.has_regionp(p):  # off the land: nothing to plough
+				FieldGround.note(p, step)  # the ploughing tile's own soil, for the bake to keep (field_ground.gd)
 				land.data.set_control_auto(p, false)
 				land.data.set_control_overlay_id(p, FIELD)
 				land.data.set_control_blend(p, clampf(1.0 - out / _soil_feather, 0.0, 1.0) if out > 0.0 else 1.0)

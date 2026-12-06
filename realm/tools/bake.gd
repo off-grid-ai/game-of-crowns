@@ -285,6 +285,8 @@ func _realm(world: Dictionary, map: Dictionary, baseline := false, towns_only :=
 		print("BAKE roads: %d paintings kept" % laid[0].keep_painted())
 		var roadside: Node = (stood.back() as Node).get_node_or_null("Roadside") if stood.size() > 2 else null
 		print("BAKE roadside: %s sites kept" % (str(roadside.keep_sites()) if roadside else "no"))
+		var land_use: Node = (stood[0] as Node).get("land_use") if not stood.is_empty() else null
+		print("BAKE land use: %s" % (land_use.keep_fields() if land_use else "no fields kept"))  # the starting fields whole, their soil beside them (item 8)
 	# Everything the opening set down read through before the navigation is packed and while it still stands (2026-12-04
 	# load gate: the ruins' and burnt rings' pieces were read lazily, after _pack had freed them, so their outlines were
 	# never kept and the navigation was packed without them: 601 outlines and hundreds of nav layers made at load).
