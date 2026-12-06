@@ -227,7 +227,6 @@ const WARM_DONE := 2
 static var _TILES_A_FRAME := int(Data.num("land_use", "tiles_a_frame", 2))  # read once, not every frame (_process_timed)
 var _warm := WARM_NONE
 var _warm_ticket: RefCounted  # the files read for the strips, held: kept in the one cache while the land is worked
-var warm_bakes := 0  # bakes started ahead (headless probe: tools/land_warm_probe.gd)
 func _warm_up() -> void:
 	_warm = WARM_GOING
 	var bakes: Array[String] = []  # models baked into one mesh here (house_builder bake_path)
@@ -251,7 +250,6 @@ func _warm_up() -> void:
 	for path in bakes:
 		if ResourceLoader.exists(path):
 			builder.bake_ahead(path)  # its pieces gathered here (the file already read), its detail levels on a worker
-			warm_bakes += 1
 			await PerfTools.next_frame(&"land_use:warm")
 	var ahead: Dictionary = HouseBuilder._ahead
 	for path in bakes:

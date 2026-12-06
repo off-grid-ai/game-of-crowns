@@ -1304,7 +1304,7 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# few dozen screen pixels at the camera's floor).
 	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
 	fy = snappedf(clampf(fy, 0.25, 64.0), 0.05)
-	var key := "%s:%.2f:%.2f:%s" % [path, fx, fy, edge]
+	var key := _tiled_key(path, fx, fy, edge)
 	if _tiled.has(key):
 		return _tiled[key]
 	# Made once ever, then kept in a file of its own (kept.gd): building these pixel by pixel is what stalled a town's
@@ -1489,7 +1489,7 @@ var _tiled_drawn_none := {}  # keys a worker found no art for (third-party art n
 func tiled_soon(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
 	fy = snappedf(clampf(fy, 0.25, 64.0), 0.05)
-	var key := "%s:%.2f:%.2f:%s" % [path, fx, fy, edge]
+	var key := _tiled_key(path, fx, fy, edge)
 	if _tiled.has(key):
 		return _tiled[key]
 	if _tiled_jobs.has(key):
@@ -1523,9 +1523,12 @@ func tiled_soon(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 
 ## Whether tiled_soon's texture for these is still being drawn on a worker.
 func tiled_drawing(path: String, fx: float, fy: float, edge := "") -> bool:
-	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
-	fy = snappedf(clampf(fy, 0.25, 64.0), 0.05)
-	return _tiled_jobs.has("%s:%.2f:%.2f:%s" % [path, fx, fy, edge])
+	return _tiled_jobs.has(_tiled_key(path, snappedf(clampf(fx, 0.25, 64.0), 0.05), snappedf(clampf(fy, 0.25, 64.0), 0.05), edge))
+
+
+## The one name of a tiled ground (its source, copies each way as snapped, edge): the in-run cache's, the kept file's.
+static func _tiled_key(path: String, fx: float, fy: float, edge: String) -> String:
+	return "%s:%.2f:%.2f:%s" % [path, fx, fy, edge]
 
 
 ## The workers still drawing tiled grounds waited on before the terrain goes (a pool task must be waited on).
