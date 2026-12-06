@@ -13,6 +13,12 @@ extends Node
 ##   Jobs.stats()                     static: queued, running, applied, dropped, apply_ms this frame (perf_tools)
 ##   Jobs.load(path, then)            a resource read on Jobs' own loader threads; then.call(resource) on the main thread
 ##   Jobs.request(path) / Jobs.status(path) / Jobs.take(path)   the same reads, polled (ResourceLoader's threaded trio)
+##   Jobs.start(what, work, desc) -> Ticket   static: work() on a worker, polled (ticket.done(), ticket.result)
+##   await Jobs.off(what, work, desc, wait_as)  static: the same, awaited a frame at a time; work()'s result returned
+##
+## No script waits on WorkerThreadPool by hand (a task id kept, is_task_completed polled, wait_for_task_completion):
+## a coroutine that needs the answer before going on awaits Jobs.off, a system that polls holds a Jobs.start ticket
+## (review 2026-12-06: eleven private copies of that loop; tools/rules_check.sh pool-by-hand).
 ##
 ## Every resource read goes through Jobs' loader threads, never ResourceLoader.load_threaded_request (2026-12-03): with
 ## the render thread on (thread_model 2) the render thread is a WorkerThreadPool task that runs other pool tasks while
@@ -222,6 +228,67 @@ static func _ld_stop() -> void:
 	_ld_threads.clear()
 
 
+# --- one piece of work on a worker, polled or awaited ---------------------------------------------------------------
+
+## A piece of work handed to a worker (start): done() says whether it has finished, and waits on its task once it has
+## (the pool's rule: every task waited on); `result` is work()'s return value from then on.
+class Ticket extends RefCounted:
+	var result: Variant = null
+	var _task := -1  # the pool's task id until it is waited on
+	var _work: Callable  # held past the wait, so what it holds is let go on the main thread, never in the pool's lock
+	func done() -> bool:
+		if _task < 0:
+			return true
+		if not WorkerThreadPool.is_task_completed(_task):
+			return false
+		wait()
+		return true
+	## Waits for the work here (a quit, a bake that needs it now); nothing when it is already waited on.
+	func wait() -> void:
+		if _task < 0:
+			return
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_work = Callable()
+	func _run() -> void:  # on the worker
+		result = _work.call()
+
+
+static var _tickets: Array = []  # every Ticket not yet seen done by _reap_tickets: waited on at the latest at quit
+
+
+## `work` (no arguments) on a worker, its time tallied to `what` (perf_tools.gd task); poll the ticket's done().
+static func start(what: String, work: Callable, desc := "") -> Ticket:
+	var t := Ticket.new()
+	t._work = work
+	_tickets.append(t)
+	t._task = _PT.task(what, t._run, false, desc)
+	return t
+
+
+## `work` on a worker, awaited a frame at a time (PerfTools.next_frame, its resumes tallied as `wait_as`, else
+## "<what>.worker"); returns work()'s result.
+static func off(what: String, work: Callable, desc := "", wait_as := &"") -> Variant:
+	var t := start(what, work, desc)
+	var as_ := wait_as if wait_as != &"" else StringName(what + ".worker")
+	while not t.done():
+		await _PT.next_frame(as_)
+	return t.result
+
+
+## Forgets the tickets that are done (each frame), or waits on every one (`all`: Jobs leaving the tree, a quit).
+static func _reap_tickets(all := false) -> void:
+	if _tickets.is_empty():
+		return
+	var left: Array = []
+	for t: Ticket in _tickets:
+		if all:
+			t.wait()
+		elif not t.done():
+			left.append(t)
+	_tickets = left
+
+
 ## Runs `work` (no arguments) on a worker thread; its return value goes to `then` on the main thread. A `tag` lets
 ## cancel() and latest() drop the result.
 func run(work: Callable, then: Callable = Callable(), tag := "") -> void:
@@ -319,6 +386,7 @@ var _sweep_at := 0.0  # seconds to the next step of the caches' one sweep (cache
 func _process(_delta: float) -> void:
 	var tr := Time.get_ticks_usec()
 	_reap()
+	_reap_tickets()
 	preload("res://scripts/perf_tools.gd").reap_loose()  # fire-and-forget pool tasks waited on once done (never leaked)
 	_PT.add("jobs.reap", Time.get_ticks_usec() - tr)
 	tr = Time.get_ticks_usec()
@@ -503,6 +571,12 @@ func _spirv(path: String) -> RDShaderSPIRV:
 
 func _exit_tree() -> void:
 	_ld_stop()
+	# Every pool task this game handed out waited on before the engine's teardown, and with it every callable the
+	# statics held for them let go (tickets; PerfTools.loose's _loose; kept.gd's writes and their _held): a lambda left
+	# in a static until GDScriptLanguage::finish is the quit crash (docs/perf/CRASH_REPORT.md, "Open").
+	_reap_tickets(true)
+	_PT.reap_loose(true)
+	preload("res://scripts/kept.gd").flush()
 	for t: Array in _tasks:
 		WorkerThreadPool.wait_for_task_completion(t[0])
 	_tasks.clear()
