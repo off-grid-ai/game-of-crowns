@@ -25,6 +25,9 @@ const Fields := preload("res://scripts/countryside.gd")  # crops in rows, plough
 const Real := preload("res://scripts/realistic.gd")
 const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one budget
 const PerfTools := preload("res://scripts/perf_tools.gd")  # the one way a staged loop waits for the next frame
+const Assets := preload("res://scripts/assets.gd")  # the one way to read a model (a ticket)
+const HouseBuilder := preload("res://scripts/house_builder.gd")  # the margins' ground cover baked into one mesh each
+const Kept := preload("res://scripts/kept.gd")
 const TILE := 4.0
 
 var main: Node  # main.gd: its terrain and towns
@@ -130,7 +133,7 @@ func sync() -> void:
 		if not _tiles.has(t):
 			_queue.append(t)
 	_rest = 0.0
-	set_process(not _queue.is_empty())  # the tiles to lay wake the frame's loop; none, it sleeps (2026-12-03)
+	set_process(not _queue.is_empty() or not _up.is_empty())  # tiles to lay or take up wake the frame's loop; none, it sleeps (2026-12-03)
 
 
 ## The town's fields, its own (town-local, [middle, size, yaw]) as its people and the countryside read them.
@@ -166,6 +169,9 @@ func _process(_delta: float) -> void:
 const WAIT_S := 0.25
 var _rest := 0.0
 func _process_timed(_delta: float) -> void:
+	if not _up.is_empty():
+		_take_up_some()
+		return  # every tile taken up before any is laid: a strip's soil is never unpainted after a new one painted it
 	if _queue.is_empty():
 		set_process(false)
 		return
@@ -177,7 +183,11 @@ func _process_timed(_delta: float) -> void:
 	var towns: Node = main.towns if main else null
 	if towns == null or towns.building():
 		return  # no town stands for laying while one is being raised (_town_node's own rule)
-	var k := int(Data.num("land_use", "tiles_a_frame", 2))
+	if _warm != WARM_DONE:
+		if _warm == WARM_NONE:
+			_warm_up()
+		return  # what a strip asks for is still being read and made, off the main thread
+	var k := _TILES_A_FRAME
 	var tried := 0
 	var i := 0
 	while i < _queue.size() and tried < k:
@@ -202,6 +212,50 @@ func _town_node(id: int) -> Node3D:
 		return null
 	var n = towns.towns[id].get("node")
 	return n if is_instance_valid(n) else null
+
+
+## What laying a strip asks for, read and made before the first tile is laid, the way roads.gd makes its verge bush
+## (W1 audit 2026-12-06): the margins' ground cover (_path_parts: house_builder.bake_path) and the crops' meshes
+## (countryside.gd crop_mesh: load() of the kept file, or a bake_path where the bake kept none) were first asked inside
+## a tile's _batch and sow, so the first tile read the files cold on the main thread and waited there on their detail
+## levels (meshoptimizer: land.batch 98 ms, land.sow 45-64 ms in gate r6's first fields). Now: the files read on an
+## Assets ticket (Jobs' loader threads), each bake's gathering started one a frame and its detail levels made on the
+## workers, waited on frame by frame; the ticket held so the reads stay in the cache for crop_mesh's load().
+const WARM_NONE := 0
+const WARM_GOING := 1
+const WARM_DONE := 2
+static var _TILES_A_FRAME := int(Data.num("land_use", "tiles_a_frame", 2))  # read once, not every frame (_process_timed)
+var _warm := WARM_NONE
+var _warm_ticket: RefCounted  # the files read for the strips, held: kept in the one cache while the land is worked
+func _warm_up() -> void:
+	_warm = WARM_GOING
+	var bakes: Array[String] = []  # models baked into one mesh here (house_builder bake_path)
+	var cover: Dictionary = Data.value("forest", "cover", {})
+	for role in (Data.value("land_use", "fields", {}) as Dictionary).get("margin", ["grass", "flowers"]):
+		for rel in cover.get(String(role), []):
+			bakes.append("res://assets/" + String(rel))
+	var reads := PackedStringArray(bakes)
+	for kind in Fields.CROP_MODELS:
+		var kept := Kept.path("crops", String(kind))
+		if Kept.has(kept):
+			reads.append(kept)  # crop_mesh's load() then finds it read
+		elif String(Fields.CROP_MODELS[kind]) != "":
+			bakes.append(String(Fields.CROP_MODELS[kind]))
+			reads.append(String(Fields.CROP_MODELS[kind]))
+	var ticket: RefCounted = Assets.want(reads)
+	_warm_ticket = ticket
+	while not ticket.done():
+		await PerfTools.next_frame(&"land_use:warm")
+	var builder = HouseBuilder.new()
+	for path in bakes:
+		if ResourceLoader.exists(path):
+			builder.bake_ahead(path)  # its pieces gathered here (the file already read), its detail levels on a worker
+			await PerfTools.next_frame(&"land_use:warm")
+	var ahead: Dictionary = HouseBuilder._ahead
+	for path in bakes:
+		while ahead.has(path) and not WorkerThreadPool.is_task_completed(int(ahead[path][0])):
+			await PerfTools.next_frame(&"land_use:warm")
+	_warm = WARM_DONE
 
 
 ## Draws one tile: its strips (or its pasture, or its fallow), their hedges, a clump of trees at a corner. A strip at a
@@ -258,14 +312,18 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 				break
 		if c == Vector3.INF:
 			continue  # within the town's edge, on its ways, or in water all the way in
+		var crop: Array = crops[(crop_at + i) % crops.size()]
+		var ftex: Texture2D = await _ground_of(crop, fsize)  # a length never drawn before is drawn on a worker meanwhile
+		if not is_instance_valid(node) or not is_instance_valid(town):
+			_laying = false
+			return  # the tile was taken away while its strip's ground was drawn
 		var t_p := Time.get_ticks_usec()
 		terrain.clear_around(c, fsize.length() * 0.5)  # the woods felled where the land is worked
 		preload("res://scripts/perf_tools.gd").add("land.fell", Time.get_ticks_usec() - t_p)  # W1: the parts of a strip, for the probe
 		c.y = terrain.height_at(c.x, c.z)
 		var b := Basis(Vector3.UP, yaw)
-		var crop: Array = crops[(crop_at + i) % crops.size()]
 		t_p = Time.get_ticks_usec()
-		_field(rec, node, c, fsize, yaw, crop, kind, rng)
+		_field(rec, node, c, fsize, yaw, crop, kind, rng, ftex)
 		preload("res://scripts/perf_tools.gd").add("land.field", Time.get_ticks_usec() - t_p)
 		rec["fields"].append([c, fsize, yaw])
 		# A hedge on the edge it shares with the next strip, and across both its ends.
@@ -306,15 +364,33 @@ func _crops(kind: String) -> Array:
 	return [["field-wheat", Color(0.85, 0.7, 0.3)], ["field-green", Color(0.45, 0.62, 0.22)]]
 
 
-## One strip: its ground painted, its soil ploughed (not a pasture's), its crop sown in rows (a fallow strip grows
-## nothing, a pasture's grass is its own).
-func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: float, crop: Array, kind: String, rng: RandomNumberGenerator) -> void:
+## A strip's painted ground: its crop's ground texture tiled to the strip's length. A length the bake never made (a
+## town grown in play) is drawn on a worker (terrain.tiled_soon) while this waits a frame at a time; it was drawn pixel
+## by pixel on the main thread, 207-558 ms frames (W1, gate r6 pan 77/158/240 s, battle 88/158 s). land.tex counts
+## only the main thread's part.
+func _ground_of(crop: Array, fsize: Vector2) -> Texture2D:
 	var terrain: Node3D = main.terrain
 	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/terrain3d/dirt-paint.png")
 	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
 	var t_t := Time.get_ticks_usec()
-	var ftex: Texture2D = terrain.tiled(tex, reps.x, reps.y, field_edge())
-	preload("res://scripts/perf_tools.gd").add("land.tex", Time.get_ticks_usec() - t_t)
+	var ftex: Texture2D = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
+	PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
+	while ftex == null and terrain.tiled_drawing(tex, reps.x, reps.y, field_edge()):
+		await PerfTools.next_frame(&"land_use")
+		if not is_instance_valid(terrain):
+			return null
+		t_t = Time.get_ticks_usec()
+		ftex = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
+		PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
+	return ftex
+
+
+## One strip: its ground painted (`ftex`, _ground_of), its soil ploughed (not a pasture's), its crop sown in rows (a
+## fallow strip grows nothing, a pasture's grass is its own).
+func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: float, crop: Array, kind: String, rng: RandomNumberGenerator, ftex: Texture2D) -> void:
+	var terrain: Node3D = main.terrain
+	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
+	var t_t := 0
 	var decal: Decal = terrain.paint(node, ftex, node.to_local(c), fsize, yaw, Color.WHITE, 1.5, float(Data.num("land_use", "fields.fade", 60.0)))
 	decal.set_meta("reps", reps)
 	Fields.mark_field(decal, String(crop[0]), c)  # its painted crop turns with the season too (countryside.gd _ground_season)
@@ -438,12 +514,26 @@ func _path_parts(rel: String) -> Array:
 	return [] if _cover_mesh[rel] == null else [[_cover_mesh[rel], Transform3D.IDENTITY]]
 
 
-## A tile no longer worked as it was: its fields, hedges and soil taken up.
+## A tile no longer worked as it was: its fields, hedges and soil taken up. Its record goes at once (fields_of,
+## drawn); its node and its soil a tile at a time on the frame's budget (_take_up_some, W1 audit 2026-12-06: a town
+## gone hungry or sacked re-plans every tile it works in one sync, and each tile's unpaint walks every ground vertex
+## under its strips and frees its hedges, all in that sync's frame).
+var _up: Array[Dictionary] = []  # records taken up, their nodes and soil still to clear
 func _take_up(t: Vector2i) -> void:
 	var rec: Dictionary = _tiles.get(t, {})
 	_tiles.erase(t)
-	if rec.is_empty():
-		return
+	if not rec.is_empty():
+		_up.append(rec)
+
+
+func _take_up_some() -> void:
+	var i := 0
+	while not _up.is_empty() and (i == 0 or ViewTier.spend_ok(&"land_use")):
+		_clear(_up.pop_front())
+		i += 1
+
+
+func _clear(rec: Dictionary) -> void:
 	if is_instance_valid(rec["node"]):
 		Ground.gone(rec["node"])
 		rec["node"].queue_free()

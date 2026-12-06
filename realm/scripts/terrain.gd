@@ -1259,7 +1259,7 @@ static func art(path: String, fallback: String) -> String:
 ## keys the kept copy, so a repainted texture is never tiled from Godot's older import (group render g2: setts.png
 ## graded at 12:00, the town's tiles made at 12:01 from the import of the orange one and kept under the new date,
 ## the square orange until the cache was cleared). In an exported game, where only the import ships, the import.
-func _source_image(path: String) -> Image:
+static func _source_image(path: String) -> Image:
 	if FileAccess.file_exists(path):
 		var raw := Image.load_from_file(ProjectSettings.globalize_path(path))
 		if raw:
@@ -1304,9 +1304,7 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# few dozen screen pixels at the camera's floor).
 	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
 	fy = snappedf(clampf(fy, 0.25, 64.0), 0.05)
-	var nx := ceili(fx)
-	var ny := ceili(fy)
-	var key := "%s:%.2f:%.2f:%s" % [path, fx, fy, edge]
+	var key := _tiled_key(path, fx, fy, edge)
 	if _tiled.has(key):
 		return _tiled[key]
 	# Made once ever, then kept in a file of its own (kept.gd): building these pixel by pixel is what stalled a town's
@@ -1315,6 +1313,20 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	# game's baked copy is made from the art it ships with, which an export can't date (its source isn't in it).
 	# One key, the bake's and play's alike (world_store.gd): a repainted source is a rebake, never a second copy made in
 	# play (a dev run's key carried the source's date and never found the bake's: 4 tiled textures built per load).
+	var found := _tiled_found(key, path, fx, fy, edge)
+	if found != null:
+		return found
+	PerfTools.add("tiled.build", 0)  # a texture drawn pixel by pixel on the main thread (its time shows in the caller's part)
+	tiled_drawn_here += 1
+	var img := _tiled_image(_source_image(path), fx, fy, edge, _tiled_knobs())
+	return null if img == null else _tiled_made(key, img, fx, fy)
+
+
+## tiled()'s lookup without drawing anything: the texture made this run, the kept (baked) copy, or in play the
+## nearest kept length of its kind; null when it has to be drawn. `fx`, `fy` as tiled() snapped them.
+func _tiled_found(key: String, path: String, fx: float, fy: float, edge: String) -> Texture2D:
+	if _tiled.has(key):
+		return _tiled[key]
 	var cached := Kept.path("tiled", key.md5_text())
 	if Kept.has(cached):
 		var t_load := Time.get_ticks_usec()
@@ -1335,10 +1347,17 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 		if near != null:
 			_tiled[key] = near
 			return near
-	PerfTools.add("tiled.build", 0)  # a texture drawn pixel by pixel in play (its time shows in the caller's part)
+	return null
+
+
+## The pixels of a tiled ground: `src` (the source image, changed here) repeated fx by fy times, its edge worn, its
+## mipmaps made. Touches nothing but its own images, so it runs on a worker (tiled_soon) as well as in place
+## (tiled, the bake). `knobs`: the road edges' numbers (_tiled_knobs), read on the main thread.
+static func _tiled_image(src: Image, fx: float, fy: float, edge: String, knobs: Dictionary) -> Image:
+	var nx := ceili(fx)
+	var ny := ceili(fy)
 	var N := clampi(TILED_MOST / maxi(nx, ny), 32, 256)
 	var fscale := 256.0 / N  # the edges' noise is sized for 256 pixels a copy: the same on the ground at any N
-	var src := _source_image(path)
 	if src == null:
 		return null  # the art isn't on this machine (third-party art stays out of git): the patch is left unpainted
 	if src.is_compressed():
@@ -1407,10 +1426,10 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 		# darkens in two wheel ruts. realm/data/ground.json roads.edge.
 		# "paved": a street laid with setts (towns.json paving): straighter kerbs, no grass down its crown, no ruts.
 		var paved := edge == "paved"
-		var feather := Data.num("ground", "roads.edge.feather", 0.2) * (0.5 if paved else 1.0)
-		var wander := Data.num("ground", "roads.edge.wander", 0.2) * (0.35 if paved else 1.0)
-		var crown := 1.0 if paved else Data.num("ground", "roads.edge.crown", 0.7)
-		var ruts := Data.num("ground", "roads.edge.ruts", 0.22) if edge == "track" else 0.0
+		var feather := float(knobs["feather"]) * (0.5 if paved else 1.0)
+		var wander := float(knobs["wander"]) * (0.35 if paved else 1.0)
+		var crown := 1.0 if paved else float(knobs["crown"])
+		var ruts := float(knobs["ruts"]) if edge == "track" else 0.0
 		var wear := FastNoiseLite.new()
 		wear.seed = nx * 7 + ny
 		wear.frequency = 0.02 * fscale
@@ -1418,7 +1437,7 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 		var tufts := FastNoiseLite.new()
 		tufts.seed = nx * 3 + ny * 5
 		tufts.frequency = 0.045 * fscale
-		var ends := float(N) * Data.num("ground", "roads.edge.ends", 0.5)  # each end frays out over this (pixels): a stretch never ends square
+		var ends := float(N) * float(knobs["ends"])  # each end frays out over this (pixels): a stretch never ends square
 		for y in h:
 			var end_a := 1.0 if ends <= 0.0 else clampf(minf(y, h - 1 - y) / ends + wear.get_noise_2d(y * 0.5, 900.0) * 0.35, 0.0, 1.0)
 			var edge_l := w * (0.04 + wander * (wear.get_noise_2d(0.0, y) + 1.0) * 0.5)
@@ -1440,7 +1459,80 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 					c = Color(c.r * (1.0 - dark), c.g * (1.0 - dark), c.b * (1.0 - dark), c.a)
 				img.set_pixel(x, y, Color(c, a))
 	img.generate_mipmaps()
+	return img
+
+
+## The ground.json numbers the road edges are drawn with, read here on the main thread for _tiled_image.
+static func _tiled_knobs() -> Dictionary:
+	return {"feather": Data.num("ground", "roads.edge.feather", 0.2), "wander": Data.num("ground", "roads.edge.wander", 0.2),
+		"crown": Data.num("ground", "roads.edge.crown", 0.7), "ruts": Data.num("ground", "roads.edge.ruts", 0.22),
+		"ends": Data.num("ground", "roads.edge.ends", 0.5)}
+
+
+## A drawn image made the texture of `key` (main thread: the upload), kept beside the bake when baking.
+func _tiled_made(key: String, img: Image, fx: float, fy: float) -> Texture2D:
 	_tiled[key] = ImageTexture.create_from_image(img)
 	_tiled[key].set_meta("copies", Vector2(fx, fy))
-	Kept.keep(_tiled[key], cached, img)  # written from these pixels on a worker, never read back from the renderer
+	Kept.keep(_tiled[key], Kept.path("tiled", key.md5_text()), img)  # written from these pixels on a worker, never read back from the renderer
 	return _tiled[key]
+
+
+## tiled() for play's own lengths, drawn off the main thread (W1, gate r6: a growing town's new strip drew its field
+## texture pixel by pixel in one frame, land.tex 207-558 ms at pan 77, 158, 240 s and battle 88, 158 s). The texture
+## when it is ready (made this run, kept, the nearest kept length, or a worker's drawing just finished: then only its
+## upload is done here); null while a worker draws it, or when there is nothing to draw (tiled_drawing says which).
+## Call again a frame later until it is ready. The bake draws in place, as tiled().
+var _tiled_jobs := {}  # key -> [worker task, [its image]]
+var tiled_drawn_here := 0  # tiled grounds drawn on the main thread (tiled(): the bake, towns, roads)
+var tiled_drawn_off := 0  # drawn on a worker (tiled_soon); tools/land_tiled_probe.gd reads both
+var _tiled_drawn_none := {}  # keys a worker found no art for (third-party art not on this machine): left unpainted
+func tiled_soon(path: String, fx: float, fy: float, edge := "") -> Texture2D:
+	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
+	fy = snappedf(clampf(fy, 0.25, 64.0), 0.05)
+	var key := _tiled_key(path, fx, fy, edge)
+	if _tiled.has(key):
+		return _tiled[key]
+	if _tiled_jobs.has(key):
+		var job: Array = _tiled_jobs[key]
+		if not WorkerThreadPool.is_task_completed(int(job[0])):
+			return null
+		WorkerThreadPool.wait_for_task_completion(int(job[0]))
+		_tiled_jobs.erase(key)
+		var img: Image = job[1][0]
+		if img == null:
+			_tiled_drawn_none[key] = true
+			return null
+		var t0 := Time.get_ticks_usec()
+		var tex := _tiled_made(key, img, fx, fy)
+		PerfTools.add("tiled.upload", Time.get_ticks_usec() - t0)  # the main thread's share of a texture drawn on a worker
+		return tex
+	if _tiled_drawn_none.has(key):
+		return null
+	if Kept.baking:
+		return tiled(path, fx, fy, edge)
+	var found := _tiled_found(key, path, fx, fy, edge)
+	if found != null:
+		return found
+	PerfTools.add("tiled.build_off", 0)  # a texture drawn on a worker in play (counted; its time is the worker's)
+	tiled_drawn_off += 1
+	var out := [null]
+	var knobs := _tiled_knobs()
+	_tiled_jobs[key] = [PerfTools.task("tiled", func() -> void: out[0] = _tiled_image(_source_image(path), fx, fy, edge, knobs), false, "tiled " + path.get_file()), out]
+	return null
+
+
+## Whether tiled_soon's texture for these is still being drawn on a worker.
+func tiled_drawing(path: String, fx: float, fy: float, edge := "") -> bool:
+	return _tiled_jobs.has(_tiled_key(path, snappedf(clampf(fx, 0.25, 64.0), 0.05), snappedf(clampf(fy, 0.25, 64.0), 0.05), edge))
+
+
+## The one name of a tiled ground (its source, copies each way as snapped, edge): the in-run cache's, the kept file's.
+static func _tiled_key(path: String, fx: float, fy: float, edge: String) -> String:
+	return "%s:%.2f:%.2f:%s" % [path, fx, fy, edge]
+
+
+## The workers still drawing tiled grounds waited on before the terrain goes (a pool task must be waited on).
+func _exit_tree() -> void:
+	for key in _tiled_jobs:
+		WorkerThreadPool.wait_for_task_completion(int(_tiled_jobs[key][0]))
+	_tiled_jobs.clear()
