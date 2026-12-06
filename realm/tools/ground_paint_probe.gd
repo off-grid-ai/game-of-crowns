@@ -8,12 +8,20 @@ extends SceneTree
 ##     stacks, and the paint is the last thing the land's shader does to ALBEDO (where decals were laid);
 ##  3. the census: every kept scene's ground under `--baked=<dir>` (towns, roads' paintings, hamlets, farms) counted as
 ##     Decals a camera draws and as stamps: before W2 the bake holds Decals, after it none.
-##   cd realm && godot --headless --path . -s tools/ground_paint_probe.gd [-- --baked=res://baked/]
+##  4. snow per region: winter's cover thins every stamp's mix once, by the share main thinned each registered decal
+##     (terrain.gd paint_snow), so the snow showing through a street, a yard, a field and bare ground is the same share
+##     region by region as the decals left it (a 2026-12-06 shot read as lost snow: it was the weather's haze, but the
+##     share is held here);
+##  5. vegetation inside paved footprints: every kept scene's plants and trees (woods, towns, farms, roadside, dressing,
+##     grass) counted inside each kept town's square; with `--baseline=<dir>` (a bake before this change) the counts
+##     must be equal, town by town; a baseline from another tree is its counts as JSON (the ground's paint never decides where anything grows).
+##   cd realm && godot --headless --path . -s tools/ground_paint_probe.gd [-- --baked=res://baked/ --baseline=<dir or counts.json>]
 ##   -> "GROUND-PAINT fails=0"
 const T := preload("res://scripts/terrain.gd")
 const GroundPaint := preload("res://scripts/ground_paint.gd")
 const PaintStamp := preload("res://scripts/paint_stamp.gd")
 const Land3D := preload("res://scripts/land3d.gd")
+const Fields := preload("res://scripts/countryside.gd")
 
 var fails := 0
 
@@ -29,9 +37,12 @@ func _check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	var baked := "res://baked/"
+	var baseline := ""
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--baked="):
 			baked = a.substr(8)
+		elif a.begins_with("--baseline="):
+			baseline = a.substr(11)
 	var terrain: Node3D = T.new()
 	root.add_child(terrain)
 	var mat: Resource = ClassDB.instantiate("Terrain3DMaterial")
@@ -124,5 +135,107 @@ func _run() -> void:
 					drawn += 1
 			node.free()
 	print("GROUND-PAINT census %s: %d scenes, ground Decals drawn %d, stamps %d" % [baked, files, drawn, stamped])
+	# 4. Snow per region. The decals' way (main 99013177): each registered decal's mix times k, laid one by one over the
+	# snowy land; the painter's: each stamp's alpha times the one `snow` uniform (CANVAS), composited, laid once.
+	terrain.paint_snow(1.0)
+	var k := 1.0 - T.PAINT_SNOW
+	_check(is_equal_approx(GroundPaint._snow, k), "winter's full cover thins the paint by %.2f (terrain.paint_snow -> GroundPaint.snow): %.2f" % [k, GroundPaint._snow])
+	_check(GroundPaint.CANVAS.count("* snow") == 1 and GroundPaint.CANVAS.contains("float a = t.a * f * snow;"), "the canvas thins each stamp's mix by the snow once (no second thinning, none missed)")
+	terrain.paint_snow(0.0)
+	_check(is_equal_approx(GroundPaint._snow, 1.0), "no snow lying: the paint at its own mix")
+	var regions := {  # region -> the stamps' mixes stacked over it (street over verge, a yard's fallow, a field's strip)
+		"street": [1.0, 0.6], "yard": [Fields.FIELD_MIX], "field": [Fields.FIELD_MIX, 0.3], "square": [1.0, 1.0, 0.8], "bare": []}
+	var snow_rgb := Vector3(0.74, 0.78, 0.86)
+	var paint_rgb := Vector3(0.36, 0.3, 0.24)
+	for cover in [0.25, 0.55, 1.0]:
+		var kk: float = 1.0 - T.PAINT_SNOW * float(cover)
+		for r in regions:
+			var under := 0  # samples where the snow shows more than the paint
+			var under_p := 0
+			for i in 64:  # the snow's own depth over the region, as the land lays it (patches): 0..1
+				var depth := (i + 0.5) / 64.0
+				var land := Vector3(0.3, 0.35, 0.2).lerp(snow_rgb, depth * float(cover))
+				var dec := land
+				var c := Vector3.ZERO
+				var a := 0.0
+				for m in regions[r]:
+					dec = dec.lerp(paint_rgb, float(m) * kk)
+					var al: float = float(m) * kk
+					c = paint_rgb * al + c * (1.0 - al)
+					a = al + a * (1.0 - al)
+				var pnt := land * (1.0 - a) + c
+				under += 1 if dec.distance_to(snow_rgb) < dec.distance_to(paint_rgb) else 0
+				under_p += 1 if pnt.distance_to(snow_rgb) < pnt.distance_to(paint_rgb) else 0
+			_check(under == under_p, "snow cover %.2f, %s: snow showing on %d of 64 as decals, %d of 64 painted" % [cover, r, under, under_p])
+	# 5. Vegetation inside each kept town's square, this bake against `--baseline`.
+	var here := _plants_in_squares(baked)
+	print("GROUND-PAINT plants in squares %s: %s" % [baked, here])
+	_check(int(here.get("_scanned", 0)) > 0, "the count reads the bake's plants (%d scanned)" % int(here.get("_scanned", 0)))
+	here.erase("_scanned")
+	if baseline != "":
+		# A bake before this change is counted in its own tree (its kept files name each other under res://baked/):
+		# its counts as JSON (town tile key -> plants inside its square), or a bake dir this tree can read.
+		var before: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(baseline)) if baseline.ends_with(".json") else _plants_in_squares(baseline)
+		print("GROUND-PAINT plants in squares %s: %s" % [baseline, before])
+		before.erase("_scanned")
+		for t in before:
+			_check(here.has(t) and int(here[t]) == int(before[t]), "town %s: plants inside its square %d, baseline %d" % [t, int(here.get(t, -1)), int(before[t])])
 	print("GROUND-PAINT fails=%d" % fails)
 	quit()
+
+
+## Each kept town (its tile key) -> how many plants and trees of every kept scene stand inside its square (towns.gd
+## square_r round its centre): woods, towns, farms, roadside, dressing, grass. Transforms walked by hand (out of the tree).
+func _plants_in_squares(dir: String) -> Dictionary:
+	var squares := {}
+	var tdir := dir.path_join("towns")
+	if DirAccess.dir_exists_absolute(tdir):
+		for f in DirAccess.get_files_at(tdir):
+			if not f.ends_with(".scn"):
+				continue
+			var ps := load(tdir.path_join(f)) as PackedScene
+			if ps == null:
+				continue
+			var n := ps.instantiate() as Node3D
+			squares[f.get_slice("_", 0) + "_" + f.get_slice("_", 1)] = [n.transform.origin, float(n.get_meta("square_r", 0.75))]
+			n.free()
+	var counts := {}
+	for t in squares:
+		counts[t] = 0
+	for sub in ["realm", "towns", "farms", "roadside", "dressing", "dressed", "grass"]:
+		var d := dir.path_join(sub)
+		if not DirAccess.dir_exists_absolute(d):
+			continue
+		for f in DirAccess.get_files_at(d):
+			if not f.ends_with(".scn"):
+				continue
+			var ps := load(d.path_join(f)) as PackedScene
+			if ps == null:
+				continue
+			var root := ps.instantiate()
+			for mm in root.find_children("*", "MultiMeshInstance3D", true, false):
+				# A batch (batch.gd) keeps its copies in xfs and packs an empty MultiMesh: read the list, never the renderer's.
+				var copies: Array = []
+				if mm.get("xfs") is Array and not (mm.get("xfs") as Array).is_empty():
+					copies = mm.get("xfs")
+				elif (mm as MultiMeshInstance3D).multimesh and (mm as MultiMeshInstance3D).multimesh.transform_format == MultiMesh.TRANSFORM_3D:
+					var m: MultiMesh = (mm as MultiMeshInstance3D).multimesh
+					for i in m.instance_count:
+						copies.append(m.get_instance_transform(i))
+				if copies.is_empty():
+					continue
+				var g := Transform3D.IDENTITY
+				var at: Node = mm
+				while at != null:
+					if at is Node3D:
+						g = (at as Node3D).transform * g
+					at = at.get_parent()
+				counts["_scanned"] = int(counts.get("_scanned", 0)) + copies.size()
+				for xf: Transform3D in copies:
+					var p: Vector3 = g * xf.origin
+					for t in squares:
+						var c: Vector3 = squares[t][0]
+						if Vector2(p.x - c.x, p.z - c.z).length() < float(squares[t][1]):
+							counts[t] += 1
+			root.free()
+	return counts
