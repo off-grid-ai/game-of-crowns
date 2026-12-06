@@ -1,0 +1,10 @@
+{
+  "_about": "The draw census by part (draw_census.gd groups: the perf gate's DRAWS lines and its summary, build 16). A census key (\"<realm child>/<builder>[ mesh]\", draw_census.gd _where/_part) goes to the first group, in this order, with a prefix it starts with. A key no prefix takes counts as \"other\" and the DRAWS line names it, so a new part shows up and gets placed here.",
+  "groups": [
+    ["troops", ["FieldBattle/", "army_field/", "units/", "scenes/", "HostCommand/", "Bulk/army", "Bulk/scenes"]],
+    ["vegetation", ["terrain/forest", "terrain/vegetation", "terrain/woods", "terrain/wild", "Bulk/vegetation"]],
+    ["land", ["terrain/", "roads/", "LandUse/", "countryside/", "Roadside/", "ruins/", "Bulk/roads", "Bulk/land_use", "Bulk/countryside", "Bulk/roadside"]],
+    ["towns", ["towns/", "CastleLife/", "TownScenes/", "villagers/", "StoneWalls/", "Decisions/", "GoldMines/", "Bulk/vat_crowd", "Bulk/Dressing"]],
+    ["sky_fx", ["Sky3D/", "weather_fx/", "ShaderWarm/"]]
+  ]
+}

@@ -902,6 +902,35 @@ func torn_check() -> void:
 	print("TORN %d drawn things broken" % n)
 
 
+## Draw calls by big part (build 16), from the frame-rate card's census each time it lands (fps_meter.gd, every two
+## seconds while probing): one DRAWS line on stdout, which the perf gate's evaluate.py reads into its table and summary.
+## census: the calls the census counts (one a mesh surface a drawn node, no shadow passes); engine: Godot's own count
+## for the frame (every pass). Off unless probing.
+static func draws(g: Dictionary) -> void:
+	if not probing or g.is_empty():
+		return
+	print("DRAWS t=%.1f %s engine=%d" % [Time.get_ticks_msec() / 1000.0, draws_line(g), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+
+
+## "troops=N vegetation=N ... other=N all=N" (census.json's order), then the keys "other" holds (dearest three), so a part
+## with no group is seen.
+static func draws_line(g: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var all := 0
+	for k: String in g:
+		if k == "other_keys":
+			continue
+		parts.append("%s=%d" % [k, int(g[k])])
+		all += int(g[k])
+	parts.append("all=%d" % all)
+	var ok: Dictionary = g.get("other_keys", {})
+	var keys := ok.keys()
+	keys.sort_custom(func(a, b): return ok[a] > ok[b])
+	if not keys.is_empty():
+		parts.append("other_keys=" + ";".join(keys.slice(0, 3).map(func(k): return "%s:%d" % [String(k).replace(" ", "_"), ok[k]])))
+	return " ".join(parts)
+
+
 func budget_check() -> void:
 	var cam := main.get_viewport().get_camera_3d()
 	if not main._shot.has("budget") or cam == null:
@@ -914,6 +943,8 @@ func budget_check() -> void:
 	var out := PackedStringArray(["CHECK triangles %.2fM budget %.2fM %s" % [c["all"] / 1000000.0, budget / 1000000.0, "ok" if c["all"] <= budget else "FAIL"]])
 	for k in keys.slice(0, 12):
 		out.append("CHECK part %.2fM %s" % [by[k] / 1000000.0, k])
+	var g := preload("res://scripts/draw_census.gd").groups(c["calls"])
+	out.append("CHECK calls " + draws_line(g))  # draw calls by big part (build 16), no shadows
 	for w in c["wide"]:
 		out.append("CHECK wide FAIL " + str(w))
 	for l in out:

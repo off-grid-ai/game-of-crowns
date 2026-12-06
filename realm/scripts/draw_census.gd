@@ -57,6 +57,33 @@ static func by_part(cam: Camera3D, main: Node) -> Dictionary:
 	return {"by": by, "all": all, "wide": wide, "calls": calls}
 
 
+## Draw calls summed into the realm's big parts (data/census.json groups: troops, vegetation, land, towns, sky_fx, in
+## that order of claim; "other" for a key no group names), for the perf gate's DRAWS lines and the budget check
+## (build 16). Pure: runs on the census worker. Returns {group -> calls, "other_keys": {key -> calls}}.
+static var _groups: Array = []
+static func groups(calls: Dictionary) -> Dictionary:
+	if _groups.is_empty():
+		_groups = preload("res://scripts/data.gd").value("census", "groups", [])
+	var out := {}
+	for g: Array in _groups:
+		out[g[0]] = 0
+	out["other"] = 0
+	out["other_keys"] = {}
+	for k: String in calls:
+		var into := "other"
+		for g: Array in _groups:
+			for p: String in g[1]:
+				if k.begins_with(p):
+					into = g[0]
+					break
+			if into != "other":
+				break
+		out[into] = int(out[into]) + int(calls[k])
+		if into == "other":
+			out["other_keys"][k] = int(calls[k])
+	return out
+
+
 ## The census as one line, the dearest eight parts (the frame-rate card; the shot harness's budget check).
 static func line(cam: Camera3D, main: Node) -> String:
 	return line_of(by_part(cam, main))

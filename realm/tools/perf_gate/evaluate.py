@@ -15,6 +15,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VIDEO_RE = re.compile(r"\bvideo=(\d+)MB")
+DRAWS_RE = re.compile(r"\b([a-z_]+)=(\d+)\b")  # a DRAWS line's "part=calls" pairs (perf_tools.gd draws, build 16)
+DRAW_PARTS = ["land", "towns", "troops", "vegetation", "sky_fx", "other", "all", "engine"]
 MS_COL = 2  # frames.tsv: frame, t_s, ms, ...
 PLAY_DRAWS = 300  # play frames: from the first frame drawing this many draw calls (the realm on screen) to the run's end
 SMOOTH_MS = 1000.0 / 60.0  # a frame at 60 fps or better
@@ -73,11 +75,46 @@ def read_lines(path):
         return None
 
 
+def draws_by_part(log):
+    """Draw calls by part, from the DRAWS lines (the census each ~2 s while probing, build 16): per part its median and
+    its most over the samples that drew the realm, and the busiest sample whole. None without DRAWS lines."""
+    samples = []
+    for line in log:
+        if not line.startswith("DRAWS "):
+            continue
+        d = {k: int(v) for k, v in DRAWS_RE.findall(line) if k in DRAW_PARTS}
+        if d.get("all", 0) >= PLAY_DRAWS // 3:  # the realm on screen (the census counts no shadows, so a lower bar)
+            samples.append(d)
+    if not samples:
+        return None
+    out = {"samples": len(samples), "p50": {}, "max": {}, "busiest": max(samples, key=lambda d: d.get("all", 0))}
+    for k in DRAW_PARTS:
+        vals = sorted(d.get(k, 0) for d in samples)
+        out["p50"][k] = pct(vals, 50)
+        out["max"][k] = vals[-1]
+    return out
+
+
+def print_draws(per_run):
+    """The draw calls by part, one row per run and statistic (census: one call a drawn surface, no shadows; engine:
+    Godot's own count for that frame, every pass)."""
+    rows = [(run, info["measured"].get("draws")) for run, info in per_run.items()]
+    rows = [(run, d) for run, d in rows if d]
+    if not rows:
+        print("\ndraw calls by part: no DRAWS lines in any run")
+        return
+    print("\ndraw calls by part (census, no shadows; engine = Godot's count for the frame)")
+    print(f"{'run':<14}" + "".join(f"{k:>11}" for k in DRAW_PARTS) + "   samples")
+    for run, d in rows:
+        for stat in ("p50", "max"):
+            print(f"{run + ' ' + stat:<14}" + "".join(f"{d[stat].get(k, 0):>11}" for k in DRAW_PARTS) + f"   {d['samples']}")
+
+
 def measure(run_dir):
     """Every metric the gate knows for one run dir; a metric is None when its source is missing."""
     m = dict.fromkeys(["video_mb", "peak_video_mb", "worst_frame_ms", "frames_over_200ms",
                        "scene_cold", "script_errors", "play_frames", "frame_p50_ms", "frame_p90_ms", "frame_p99_ms",
-                       "process_p90_ms", "gpu_p50_ms", "gpu_p90_ms", "smooth"])
+                       "process_p90_ms", "gpu_p50_ms", "gpu_p90_ms", "smooth", "draws"])
     notes = []
     log = read_lines(os.path.join(run_dir, "game.log"))
     if log is None:
@@ -91,6 +128,7 @@ def measure(run_dir):
             notes.append("no PERF lines (GOC_PERF_PROBE=1 not set?)")
         m["scene_cold"] = sum("SCENE-COLD" in line for line in log)
         m["script_errors"] = sum("SCRIPT ERROR" in line for line in log)
+        m["draws"] = draws_by_part(log)
     frames = read_lines(os.path.join(run_dir, "frames.tsv"))
     if frames is None or len(frames) < 2:
         notes.append("no frames.tsv")
@@ -157,6 +195,7 @@ def main():
         bud = ">=%s" % bud["min"] if isinstance(bud, dict) else bud
         tag = r["result"] + (f"  (known: {r['known_open']})" if r["known_open"] else "")
         print(f"{r['metric']:<{w}}  {bud:>8}  {act:>9}  {tag}")
+    print_draws(per_run)
     for run, info in per_run.items():
         for n in info["notes"]:
             print(f"note: {run}: {n} ({info['dir']})")
