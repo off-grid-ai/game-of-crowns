@@ -405,6 +405,9 @@ func _yaw(s: Dictionary, deg: float) -> float:
 ## 2026-12-04, "bake all of it, nothing built at load"): only a site the bake never saw (a road laid in the reign) is
 ## raised in play. What it does beyond its own node (the woods cleared, small props drawn in bulk, smoke, fires, its sign,
 ## soil ploughed, a track, where it stands) is noted (_did) so a read-back site does it again.
+## Built off the tree (G16, spikes-towns.md): its pieces are made a piece at a time on the frame budget under a node no
+## one sees, and the site joins the sites whole in one frame, its small props drawn in bulk with it (_join), so a site
+## raised in play never shows piece by piece. Where it stands (Ground.stands) is read once it is in the world.
 func _raise(s: Dictionary) -> void:
 	var kept := _kept_site(s)
 	if not Kept.baking and not fresh and Kept.has(kept) and await _read_site(s, kept):
@@ -423,7 +426,7 @@ func _raise(s: Dictionary) -> void:
 	var k := _kind(s)
 	var node := Node3D.new()
 	node.name = String(s["kind"]).capitalize()
-	_root.add_child(node)
+	_building = node
 	s["node"] = node
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(s["seed"])
@@ -448,6 +451,7 @@ func _raise(s: Dictionary) -> void:
 					made[String(p.get("c", ""))] = n
 			s["made"] = made
 	if not s.has("node"):  # a hamlet with no cottage stood: nothing of it but what it did
+		_building = null
 		did["empty"] = true
 		_note(kept, s, null, did)
 		return
@@ -459,6 +463,7 @@ func _raise(s: Dictionary) -> void:
 		(did["fire"] as Array).append(at)
 	if k.has("sign") and bool(k["sign"].get("on", true)):
 		_sign(node, s, k["sign"], rng)
+	_join(node, did)
 	# What the site set down is in the way (ground.gd, read off it the towns' way); a bridge or a ford is crossed.
 	if not String(s["kind"]) in ["bridge", "ford"]:
 		await _pace()
@@ -470,6 +475,7 @@ func _raise(s: Dictionary) -> void:
 
 
 var _tracks_due: Array = []  # [from, to, width]: the hamlets' tracks, laid once every site stands (_lay)
+var _building: Node3D  # the site being raised, off the tree until it joins whole (_join)
 var _did := {}  # what the site being raised does beyond its node: {clear, bulk, smoke, fire, sign, stands, ploughs, tracks, empty}
 var _done: Array = []  # [kept path, site, its node (null: nothing stood), what it did]: raised here, for keep_sites
 static var keeping := false  # note every site for keep_sites outside the bake too (tools/roadside_kept_probe.gd)
@@ -491,6 +497,26 @@ func _kept_site(s: Dictionary) -> String:
 func _note(kept: String, s: Dictionary, node: Node3D, did: Dictionary) -> void:
 	if Kept.baking or keeping:
 		_done.append([kept, s, node, did])
+
+
+## A site built off the tree put under the sites whole, in one frame, with its small props drawn in bulk.
+func _join(node: Node3D, did: Dictionary) -> void:
+	_building = null
+	_root.add_child(node)
+	for b in did["bulk"]:
+		_bulk(b)
+
+
+## One small prop of a site drawn in bulk, as _piece noted it: [model, place, reach].
+func _bulk(b: Array) -> void:
+	for pt: Array in Real.parts(String(b[0])):
+		Bulk.add(pt[0], (b[1] as Transform3D) * (pt[1] as Transform3D), _bulk_owner, float(b[2]))
+
+
+## A site still being built off the tree goes with the roadside if the roadside goes first (nothing else holds it).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_building) and _building.get_parent() == null:
+		_building.free()
 
 
 ## The fields a raised site set on its record (made, homes, fields, a bridge's deck), kept with it.
@@ -566,8 +592,7 @@ func _read_site(s: Dictionary, path: String) -> bool:
 		main.terrain.forest.clear(Vector3(c.x, 0, c.y), float(did["clear"][1]))
 	for b in did.get("bulk", []):
 		await _pace()
-		for pt: Array in Real.parts(String(b[0])):
-			Bulk.add(pt[0], (b[1] as Transform3D) * (pt[1] as Transform3D), _bulk_owner, float(b[2]))
+		_bulk(b)
 	if did.get("empty", false):
 		node.free()
 		s.erase("node")
@@ -633,12 +658,9 @@ func _piece(node: Node3D, s: Dictionary, p: Dictionary, rng: RandomNumberGenerat
 	var size := maxf(maxf(foot.x, foot.y), Real.height(model))
 	var f: Dictionary = _d.get("fade", {})
 	if size <= float(f.get("big_from", 0.6)):
-		var parts := Real.parts(model)
-		if parts.is_empty():
+		if Real.parts(model).is_empty():
 			return Vector3.INF
-		for pt: Array in parts:
-			Bulk.add(pt[0], place * (pt[1] as Transform3D), _bulk_owner, float(f.get("small", 22.0)))
-		(_did.get("bulk", []) as Array).append([model, place, float(f.get("small", 22.0))])  # done again when read back
+		(_did.get("bulk", []) as Array).append([model, place, float(f.get("small", 22.0))])  # drawn as the site joins (_join), and again when read back
 		return pos
 	var n: Node3D = Real.make(model)
 	if n == null:
