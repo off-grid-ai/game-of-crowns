@@ -326,6 +326,19 @@ static func stream(mesh: Mesh, owner: Variant, shadows := false) -> MultiMeshIns
 	return mmi
 
 
+## Room for `want` copies in a caller-kept buffer sent by send() (its `cap`): `cap` as it is while they fit, else
+## doubled from ROOM_FIRST until they do, never past `most` (0: no ceiling). Grown, never shrunk, so a buffer that
+## swells and empties is resized a few times at most; send() then resizes the MultiMesh with it.
+const ROOM_FIRST := 64
+static func room(cap: int, want: int, most := 0) -> int:
+	if want <= cap or (most > 0 and cap >= most):
+		return cap
+	var r := maxi(ROOM_FIRST, cap)
+	while r < want:
+		r *= 2
+	return mini(r, most) if most > 0 else r
+
+
 ## A streamed batch's copies: `buf` holds room for `cap` (20 floats each), the first `used` drawn, inside `box`.
 static func send(mmi: MultiMeshInstance3D, buf: PackedFloat32Array, cap: int, used: int, box: AABB) -> void:
 	var mm := mmi.multimesh

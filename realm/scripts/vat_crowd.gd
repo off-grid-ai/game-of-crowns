@@ -612,7 +612,7 @@ func _add(k: Batch, id: int) -> int:
 	if slot == 0:
 		k.fresh = true
 	if slot + 1 > k.cap:
-		var cap := maxi(64, k.cap * 2)
+		var cap := Bulk.room(k.cap, slot + 1)
 		k.buf.resize(cap * STRIDE)
 		k.cap = cap
 	k.slots.append(id)

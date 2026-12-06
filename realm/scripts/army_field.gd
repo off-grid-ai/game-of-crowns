@@ -32,6 +32,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one stagi
 const Army := preload("res://scripts/army.gd")
 const FieldHost := preload("res://scripts/field_host.gd")  # a host on a battle's field
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
+const Bulk := preload("res://scripts/bulk.gd")  # the one way a caller-kept MultiMesh buffer is sized and sent (room, send)
 const Mind := preload("res://scripts/army_mind.gd")
 const Footing := preload("res://scripts/ground.gd")  # the one owner of where a body may stand: a regiment stepping out asks it
 const Data := preload("res://scripts/data.gd")
@@ -1280,20 +1281,26 @@ func _walk_men(r: Dictionary, _dt: float) -> void:
 		PerfTools.add("field.walk_men", Time.get_ticks_usec() - t0)
 
 
+## battle.json's field numbers _walk_men_timed reads, read once (the data files never change in play): it runs per troop
+## per frame, and each Data lookup builds its key and takes Data's lock (GODOT_PRACTICES: no lookups by name per frame).
+static var _CELL_TICK: float = preload("res://scripts/data.gd").num(F, "field.cells.tick", 0.26)
+static var _CELL_PACE: float = preload("res://scripts/data.gd").num(F, "field.cells.pace", 1.1)
+static var _SWING_S: Array = preload("res://scripts/data.gd").value(F, "field.fight.swing", [0.7, 1.8])
+static var _HIT_ODDS: float = preload("res://scripts/data.gd").num(F, "field.fight.hitOdds", 0.2)
+static var _BLOCK_ODDS: float = preload("res://scripts/data.gd").num(F, "field.fight.blockOdds", 0.25)
 func _walk_men_timed(r: Dictionary) -> void:
 	var runners: Dictionary = r.get("runners", {})
 	if cells == null or runners.is_empty():
 		return
-	var tick := Data.num(F, "field.cells.tick", 0.26)
-	var pace := cells.size / tick * Data.num(F, "field.cells.pace", 1.1)
+	var pace := cells.size / _CELL_TICK * _CELL_PACE
 	var vat: VATMultiMeshInstance3D = r["vat"]
 	var army: Army = r["army"]
 	var gait: Dictionary = r["man_gait"]
 	var swing: Dictionary = r["swing"]
 	var back: Dictionary = r["back"]
-	var range_s: Array = Data.value(F, "field.fight.swing", [0.7, 1.8])
-	var hit_odds := Data.num(F, "field.fight.hitOdds", 0.2)
-	var block_odds := Data.num(F, "field.fight.blockOdds", 0.25)
+	var range_s: Array = _SWING_S
+	var hit_odds := _HIT_ODDS
+	var block_odds := _BLOCK_ODDS
 	var mid := Vector3.ZERO
 	var count := 0
 	for m in (r.get("cell_men", []) as Array):
@@ -1414,6 +1421,11 @@ func _say(r: Dictionary, text: String) -> void:
 
 
 ## Each loose man's figure laid where his runner is and turned the way he faces (in the block's frame: its one draw).
+## Runners read back into the block's own frame (local, yaws). The block is re-dressed (_keep_up: _keep_dead, a height
+## read a man, new marks) only when one of them stands somewhere new: a troop whose runners all stood where they stood
+## was marked moved every frame and re-dressed to the same marks (GAME_PRACTICES G6, work on change). A turn alone needs
+## no re-dress: the marks come from the places, and field_host.gd reads the facings (yaws) afresh every frame. A move
+## of the block itself is still caught by _keep_up's own look at its node (Mover, kept_xf).
 func _follow_runners(r: Dictionary) -> void:
 	var runners: Dictionary = r.get("runners", {})
 	if runners.is_empty():
@@ -1421,16 +1433,26 @@ func _follow_runners(r: Dictionary) -> void:
 	var node: Node3D = r["node"]
 	var local: PackedVector3Array = r["local"]
 	var yaws: PackedFloat32Array = r["yaws"]
+	var changed := false
 	for s in runners:
 		var man: Node3D = runners[s]["node"]
 		if not is_instance_valid(man):
 			continue
 		var p := node.to_local(man.global_position)
-		local[s] = Vector3(p.x, 0.0, p.z)
+		var at := Vector3(p.x, 0.0, p.z)
+		if at != local[s]:
+			changed = true
+		local[s] = at
 		yaws[s] = wrapf(man.global_rotation.y - node.global_rotation.y, -PI, PI)
 	r["local"] = local
 	r["yaws"] = yaws
-	r["moved"] = true
+	if changed:
+		r["moved"] = true
+		redressed += 1
+
+
+## Times a troop was marked for re-dressing by its runners since the start (a probe reads it).
+static var redressed := 0
 
 
 func _free_runners(r: Dictionary) -> void:
@@ -1621,9 +1643,8 @@ func _arrow_pool() -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = shaft
-	mm.instance_count = maxi(1, int(Data.num(F, "field.loose.most", 2048)))  # a fixed room, never resized in flight
-	mm.visible_instance_count = 0
-	_arrow_buf.resize(mm.instance_count * 12)
+	mm.instance_count = 0  # room made as arrows fly (_fly: Bulk.room), up to battle.json field.loose.most
+	_arrow_buf = PackedFloat32Array()
 	_arrows_shown = 0
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
@@ -1633,17 +1654,23 @@ func _arrow_pool() -> MultiMeshInstance3D:
 
 
 var _arrow_buf := PackedFloat32Array()  # our own copy of the arrows' transforms, set on the server in one call
+static var _ARROWS_MOST: int = maxi(1, int(preload("res://scripts/data.gd").num(F, "field.loose.most", 2048)))
 var _arrows_shown := 0
 var _arrow_box := AABB()  # where last frame's arrows flew: off the screen, they are flown but not drawn
 var _arrow_seen := true
 
 
 ## Every arrow in the air along its arc, pointing the way it flies (its flame with it); landed, it does what it does.
-## The arrows go to the MultiMesh in one buffer write a frame, its room fixed (battle.json field.loose.most) and only
-## the arrows in the air shown (FPS audit 2026-11-15 item 7: resized and written an arrow a server call each frame).
+## The arrows go to the MultiMesh in one buffer write a frame (FPS audit 2026-11-15 item 7: resized and written an
+## arrow a server call each frame), sent by Bulk.send, the one way a caller-kept buffer is sent: its room by Bulk.room
+## for the arrows in the air, up to battle.json field.loose.most (a fixed room of 2048 sent all 2048 slots, 98 KB, a
+## frame for a volley of a dozen), and its box from the arrows' own places (with no box the server worked one out over
+## every slot on each send, then moved it in the culling tree: engine mesh_storage multimesh_set_buffer).
 func _fly() -> void:
 	var mm := _arrows.multimesh
-	var room := mm.instance_count
+	var room := Bulk.room(mm.instance_count, _flights.size(), _ARROWS_MOST)
+	if _arrow_buf.size() != room * 12:
+		_arrow_buf.resize(room * 12)
 	var n := 0
 	# Drawn only where seen (audit B14: every slot written and the whole room sent each frame, the field off the
 	# lens or not): the box of last frame's arrows decides, so a volley coming into view shows a frame later.
@@ -1689,10 +1716,10 @@ func _fly() -> void:
 		n += 1
 	_arrow_box = box.grow(0.01) if boxed else AABB()
 	if n > 0:
-		RenderingServer.multimesh_set_buffer(mm.get_rid(), _arrow_buf)
-	if n != _arrows_shown:
-		mm.visible_instance_count = n
-		_arrows_shown = n
+		Bulk.send(_arrows, _arrow_buf, room, n, box.grow(mm.mesh.get_aabb().size.length() * 0.5))  # each shaft about its middle
+	elif _arrows_shown > 0:
+		mm.visible_instance_count = 0
+	_arrows_shown = n
 
 
 func _on_arc(f: Array, t: float) -> Vector3:

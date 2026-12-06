@@ -37,8 +37,20 @@ func _free_near(at: Vector3, _right3: Vector3, _fwd3: Vector3, _w: float, _d: fl
 	return Vector3(at.x, 0.0, at.z)  # a battle's host stands where its order puts it (Mac 2026-11-17: no muster rules on the field)
 
 
+## Figures written to the GPU by _follow since the start (a probe reads it, as anim_lod.gd's moved/thought): one a man
+## whose place or facing changed, none for one standing as he was drawn.
+static var written := 0
+
+
 ## Each living man drawn at his mark (his runner's place, army_field.gd _follow_runners), turning toward the foe he
 ## fights (r.duel) or his block's facing at follow.turn. The fallen lie where they fell.
+## A man is written only when what he would be drawn with differs from what was last written for him (r.drawn_at,
+## r.drawn_yaw; GAME_PRACTICES G11, "skip writes when nothing moved"). Each write marks the troop's MultiMesh dirty,
+## and the render thread then sends its buffer again, works its box out afresh over every man and moves it in the
+## culling tree: a troop standing its ground (archers loosing, a reserve, the line after the day) wrote all its men
+## every frame for the same picture. His facing eases toward its goal and settles on one float32 value, so a man who
+## has stopped turning stops being written. Nothing else writes these slots once men_at is set (army.gd _dress writes
+## only before it), and a fallen man's slot is forgotten, so whatever drew him last is never trusted.
 func _follow(r: Dictionary, dt: float) -> void:
 	var node: Node3D = r["node"]
 	var marks: PackedVector3Array = r.get("marks", PackedVector3Array())
@@ -58,17 +70,33 @@ func _follow(r: Dictionary, dt: float) -> void:
 	if face.size() != marks.size():
 		face = yaws.duplicate()
 	var duel: Dictionary = r.get("duel", {})
-	var turn := minf(1.0, dt * Data.num("army", "follow.turn", 7.0))
+	var turn := minf(1.0, dt * _FOLLOW_TURN)
 	var vat: VATMultiMeshInstance3D = r["vat"]
 	var tall := float(r.get("tall_k", 1.0))
 	var still := true
+	# What each man was last written with; all of it afresh when the troop's size or height is new.
+	var drawn_at: PackedVector3Array = r.get("drawn_at", PackedVector3Array())
+	var drawn_yaw: PackedFloat32Array = r.get("drawn_yaw", PackedFloat32Array())
+	if drawn_at.size() != marks.size() or float(r.get("drawn_tall", NAN)) != tall:
+		drawn_at.resize(marks.size())
+		drawn_yaw.resize(marks.size())
+		drawn_yaw.fill(NAN)  # NAN equals nothing: every man written once
+		r["drawn_tall"] = tall
 	for s in marks.size():
 		if s < alive.size() and alive[s] == 0:
+			drawn_yaw[s] = NAN  # his slot is his fall's now (army_field.gd _fell): never taken as drawn
 			continue
 		var goal: float = duel.get(s, yaws[s])
 		face[s] = lerp_angle(face[s], goal, turn)
 		if absf(angle_difference(face[s], goal)) > 0.02:
 			still = false
+		if face[s] == drawn_yaw[s] and marks[s] == drawn_at[s]:
+			continue  # drawn as he stands: the same transform would be written
+		drawn_yaw[s] = face[s]
+		drawn_at[s] = marks[s]
+		written += 1
 		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), marks[s]))
+	r["drawn_at"] = drawn_at
+	r["drawn_yaw"] = drawn_yaw
 	r["men_yaw"] = face
 	r["men_still"] = still
