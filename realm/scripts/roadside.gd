@@ -815,7 +815,15 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		var tx: String = Countryside.field_ground(kind)
 		var yaw := ang + rng.randf_range(-0.2, 0.2)
 		f = Countryside.on_furrows(main.terrain, f, size)
-		var crop: Decal = main.terrain.paint(node, main.terrain.tiled(tx, roundi(size.x * 1.5), roundi(size.y * 1.5)), Vector3(f.x, main.terrain.height_at(f.x, f.z), f.z), size, yaw)
+		# A length the bake never made is drawn on a worker meanwhile (W1: drawn on the main thread it was part of
+		# resume.roadside:raise's 145 ms frames, gate r6 pan 90 s, battle 95.8 s).
+		var ftex: Texture2D = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
+		while ftex == null and main.terrain.tiled_drawing(tx, roundi(size.x * 1.5), roundi(size.y * 1.5)):
+			await PerfTools.next_frame(&"roadside:raise")
+			ftex = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
+		if not is_instance_valid(node):
+			return
+		var crop: Decal = main.terrain.paint(node, ftex, Vector3(f.x, main.terrain.height_at(f.x, f.z), f.z), size, yaw)
 		if main.terrain.land3d and main.terrain.land3d.land:
 			Countryside.plough(main.terrain, f, size, yaw)
 			(_did["ploughs"] as Array).append([f, size, yaw])
