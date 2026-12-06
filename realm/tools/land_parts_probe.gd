@@ -79,7 +79,7 @@ func _run() -> void:
 	var owners: Array = world.get("owners", [])
 	var players: Array = world.get("players", [])
 	before = errors.seen.size()
-	politics.set_realm(owners, players, world.get("intrigue", []))
+	await politics.set_realm(owners, players, world.get("intrigue", []))  # painted on a worker (STUDIO_BAR.md S2)
 	_check(politics.standing_tex != null, "politics: the standing texture is drawn (the minimap's seams)")
 	_check(terrain._land_mat != null and terrain._land_mat.get_shader_parameter("realm_tex") != null, "politics: the realm map is in the ground's material")
 	# A tile changes hands: the flood has a stage for it.
@@ -95,7 +95,7 @@ func _run() -> void:
 		row[x] = str((int(row[x]) + 1) % maxi(players.size(), 2))
 		var moved := owners.duplicate()
 		moved[owners.size() / 2] = ",".join(row)
-		politics.set_realm(moved, players, world.get("intrigue", []))
+		await politics.set_realm(moved, players, world.get("intrigue", []))
 		var stages: Array = load("res://scripts/political_overlay.gd").flood_stages(was, politics._realm_ids, was_img, politics._realm_img)
 		_check(stages.size() == 1, "politics: a tile changing hands floods in one stage (%d)" % stages.size())
 	else:
