@@ -868,8 +868,7 @@ static func _stamp(rec: Dictionary, budgeted := false, near: Rect2 = Rect2()) ->
 			_commit(rec)  # what was read near the ask stands for it now; the rest is read on over frames
 		return false
 	_switch(rec, on)
-	_commit(rec)
-	return true
+	return _commit(rec, budgeted)
 
 
 ## A root's read (_stamp) carried on a piece at a time; with `budgeted`, only while the frame's budget lasts (at least
@@ -1187,15 +1186,25 @@ static func _kept_outlines(file: String) -> Dictionary:
 ## root (or its Life) is shown. A bin that only gained pieces has just their shapes added (_add_shapes): refilled whole
 ## on every stall a town's dressing set down, a square's bin re-laid each of its hundreds of shapes per piece (3 s
 ## frames of ground.stand inside life.dressing after Continue, 2026-11-20).
-static func _commit(rec: Dictionary) -> void:
+## `budgeted` (_tick's read on the frame's budget): a bin at a time on the pot (at least one a call), so a town's bins
+## never all enter the space in one frame (GAME_PRACTICES G13); the rest wait in `refill`, the root kept in _dirty, so
+## the next frame carries on, an ask over it (_fresh) commits the rest first, and the navigation waits for it
+## (nav_world _ground_busy). Whether every bin is committed.
+static func _commit(rec: Dictionary, budgeted := false) -> bool:
 	var refill: Dictionary = rec["refill"]
 	if refill.is_empty():
-		return
-	for bk: Vector3i in refill:
+		return true
+	var first := true
+	for bk: Vector3i in refill.keys():
+		if budgeted and not first and not ViewTier.spend_ok(&"ground"):
+			_waiting_commit(rec, true)
+			return false
+		first = false
+		var due: Variant = refill[bk]
+		refill.erase(bk)
 		var bin: Dictionary = rec["bins"].get(bk, {})
 		if bin.is_empty():
 			continue
-		var due: Variant = refill[bk]
 		if due is Array and _add_shapes(bin["body"], due, rec["on"]["life" if bk.z == 1 else "town"]):
 			continue
 		var shapes: Array = []
@@ -1206,11 +1215,23 @@ static func _commit(rec: Dictionary) -> void:
 			(rec["bins"] as Dictionary).erase(bk)
 			continue
 		_fill(bin["body"], shapes, rec["on"]["life" if bk.z == 1 else "town"])
-	refill.clear()
+	_waiting_commit(rec, false)
 	_free_doomed()  # the lifted pieces' shapes, no longer held by any refilled body
+	return true
+
+
+static var _commits_waiting := 0  # roots whose bins are part committed, the rest waiting on the budget (rec "committing")
+
+
+static func _waiting_commit(rec: Dictionary, on: bool) -> void:
+	if bool(rec.get("committing", false)) == on:
+		return
+	rec["committing"] = on
+	_commits_waiting += 1 if on else -1
 
 
 static func _unstamp(rec: Dictionary) -> void:
+	_waiting_commit(rec, false)  # its waiting bins go with it
 	# Each bin's body freed before its pieces' shapes: no body holds them then, so no compound is rebuilt per shape
 	# (_free_doomed). Lifted shapes still waiting go with them.
 	for bin: Dictionary in (rec["bins"] as Dictionary).values():
@@ -1505,8 +1526,8 @@ static var _doomed: Array = []  # shapes ([Transform3D, shape RID, bounds] each)
 
 
 static func _free_doomed() -> void:
-	if _doomed.is_empty():
-		return
+	if _doomed.is_empty() or _commits_waiting > 0:
+		return  # a root's bins still waiting for their commit may hold some: freed once every commit is done
 	_free_shapes(_doomed)
 	_doomed.clear()
 

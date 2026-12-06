@@ -425,9 +425,9 @@ func _anchor(name: String, k: Dictionary, anchors: Dictionary) -> Dictionary:
 		"castle":
 			return _castle(root, r, row)
 		"stops":
-			return _stops(k)
+			return await _stops(k)
 		"open":
-			return _open(k, d)
+			return await _open(k, d)
 	var dir: Vector3 = Basis(Vector3.UP, float(d.get("turn", 0.0))) * SEEN
 	var at := Vector3.ZERO
 	var from := String(d.get("at", "heart"))
@@ -506,20 +506,9 @@ func _ready_open(k: Dictionary, d: Dictionary, by: String) -> void:
 ## Worked out once a stage (k["open"]); facing the heart. {} when the square has no open setts left.
 func _open(k: Dictionary, d: Dictionary) -> Dictionary:
 	if not k.has("open"):
-		if bool(d.get("cover", false)):
-			# The coverage rule: one standing person a spot, laid farthest-first from everyone already standing, inside
-			# what the square's census budget has left (cover_people).
-			var life: Node3D = k["life"]
-			var seeds: Array = Array(life.get_meta("standing", PackedVector2Array())) if life else []
-			var c: Dictionary = k["census"]
-			var b := square_budget(k["root"])
-			var left := maxi(0, b - int(c.get("cast", 0))) if b >= 0 else 0
-			# Never more than towns.json square.cover_most (Mac: keep round 11's open court; a handful stand in the open).
-			left = mini(left, int(Data.num("towns", "square.cover_most", 8)))
-			k["open"] = cover_people(k["root"], seeds, left, float(d.get("within", 0.85)))
-		else:
-			k["open"] = open_spots(k["root"], float(d.get("apart", 4.0)), float(d.get("within", 0.85)))
-		k["open_next"] = 0
+		await _ready_open(k, d, "open")  # asked before _anchor_ready made them: the same path, off the frame
+		if not k.has("open"):
+			return {}  # the town or its Life went meanwhile
 	var spots: Array = k["open"]
 	if spots.is_empty():
 		return {}
@@ -541,18 +530,8 @@ func _open(k: Dictionary, d: Dictionary) -> Dictionary:
 ## free cells joined side to side. Standing people are laid one by one, each on the cell farthest from everyone already
 ## standing (`seeds`, town-local), until the largest free stretch is under the limit or `budget` people are laid.
 ## Returns their spots, town-local; tools/square_open_probe.gd asserts it on a staged square.
-static func cover_people(root: Node3D, seeds: Array, budget: int, within: float) -> Array:
-	var job := _cover_job(root, seeds, budget, within)
-	if job.has("spots"):
-		return job["spots"]
-	_cover_cells(job)
-	job["cells"] = _off_lanes(root, job["cand"], job["cells_of"])
-	_cover_pick(job)
-	return job["spots"]
-
-
-## cover_people off the frame (the same spots): the cells under no footprint and the coverage's flood fills on a
-## worker, only the lane test (the roads' nodes) on the main thread, on the frame's pot. Worked out in the stage's
+## Off the frame, the one path (docs/review/CENTRAL.md P3): the cells under no footprint and the coverage's flood fills
+## on a worker, only the lane test (the roads' nodes) on the main thread, on the frame's pot. Worked out in the stage's
 ## frame, the square's cells, a flood fill a person and a distance pass a person held it (gate r6:
 ## town_scenes.anchor.open 30 ms beside the bodies; ISSUES T5).
 static func cover_people_off(root: Node3D, seeds: Array, budget: int, within: float) -> Array:
@@ -569,7 +548,7 @@ static func cover_people_off(root: Node3D, seeds: Array, budget: int, within: fl
 	return job["spots"]
 
 
-## cover_people's inputs, read on the main thread: {spots} when there is nothing to work out.
+## cover_people_off's inputs, read on the main thread: {spots} when there is nothing to work out.
 static func _cover_job(root: Node3D, seeds: Array, budget: int, within: float) -> Dictionary:
 	var um: float = load("res://scripts/towns.gd").S
 	var pr := 0.0
@@ -657,23 +636,14 @@ static func _cover_pick(job: Dictionary) -> void:
 	job["spots"] = spots
 
 
-## Of `points` (town-local), those off every road's lane (town_life.gd on_lane: the roads' nodes, main thread only),
-## each paired with `keep`'s entry (the same index); main thread, at once.
-static func _off_lanes(root: Node3D, points: Array, keep: Array) -> Array:
-	var TL := TownLife()
-	var out: Array = []
-	for i in points.size():
-		if not _on_lane(TL, root, points[i]):
-			out.append(keep[i])
-	return out
-
-
-## Whether a town-local point is on a road's lane (`TL` town_life.gd, its on_lane; main thread): _off_lanes' one test.
+## Whether a town-local point is on a road's lane (`TL` town_life.gd, its on_lane; main thread): _off_lanes_paced's test.
 static func _on_lane(TL: GDScript, root: Node3D, q: Vector2) -> bool:
 	return TL.on_lane(root, root.global_position + Vector3(q.x, 0, q.y))
 
 
-## _off_lanes on the frame's pot, a frame at a time once it is spent; [] if the town goes meanwhile.
+## Of `points` (town-local), those off every road's lane (town_life.gd on_lane: the roads' nodes, main thread only),
+## each paired with `keep`'s entry (the same index): on the frame's pot, a frame at a time once it is spent; [] if the
+## town goes meanwhile.
 static func _off_lanes_paced(root: Node3D, points: Array, keep: Array) -> Array:
 	var TL := TownLife()
 	var out: Array = []
@@ -709,17 +679,7 @@ static func _near_square(root: Node3D, reach: float) -> Array:
 ## radius) outside every footprint, chosen one by one farthest from anything standing and from the spots already
 ## chosen (farthest-point sampling), none nearer than `apart_m` metres to another or to a footprint. Static, so a probe
 ## checks the same spots (tools/square_open_probe.gd).
-static func open_spots(root: Node3D, apart_m: float, within: float) -> Array:
-	var job := _open_job(root, apart_m, within)
-	if job.has("spots"):
-		return job["spots"]
-	_open_far(job)
-	job["cells"] = _off_lanes(root, (job["far"] as Array).map(func(c): return c[1]), job["far"])
-	_open_pick(job)
-	return _open_keep(root, job)
-
-
-## open_spots off the frame (the same spots, kept the same way): each cell's distance to the footprints and the
+## Off the frame, the one path (docs/review/CENTRAL.md P3): each cell's distance to the footprints and the
 ## farthest-point picking on a worker, only the lane test (the roads' nodes) on the main thread, on the frame's pot.
 ## Worked out in the stage's frame it held it (gate r6: town_scenes.anchor.stops 111 ms, 81-123 ms in play; ISSUES T5).
 static func open_spots_off(root: Node3D, apart_m: float, within: float) -> Array:
@@ -736,7 +696,7 @@ static func open_spots_off(root: Node3D, apart_m: float, within: float) -> Array
 	return _open_keep(root, job) if is_instance_valid(root) else job["picked"]
 
 
-## open_spots' inputs, read on the main thread: {spots} when kept or there is no square.
+## open_spots_off's inputs, read on the main thread: {spots} when kept or there is no square.
 static func _open_job(root: Node3D, apart_m: float, within: float) -> Dictionary:
 	var um: float = load("res://scripts/towns.gd").S
 	var pr := 0.0
@@ -887,8 +847,11 @@ func _stops(k: Dictionary) -> Dictionary:
 	# rather than keep to the stalls' ring (supervisor: walkers on errands that cross the open middle).
 	var mid := int((k["row"] as Dictionary).get("open_stops", 0))
 	if mid > 0:
-		var opens: Array = k["stops_open"] if k.has("stops_open") else open_spots(root, float((k["row"] as Dictionary).get("open_apart", 6.0)), 0.6)
-		for q2 in opens.slice(0, mid):
+		if not k.has("stops_open"):
+			await _ready_open(k, {}, "stops")  # asked before _anchor_ready made them: the same path, off the frame
+			if not is_instance_valid(root):
+				return {}
+		for q2 in (k.get("stops_open", []) as Array).slice(0, mid):
 			pts.append(Vector3((q2 as Vector2).x, 0, (q2 as Vector2).y))
 	var open: Array = []
 	for p in pts:
@@ -1126,7 +1089,7 @@ func _stage_role(k: Dictionary, role: Dictionary, anchors: Dictionary) -> void:
 		if not ready:
 			return
 	var a0 := Time.get_ticks_usec()
-	var a := _anchor(at, k, anchors)
+	var a: Dictionary = await _anchor(at, k, anchors)
 	_took("anchor." + by, a0)  # by kind
 	if a.is_empty():
 		(k["tally"]["no_place"] as Array).append("%s.%s" % [k["row"]["id"], role.get("at", "heart")])
