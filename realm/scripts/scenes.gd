@@ -127,8 +127,11 @@ func assets_in() -> bool:
 func _stage() -> void:
 	_staging = true
 	while not _due.is_empty():
-		while not assets_in() or not _kind_ready(String(_due[0].get("kind", ""))) or not ViewTier.spend_ok(&"scenes"):  # its files on the ticket first, its class read: never read here
-			await PerfTools.next_frame(&"scenes:stage")
+		while true:  # its files on the ticket first, its class read (never read here), then room in the frame's pot
+			if not assets_in() or not _kind_ready(String(_due[0].get("kind", ""))):
+				await PerfTools.next_frame(&"scenes:stage")
+			elif not await ViewTier.pace(&"scenes", &"scenes:stage"):
+				break
 		if not is_inside_tree():
 			break
 		var s: Dictionary = _due.pop_front()

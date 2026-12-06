@@ -31,6 +31,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")
 const WorldClock := preload("res://scripts/world_clock.gd")
 const Ground := preload("res://scripts/ground.gd")
 const PerfTools := preload("res://scripts/perf_tools.gd")
+const Jobs := preload("res://scripts/jobs.gd")  # the chunk bakes, reads and packs on workers (Jobs.start)
 const WorldStore := preload("res://scripts/world_store.gd")  # the pack is restored; only the realm's edits rebuild a chunk
 
 const LAND_KINDS: Array[StringName] = [&"host", &"wide", &"walk", &"engine"]  # baked in this order: the roads and hosts first
@@ -198,7 +199,7 @@ static func start(land: Node3D, ways: Node) -> void:
 	for id in Ground._claims:
 		Ground.claims_changed[id] = true  # held ground already standing is looked at once (_hold)
 	if not Kept.baking:
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _sweep_chunk_files, false, "nav sweep")
+		Jobs.start("nav_world", _sweep_chunk_files, "nav sweep")
 	var pack := reign_pack_path()
 	if pack == "" or not FileAccess.file_exists(pack):
 		pack = pack_path()
@@ -218,7 +219,7 @@ static func start(land: Node3D, ways: Node) -> void:
 		if _aw:
 			_aw.record_changed.connect(_on_record)
 			_aw.synced.connect(_on_synced)
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _unpack.bind(_gen, pack, _chunks.keys(), _all.duplicate()), false, "nav pack")  # copies: stop() clears both while it may still run
+		Jobs.start("nav_world", _unpack.bind(_gen, pack, _chunks.keys(), _all.duplicate()), "nav pack")  # copies: stop() clears both while it may still run
 		return
 	for c in _all:
 		_dirty[c] = true  # no pack (the bake, a probe): each chunk judged, so baked
@@ -878,7 +879,7 @@ static func _judge(c: Vector2i, inputs: Dictionary, now: float) -> void:
 ## Bakes handed to workers, nav.at_once at a time: the land's triangles (Terrain3D) taken here on the main thread, what
 ## stands and the ways from the chunk's base (read on a worker, _base_of); a chunk whose base is still out waits.
 static var _edited := 0  # chunks rebuilt since the reign's pack was last written (an edit: the realm changed)
-static var _reign_writing := -1  # the worker task writing the reign's pack
+static var _reign_writing: Jobs.Ticket = null  # the worker writing the reign's pack
 
 
 ## Once the edits are all in (nothing queued or out), the reign's own pack written on a worker, so its next launch
@@ -886,13 +887,13 @@ static var _reign_writing := -1  # the worker task writing the reign's pack
 static func _write_reign_pack() -> void:
 	if Kept.baking or _edited == 0 or not _queue.is_empty() or _out > 0:
 		return
-	if _reign_writing >= 0 and not WorkerThreadPool.is_task_completed(_reign_writing):
+	if _reign_writing != null and not _reign_writing.done():
 		return
 	var path := reign_pack_path()
 	_edited = 0  # no reign (a probe): nothing to write
 	if path != "":
 		var snap := _snapshot()
-		_reign_writing = preload("res://scripts/perf_tools.gd").task("nav_world", func() -> void: _write_snapshot(snap, path), false, "nav reign pack")
+		_reign_writing = Jobs.start("nav_world", func() -> void: _write_snapshot(snap, path), "nav reign pack")
 
 
 ## Measured 2026-12-03 in the bake (32 threads): 3-6 chunks a second with "0 baking" in every log line, 1,644 of 4,830
@@ -962,7 +963,7 @@ static func _dispatch() -> void:
 			wet = _water_of(terrain)
 			fords_read = true
 			PerfTools.add("nav_world.fords", Time.get_ticks_usec() - d0)
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords, wet), false, "nav %s %s" % [kind, c])
+		Jobs.start("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords, wet), "nav %s %s" % [kind, c])
 	if gone.is_empty():
 		return
 	var left: Array = []
@@ -1196,7 +1197,7 @@ static func _base_of(c: Vector2i, wait: bool) -> Array:
 		_base[c] = kept
 		return kept
 	_reads[c] = true
-	preload("res://scripts/perf_tools.gd").loose("nav_world", _read_task.bind(_gen, c, snap), false, "nav read %s" % c)
+	Jobs.start("nav_world", _read_task.bind(_gen, c, snap), "nav read %s" % c)
 	return []
 
 

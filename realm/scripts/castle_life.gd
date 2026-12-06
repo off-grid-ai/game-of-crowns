@@ -290,8 +290,7 @@ func _people(d: Dictionary, full := true) -> void:
 ## Waits for the next frame once this frame's one staging pot is spent (ViewTier.spend_ok: every staged loop draws
 ## on it; view_tier's lead has a castle staged before it shows). castle_folk.gd's dressing waits here too.
 func paced() -> void:
-	if not ViewTier.spend_ok(&"castle_life"):
-		await PerfTools.next_frame(&"castle_life:245")
+	await ViewTier.pace(&"castle_life", &"castle_life:245")
 
 
 ## A castle's people all made: off screen they stop (_off_unseen); if the castle was emptied or fell while they were

@@ -39,8 +39,7 @@ func flee(at: Vector3, count: int) -> void:
 		if is_instance_valid(band) and band.get_children().all(func(c): return c.is_queued_for_deletion()):
 			band.queue_free()
 	for i in count:
-		if i > 0 and not ViewTier.spend_ok(&"scenes"):
-			await PerfTools.next_frame(&"scenes:flee")
+		if i > 0 and await ViewTier.pace(&"scenes", &"scenes:flee"):
 			if not is_instance_valid(band) or not is_instance_valid(stage):
 				return
 		var f: Node3D = stage.people.make(r, "peasant", Color(0.75, 0.72, 0.68))

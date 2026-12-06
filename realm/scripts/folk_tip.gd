@@ -61,17 +61,17 @@ func _process(delta: float) -> void:
 ## folk_tip was 490 ms over 13815 frames in Kingsmere, every townsperson projected to the screen on the frame): the
 ## frame takes a snapshot (each visible person's feet, the lens, the cursor), a WorkerThreadPool task finds the one
 ## whose figure holds the cursor, and the next frame shows what it found.
-var _task := -1  # the look under way on the pool, -1 for none
+var _task: Jobs.Ticket = null  # the look under way on a worker, null for none
+const Jobs := preload("res://scripts/jobs.gd")
 var _snap: Array = []  # the people the look under way was handed (its answer is an index into these)
 var _found: Array = [-1]  # written by the task: the index of the nearest figure under the cursor, -1 for none
 
 
 func _process_timed(delta: float) -> void:
-	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task):
+	if _task != null:
+		if not _task.done():
 			return  # still looking: the last answer stands
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+		_task = null
 		var i := int(_found[0])
 		_show({"a": _snap[i]} if i >= 0 and i < _snap.size() else {})
 		_snap = []
@@ -185,8 +185,8 @@ func _look_under_cursor() -> bool:
 		return false
 	var xf := cam.global_transform
 	_found = [-1]
-	_task = preload("res://scripts/perf_tools.gd").task("folk_tip", _figure_under.bind(feet, xf, xf.affine_inverse(), cam.get_camera_projection(), cam.near,
-		get_viewport().get_visible_rect().size, preload("res://scripts/pointer.gd").at(get_viewport()), _found), false, "folk_tip under cursor")
+	_task = Jobs.start("folk_tip", _figure_under.bind(feet, xf, xf.affine_inverse(), cam.get_camera_projection(), cam.near,
+		get_viewport().get_visible_rect().size, preload("res://scripts/pointer.gd").at(get_viewport()), _found), "folk_tip under cursor")
 	return true
 
 
@@ -223,6 +223,6 @@ static func _unproject(p: Vector3, view: Transform3D, proj: Projection, screen: 
 
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+	if _task != null:
+		_task.wait()
+		_task = null

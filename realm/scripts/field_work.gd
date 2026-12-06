@@ -77,11 +77,10 @@ func _process_timed(delta: float) -> void:
 		return
 	_walk_teams(delta)
 	_walk_flocks(delta)
-	if _task >= 0:
-		if not WorkerThreadPool.is_task_completed(_task):
+	if _task != null:
+		if not _task.done():
 			return
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+		_task = null
 		_look_done()
 	_wait -= delta
 	if _wait > 0.0:
@@ -95,9 +94,10 @@ func _process_timed(delta: float) -> void:
 
 ## The fields near the eye are found on a worker thread (Mac 2026-12-03: the main thread never calculates; field_work
 ## was 103 ms over ~14k frames in Kingsmere, every crop in the realm measured on the frame twice a second): the
-## crops' field middles are copied once (again only when the crops change in number), a WorkerThreadPool task picks
+## crops' field middles are copied once (again only when the crops change in number), a worker (a Jobs ticket) picks
 ## those within reach, nearest first, and the next frame sets the work going.
-var _task := -1
+var _task: Jobs.Ticket = null
+const Jobs := preload("res://scripts/jobs.gd")
 var _crops: Array = []  # the crops the copy was taken of
 var _crop_at := PackedVector2Array()  # each one's field middle, flat
 var _near_out: Array = []  # written by the task: the indices within reach, nearest first
@@ -227,9 +227,9 @@ static func uses() -> PackedStringArray:
 
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
+	if _task != null:
+		_task.wait()
+		_task = null
 
 
 ## Once in a while: fields out of reach let go, near ones given the work their crop calls for now.
@@ -259,7 +259,7 @@ func _look(eye: Vector2, season: String, t: float) -> void:
 	_crops_copy()
 	_look_args = [eye, season, t, reach, keep]
 	_near_out = []
-	_task = preload("res://scripts/perf_tools.gd").task("field_work", _near_fields.bind(_crop_at, eye, reach, _near_out), false, "field_work near fields")
+	_task = Jobs.start("field_work", _near_fields.bind(_crop_at, eye, reach, _near_out), "field_work near fields")
 
 
 static func _flat(v: Vector3) -> Vector2:

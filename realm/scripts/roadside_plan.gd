@@ -30,8 +30,7 @@ static func plan(input: Dictionary, d: Dictionary) -> Array:
 
 ## Waits for the next frame when this one's staging pot is spent (ViewTier.spend_ok).
 func _turn() -> void:
-	if not ViewTier.spend_ok(&"roadside"):
-		await PerfTools.next_frame(&"roadside:plan")
+	await ViewTier.pace(&"roadside", &"roadside:plan")
 
 
 var _in: Dictionary

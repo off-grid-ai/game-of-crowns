@@ -393,8 +393,7 @@ func _spawn(id: int) -> void:
 		if i < jobs.size():
 			calling = jobs[i]
 		var station := "peasant" if calling in ["farmer", "carter", "groom", "porter"] or (calling == "water" and rng.randf() < 0.5) else ("clergy" if calling == "pious" and rng.randf() < 0.6 else ("noble" if calling == "gentry" else "townsfolk"))
-		if not ViewTier.spend_ok(&"villagers"):  # the frame's one staging pot (view_tier.gd), never a clock of its own
-			await PerfTools.next_frame(&"villagers:421")
+		if await ViewTier.pace(&"villagers", &"villagers:421"):  # the frame's one staging pot (view_tier.gd), never a clock of its own
 			if not towns.towns.has(id) or not is_instance_valid(town["node"]):
 				# The town went while its crowd was being made: hand back what was made.
 				for b in list:

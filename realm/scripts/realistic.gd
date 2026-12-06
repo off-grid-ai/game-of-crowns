@@ -508,10 +508,10 @@ static func _merge_ahead() -> void:
 ## Every model whose merge a worker has finished, made ready (its scene packed) on the main thread.
 static func _finish_done() -> void:
 	for n in _pending.keys():
-		var task: int = _pending[n]["task"]
+		var task: Jobs.Ticket = _pending[n]["task"]
 		if _pending[n]["root"] == null and not _kept_loaded(n):
 			continue  # its kept merge still on the loader's threads: finishing now would wait for it here
-		if task < 0 or WorkerThreadPool.is_task_completed(task):
+		if task == null or task.done():
 			_finish(n)
 
 
@@ -530,8 +530,8 @@ static func ready(name: String) -> bool:
 		return true  # the catalogue can't make it: nothing to wait for
 	if _pending[name]["root"] == null:
 		return _kept_loaded(name)  # read back from its kept merge: ready once the loader has it (2.5 s blocked, 2026-11-20)
-	var task: int = _pending[name]["task"]
-	return task < 0 or WorkerThreadPool.is_task_completed(task)
+	var task: Jobs.Ticket = _pending[name]["task"]
+	return task == null or task.done()
 
 
 static func _template(name: String) -> Dictionary:
@@ -575,7 +575,7 @@ static func _begin(name: String, whole := false) -> bool:
 			Loader.request(_kept(name))
 			if FileAccess.file_exists(_kept(name, "low")):
 				Loader.request(_kept(name, "low"))
-			_pending[name] = {"task": -1, "out": ["kept"], "root": null, "parts": [], "k": float(m[0]), "box": m[1], "frame": m[2]}
+			_pending[name] = {"task": null, "out": ["kept"], "root": null, "parts": [], "k": float(m[0]), "box": m[1], "frame": m[2]}
 			return true
 	if not whole and preload("res://scripts/world_store.gd").missing("models", name):  # the bake's copy is missing: nothing merged in play
 		return false
@@ -641,7 +641,7 @@ static func _begin(name: String, whole := false) -> bool:
 	var built_frame := Transform3D(Basis.from_scale(Vector3.ONE * k), model.position)  # the builder's metres -> this model (read before the merge frees it)
 	var by_mat: Variant = _gather(parts)
 	var out := [null]
-	var task := -1
+	var task: Jobs.Ticket = null
 	if by_mat != null:
 		var cut: float = FLOOR_CUT.get(name, -INF)
 		var budget: int = BUDGET.get(KIT[name][0], 0)
@@ -655,9 +655,9 @@ static func _begin(name: String, whole := false) -> bool:
 			if FileAccess.file_exists(_kept(name, "low")):
 				Loader.request(_kept(name, "low"))
 		else:
-			task = preload("res://scripts/perf_tools.gd").task("realistic", func():
+			task = Jobs.start("realistic", func():
 				out[0] = _lods(by_mat, cut, budget)
-				out.append(_low(out[0], hlod)), false, "merge " + name)
+				out.append(_low(out[0], hlod)), "merge " + name)
 	_pending[name] = {"task": task, "out": out, "root": root, "parts": parts, "k": k, "box": box, "frame": built_frame}
 	return true
 
@@ -669,8 +669,8 @@ static func _begin(name: String, whole := false) -> bool:
 static func _finish(name: String) -> Dictionary:
 	var p: Dictionary = _pending[name]
 	_pending.erase(name)
-	if int(p["task"]) >= 0:
-		WorkerThreadPool.wait_for_task_completion(int(p["task"]))
+	if p["task"] != null:
+		(p["task"] as Jobs.Ticket).wait()
 	var root: Node3D = p["root"]
 	if root == null:
 		# Read back from its kept merge alone (_begin): built after all if the file would not load.
@@ -1084,4 +1084,5 @@ static func _bounds(n: Node3D) -> AABB:
 
 
 const Loader := preload("res://scripts/jobs.gd")  # resource reads on Jobs' own loader threads (never the pool)
+const Jobs := preload("res://scripts/jobs.gd")  # a model's merge on a worker (Jobs.start)
 const MeshCpu := preload("res://scripts/mesh_cpu.gd")

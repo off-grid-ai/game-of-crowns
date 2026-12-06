@@ -181,11 +181,8 @@ func battlefield_paced(near: Vector3, wide := false, got := {}) -> Vector3:
 	var q := _field_ask(near, wide)
 	var need := Data.num("battle", "ground.field", 3.4) + Data.num("battle", "ground.town_clear", 0.4)
 	var plan := {}
-	var task := WorkerThreadPool.add_task(_plan_rings.bind(near, (q["passes"] as Array).duplicate(true), (q["walls"] as Array).duplicate(true), need, plan),
-		false, "battle field plan")
-	while not WorkerThreadPool.is_task_completed(task):
-		await PerfTools.next_frame(&"battle:plan")
-	WorkerThreadPool.wait_for_task_completion(task)
+	await preload("res://scripts/jobs.gd").off("battle", _plan_rings.bind(near, (q["passes"] as Array).duplicate(true), (q["walls"] as Array).duplicate(true), need, plan),
+		"battle field plan", &"battle:plan")
 	var why: Dictionary = q["why"]
 	why["town"] += int(plan.get("town", 0))
 	var scored := {}  # Vector2i(pass, ring) -> [score, place] of its places fit to fight on, best first
@@ -250,8 +247,7 @@ func _score_ring_paced(places: PackedVector2Array, q: Dictionary) -> Variant:
 	var slice := maxi(8, int(Data.num("battle", "ground.slice", 48)))
 	var i := 0
 	while i < places.size():
-		while not ViewTier.spend_ok(&"scenes"):
-			await PerfTools.next_frame(&"battle:field")
+		await ViewTier.pace(&"scenes", &"battle:field", true)
 		if not is_instance_valid(stage) or not stage.is_inside_tree():
 			return null
 		var end := mini(i + slice, places.size())
@@ -264,8 +260,7 @@ func _score_ring_paced(places: PackedVector2Array, q: Dictionary) -> Variant:
 		var clear := Ground.clear_points(pts)
 		for j in centres.size():
 			if j > 0 and j % 8 == 0:
-				while not ViewTier.spend_ok(&"scenes"):
-					await PerfTools.next_frame(&"battle:field")
+				await ViewTier.pace(&"scenes", &"battle:field", true)
 				if not is_instance_valid(stage) or not stage.is_inside_tree():
 					return null
 			var score := _field_cost(centres[j], q["roads"], clear, j * SAMPLES)
@@ -283,8 +278,7 @@ func _score_ring_paced(places: PackedVector2Array, q: Dictionary) -> Variant:
 func _pick_paced(found: Array, room: float, q: Dictionary) -> Vector3:
 	var why: Dictionary = q["why"]
 	for k in mini(found.size(), int(Data.num("battle", "ground.asked", 4))):
-		while not ViewTier.spend_ok(&"scenes"):
-			await PerfTools.next_frame(&"battle:field")
+		await ViewTier.pace(&"scenes", &"battle:field", true)
 		if not is_instance_valid(stage) or not stage.is_inside_tree():
 			return Vector3.INF
 		var reason := _stands_on(found[k][1], room)

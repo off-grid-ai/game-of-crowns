@@ -149,8 +149,7 @@ func stage(root: Node3D, life: Node3D, c: Dictionary, states: Array, tl: Object)
 		if rid != "":
 			cast_rows[rid] = true
 			life.set_meta("rows_cast", cast_rows)
-		if not ViewTier.spend_ok(&"town_scenes"):
-			await PerfTools.next_frame(&"town_scenes:124")
+		if await ViewTier.pace(&"town_scenes", &"town_scenes:124"):
 			if TownLife().life_gone(root, life):
 				return
 		var anchors: Dictionary = (life.get_meta("anchors", {}) as Dictionary).duplicate()  # where town_life's own dressing stands
@@ -162,8 +161,7 @@ func stage(root: Node3D, life: Node3D, c: Dictionary, states: Array, tl: Object)
 				PerfTools.add("scenes.dress." + String(dress), Time.get_ticks_usec() - t0)  # GOC_PERF_PROBE
 		var k := {"root": root, "life": life, "tl": tl, "states": states, "size": size, "rng": rng, "row": row, "lead": null, "cast": [], "tally": tally, "census": census}
 		for role in row.get("roles", []):
-			if not ViewTier.spend_ok(&"town_scenes"):
-				await PerfTools.next_frame(&"town_scenes:135")
+			if await ViewTier.pace(&"town_scenes", &"town_scenes:135"):
 				if TownLife().life_gone(root, life):
 					return
 			await _stage_role(k, role, anchors)  # body by body on the pot (_paced)
@@ -1068,9 +1066,8 @@ func _pick(list: Variant, i: int, k: Dictionary, random := false) -> String:
 ## every spot of the square's census) and a big town's role cast whole held the frame (battle run 2026-11-15:
 ## Kingsmere's restaging, 88 cast, 0.4 s and 1.0 s pieces). False once the town was dressed anew meanwhile.
 func _paced(k: Dictionary, at: StringName) -> bool:
-	if ViewTier.spend_ok(&"town_scenes"):
+	if not await ViewTier.pace(&"town_scenes", at):
 		return true
-	await PerfTools.next_frame(at)
 	return not TownLife().life_gone(k["root"], k["life"])  # never into a typed var: either may be freed meanwhile
 
 

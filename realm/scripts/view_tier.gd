@@ -155,10 +155,17 @@ static func spend_ok(who: StringName) -> bool:
 ## A staged loop's one pacing step: waits for the next frame (PerfTools.next_frame, its resume tallied as `wait_as`)
 ## once this frame's pot has nothing left for `who` (spend_ok); returns at once while it has. Every staged loop paces
 ## with this, never its own `if not spend_ok: await next_frame` pair (review 2026-12-06; rules_check.sh pace-by-hand).
+## Returns whether it waited, so a loop rechecks what a frame may have changed only then. `again`: the pot is asked
+## again after each wait until it has room (the `while not spend_ok` form: this frame's turn starts at the resume).
 ##   await ViewTier.pace(&"roadside", &"roadside:raise")
-static func pace(who: StringName, wait_as: StringName) -> void:
-	if not spend_ok(who):
+##   if await ViewTier.pace(&"roads", &"roads:read"): <is it still there?>
+static func pace(who: StringName, wait_as: StringName, again := false) -> bool:
+	if spend_ok(who):
+		return false
+	await PerfTools.next_frame(wait_as)
+	while again and not spend_ok(who):
 		await PerfTools.next_frame(wait_as)
+	return true
 
 
 ## A new frame fills the pot afresh: each loop that spent in the last one is owed that much again (up to its share).

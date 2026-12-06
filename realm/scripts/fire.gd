@@ -772,8 +772,7 @@ static func _drift() -> Vector3:
 ## A house lit on a later frame, on the one frame budget; never twice.
 func _alight_paced(root: Node3D, key: String, h: Array, town: int) -> void:
 	await PerfTools.next_frame(&"fire:torch")
-	while not ViewTier.spend_ok(&"fire"):
-		await PerfTools.next_frame(&"fire:torch")
+	await ViewTier.pace(&"fire", &"fire:torch", true)
 	if is_instance_valid(root) and not _burning.has(key):
 		_alight(root, key, h, town)
 

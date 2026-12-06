@@ -76,8 +76,7 @@ func _clear_track(track: Curve3D) -> void:
 	var along := 0.0
 	var length := track.get_baked_length()
 	while along < length:
-		if not ViewTier.spend_ok(&"scenes"):
-			await PerfTools.next_frame(&"scenes:track")
+		if await ViewTier.pace(&"scenes", &"scenes:track"):
 			if not is_instance_valid(stage) or not stage.is_inside_tree():
 				return
 			continue
