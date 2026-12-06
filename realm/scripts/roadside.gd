@@ -819,10 +819,7 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		# A field is three pieces on the pot, not one: its ground painted, the land ploughed under it, its crop sown
 		# (gate r6: resume.roadside:raise 144 ms, a hamlet's field laid whole in a lap; ISSUES T16). A length the bake
 		# never made is drawn on a worker meanwhile (W1: drawn on the main thread it was part of those frames).
-		var ftex: Texture2D = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
-		while ftex == null and main.terrain.tiled_drawing(tx, roundi(size.x * 1.5), roundi(size.y * 1.5)):
-			await PerfTools.next_frame(&"roadside:raise")
-			ftex = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
+		var ftex: Texture2D = await main.terrain.tiled_ready(tx, roundi(size.x * 1.5), roundi(size.y * 1.5), "", &"roadside:raise")
 		if not is_instance_valid(node):
 			return
 		var p0 := Time.get_ticks_usec()

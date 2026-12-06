@@ -372,17 +372,7 @@ func _ground_of(crop: Array, fsize: Vector2) -> Texture2D:
 	var terrain: Node3D = main.terrain
 	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/terrain3d/dirt-paint.png")
 	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
-	var t_t := Time.get_ticks_usec()
-	var ftex: Texture2D = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
-	PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
-	while ftex == null and terrain.tiled_drawing(tex, reps.x, reps.y, field_edge()):
-		await PerfTools.next_frame(&"land_use")
-		if not is_instance_valid(terrain):
-			return null
-		t_t = Time.get_ticks_usec()
-		ftex = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
-		PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
-	return ftex
+	return await terrain.tiled_ready(tex, reps.x, reps.y, field_edge(), &"land_use", "land.tex")
 
 
 ## One strip: its ground painted (`ftex`, _ground_of), its soil ploughed (not a pasture's), its crop sown in rows (a
