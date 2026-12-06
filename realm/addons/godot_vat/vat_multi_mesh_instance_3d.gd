@@ -149,6 +149,53 @@ func _set_custom(i: int, c: Color) -> void:
 	multimesh.set_instance_custom_data(i, c)
 
 
+# Game of Crowns: the calls a host's regiment makes of its draw, answered alike by its own VAT draw (this node, a host
+# in the realm) and by its troop's rows in its battle side's one draw (army_visual.gd Slice, ISSUES B9).
+
+## Its men.
+func count() -> int:
+	return multimesh.instance_count
+
+
+## Man `s` placed at `xf` (in this draw's space).
+func set_place(s: int, xf: Transform3D) -> void:
+	multimesh.set_instance_transform(s, xf)
+
+
+## Where man `s` was placed.
+func place_of(s: int) -> Transform3D:
+	return multimesh.get_instance_transform(s)
+
+
+## Man `s`'s clip, its start and end frames and his fade (r, g, b, a), as last written.
+func custom_of(s: int) -> Color:
+	return _custom_of(s)
+
+
+## Man `s`'s colour as last written: r, g his clip's loop and start (the plugin's), b and a the shader's own.
+func color_of(s: int) -> Color:
+	return _color_of(s)
+
+
+## Man `s`'s colour's two free channels set (b, a: a battle side's draw keeps his troop's dye row and his index in it
+## there, army_vat.gdshader by_troop); his clip's (r, g) kept.
+func mark(s: int, b: float, a: float) -> void:
+	var c := _color_of(s)
+	c.b = b
+	c.a = a
+	_set_color(s, c)
+
+
+## Drawn or not (a near regiment's skinned men stand in its place: army_near.gd).
+func shown(on: bool) -> void:
+	visible = on
+
+
+## Casting shadows or not (army_visual.gd cast_near).
+func casts(on: bool) -> void:
+	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _color_of(i: int) -> Color:
 	return _colors[i] if i < _colors.size() else Color(0, 0, 0, 0)
 

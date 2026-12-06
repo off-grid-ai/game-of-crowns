@@ -34,18 +34,30 @@ static func worn(key: String) -> Texture2D:
 	var path := "res://assets/heraldry/banner-%s.png" % key
 	if key == "" or not ResourceLoader.exists(path):
 		return null
+	var im := worn_image(key)
+	if im == null:
+		return load(path) as Texture2D
+	var t := ImageTexture.create_from_image(im)
+	_worn.put(key, t)
+	return t
+
+
+## worn()'s picture as an image, made afresh (a battle side's troops wear their houses' arms from one texture array:
+## army_visual.gd Batch): null where none is drawn or it can't be read.
+static func worn_image(key: String) -> Image:
+	var path := "res://assets/heraldry/banner-%s.png" % key
+	if key == "" or not ResourceLoader.exists(path):
+		return null
 	var tex := load(path) as Texture2D
 	var im := tex.get_image() if tex else null
 	if im == null:
-		return tex
+		return null
 	if im.is_compressed():
 		im.decompress()
 	var k := _wear()
 	im.adjust_bcs(float(k.get("value", 0.85)), 1.0, float(k.get("saturation", 0.55)))
 	im.generate_mipmaps()
-	var t := ImageTexture.create_from_image(im)
-	_worn.put(key, t)
-	return t
+	return im
 
 
 ## How the world wears a painted banner (look.json team.banners: saturation, value).

@@ -92,8 +92,8 @@ func _raise(id: int, r: Dictionary) -> void:
 	add_child(root)
 	var glyph := String(r.get("glyph", "sword"))
 	var weapon := "bow" if glyph == "bow" else "spear" if glyph == "spear" else "sword"
-	var vat: VATMultiMeshInstance3D = r["vat"]
-	_men[id] = {"men": [], "clips": [], "root": root, "want": vat.multimesh.instance_count, "kind": "%s|%s" % [(r["worn"] as Color).to_html(), weapon], "weapon": weapon}
+	var vat: Variant = r["vat"]
+	_men[id] = {"men": [], "clips": [], "root": root, "want": int(vat.count()), "kind": "%s|%s" % [(r["worn"] as Color).to_html(), weapon], "weapon": weapon}
 
 
 ## Its skinned men made a few a frame on the one frame budget (audit 2026-12-05, battle #1: up to 240 made in one
@@ -125,8 +125,8 @@ func _grow(main: Node, id: int, r: Dictionary) -> bool:
 ## RenderingServer: the read-back stalled on the GPU every frame and under MetalFX could give the wrong half of the
 ## buffer (vat_multi_mesh_instance_3d.gd).
 func _follow(id: int, r: Dictionary) -> void:
-	var vat: VATMultiMeshInstance3D = r["vat"]
-	vat.visible = false
+	var vat: Variant = r["vat"]
+	vat.shown(false)
 	var e: Dictionary = _men[id]
 	var men: Array = e["men"]
 	var xf: Transform3D = (r["node"] as Node3D).global_transform
@@ -135,9 +135,9 @@ func _follow(id: int, r: Dictionary) -> void:
 	var at: PackedVector3Array = r.get("men_at", PackedVector3Array())
 	var yaw: PackedFloat32Array = r.get("men_yaw", PackedFloat32Array())
 	var own := at.size() >= men.size() and yaw.size() >= men.size()
-	for s in mini(men.size(), vat.multimesh.instance_count):
+	for s in mini(men.size(), int(vat.count())):
 		var f: Node3D = men[s]
-		var c: Color = vat._custom_of(s)
+		var c: Color = vat.custom_of(s)
 		if c.a < 0.5 and not _deaths.has(String(e["clips"][s])):
 			f.visible = false
 			continue
@@ -147,7 +147,7 @@ func _follow(id: int, r: Dictionary) -> void:
 			f.global_position = xf * at[s]
 			fwd = xf.basis * Vector3(sin(yaw[s]), 0.0, cos(yaw[s]))
 		else:
-			var g := xf * vat.multimesh.get_instance_transform(s)
+			var g: Transform3D = xf * vat.place_of(s)
 			f.global_position = g.origin
 			fwd = g.basis.z
 		f.global_rotation = Vector3(0.0, atan2(fwd.x, fwd.z) + yaw_k, 0.0)
@@ -182,7 +182,7 @@ func _drop(id: int, r: Variant) -> void:
 	(e["root"] as Node3D).queue_free()
 	_men.erase(id)
 	if r is Dictionary and is_instance_valid(r["vat"]):
-		(r["vat"] as Node3D).visible = true
+		r["vat"].shown(true)
 
 
 ## Every regiment's baked figures back and every skinned man gone (the battle over: army_field.gd _aftermath).

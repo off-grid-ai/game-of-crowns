@@ -675,7 +675,7 @@ func _aftermath() -> void:
 		if is_instance_valid(vat):
 			for s in alive.size():
 				if alive[s] == 1:
-					(vat as VATMultiMeshInstance3D).fade_out_instance(s, 1.5, _rng.randf_range(0.0, 2.0))
+					vat.fade_out_instance(s, 1.5, _rng.randf_range(0.0, 2.0))
 		var flag: Variant = r.get("banner")
 		if is_instance_valid(flag) and flag is Node3D:
 			(flag as Node3D).visible = false
@@ -993,7 +993,7 @@ func _flee(r: Dictionary, dt: float) -> void:
 	if is_instance_valid(vat):
 		for s in alive.size():
 			if alive[s] == 1:
-				(vat as VATMultiMeshInstance3D).fade_out_instance(s, 1.5, _rng.randf_range(0.0, 1.5))
+				vat.fade_out_instance(s, 1.5, _rng.randf_range(0.0, 1.5))
 
 
 ## Steel near: the battle is news where it is fought (Happen.post "battle", hostile), every field.alarm_every seconds
@@ -1134,7 +1134,7 @@ func _volley(r: Dictionary, dt: float) -> void:
 	var every: Array = Data.value(F, "field.volley.every", [2.5, 3.6])
 	r["volley_t"] = _rng.randf_range(float(every[0]), float(every[1]))
 	var army: Army = r["army"]
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var node: Node3D = r["node"]
 	var local: PackedVector3Array = r["local"]
 	var alive: PackedByteArray = r["alive"]
@@ -1298,7 +1298,7 @@ func _walk_men_timed(r: Dictionary) -> void:
 	if cells == null or runners.is_empty():
 		return
 	var pace := cells.size / _CELL_TICK * _CELL_PACE
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var army: Army = r["army"]
 	var gait: Dictionary = r["man_gait"]
 	var swing: Dictionary = r["swing"]
@@ -1500,7 +1500,7 @@ func _fell(r: Dictionary, men: int, front: bool, who := -1) -> void:
 	r["lost"] = int(r.get("lost", 0)) + men
 	var n := int(floor(float(r["lost"]) / maxf(float(r["men"]), 1.0) * int(r["figures"]) + 0.0001)) - (int(r["figures"]) - int(r["living"]))  # figures now due to fall
 	var alive: PackedByteArray = r["alive"]
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var army: Army = r["army"]
 	var node: Node3D = r["node"]
 	var local: PackedVector3Array = r["local"]
@@ -1553,12 +1553,12 @@ func _keep_dead(r: Dictionary) -> void:
 ## Every living man of a regiment plays a role's clip, each at his own point in it (marching men nearly in step);
 ## the fallen keep lying where they are.
 func _play(r: Dictionary, role: String) -> void:
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var army: Army = r["army"]
 	var alive: PackedByteArray = r.get("alive", PackedByteArray())
 	var step := Data.num("army", "jitter.step", 0.06)
 	var phase := _rng.randf()
-	for s in vat.multimesh.instance_count:
+	for s in int(vat.count()):
 		if not alive.is_empty() and alive[s] == 0:
 			continue  # the fallen lie still
 		vat.update_instance_track(s, army.track(r, role))
@@ -1570,7 +1570,7 @@ func _backs(r: Dictionary) -> void:
 	var back: Dictionary = r["back"]
 	if back.is_empty():
 		return
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var army: Army = r["army"]
 	var alive: PackedByteArray = r["alive"]
 	var ready := army.track(r, "ready")

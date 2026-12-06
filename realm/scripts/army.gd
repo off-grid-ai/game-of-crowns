@@ -1068,26 +1068,10 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 	var count := _drawn(spec)
 	var node := Node3D.new()
 	add_child(node)
-	var vat: VATMultiMeshInstance3D = VAT.new()
-	vat.exported_mesh = kit["mesh"]
-	# The plugin's own advice: the VAT material in the Material Override slot, one per regiment (its colour).
-	var own := (kit["mat"] as ShaderMaterial).duplicate() as ShaderMaterial
 	# Its banner's own field, value and hue; in a battle the side's worn tone where two sides would read alike
 	# (army_field.gd apart, Mac is colour-blind).
 	var worn: Color = spec.get("worn", battle.get("worn", Heraldry.field_colour(house, colour) if not house.is_empty() else colour))  # an allied army on the side: its own house's (army_field.gd)
-	own.set_shader_parameter("team_color", worn)
-	Visual.wear_arms(own, house)
-	var dress: Dictionary = row.get("cloth", {})  # a kind in plain cloth, its house's colour on a band (the levy)
-	if not dress.is_empty():
-		var band: Array = dress.get("band", [-1.0, 9.0])
-		own.set_shader_parameter("team_band", Vector2(float(band[0]), float(band[1])))
-		own.set_shader_parameter("undyed", Data.colour(dress.get("undyed"), Color(0.52, 0.45, 0.35)))
-	vat.material_override = own
-	vat.instance_count = count
-	vat.rand_anim_offset = true
-	vat.vat_animation_tracks = kit["tracks"]
-	vat.lod_bias = Data.num("army", "lod.bias", 1.0)
-	node.add_child(vat)
+	var vat: Variant = _troop_draw(node, kit, count, worn, house, row.get("cloth", {}))  # a kind in plain cloth, its house's colour on a band (the levy)
 	var blots := _blots(count, kit, node)
 	var turn := Data.num("army", "jitter.turn", 0.18)
 	var size := Data.num("army", "jitter.size", 0.06)
@@ -1116,9 +1100,33 @@ func _regiment(spec: Dictionary, colour: Color, house: Dictionary = {}) -> Dicti
 	return r
 
 
+## A regiment's men drawn: `count` of `kit`'s soldier on `node`, wearing `worn` (its house's colour), `house`'s arms and
+## `dress` (army.json units.<kind>.cloth: its band and undyed cloth). A host in the realm draws each regiment by its own
+## VAT draw (the plugin's own advice: the VAT material in the Material Override slot, one per regiment, its colour); a
+## battle side draws its troops a draw a kit (field_host.gd). Either answers the same calls (count, set_place,
+## place_of, custom_of, shown, casts, the clip and fade calls).
+func _troop_draw(node: Node3D, kit: Dictionary, count: int, worn: Color, house: Dictionary, dress: Dictionary) -> Variant:
+	var vat: VATMultiMeshInstance3D = VAT.new()
+	vat.exported_mesh = kit["mesh"]
+	var own := (kit["mat"] as ShaderMaterial).duplicate() as ShaderMaterial
+	own.set_shader_parameter("team_color", worn)
+	Visual.wear_arms(own, house)
+	if not dress.is_empty():
+		var band: Array = dress.get("band", [-1.0, 9.0])
+		own.set_shader_parameter("team_band", Vector2(float(band[0]), float(band[1])))
+		own.set_shader_parameter("undyed", Data.colour(dress.get("undyed"), Color(0.52, 0.45, 0.35)))
+	vat.material_override = own
+	vat.instance_count = count
+	vat.rand_anim_offset = true
+	vat.vat_animation_tracks = kit["tracks"]
+	vat.lod_bias = Data.num("army", "lod.bias", 1.0)
+	node.add_child(vat)
+	return vat
+
+
 ## Lays every man of a regiment at its current positions (its `local`), with his own turn and size.
 func _dress(r: Dictionary) -> void:
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var tall: float = float(r["kit"].get("tall", Data.num("army", "man", 0.22))) / float(r["kit"]["height"])  # a body's own height (meshes.<dir>.tall: a horse and rider stand taller than a man)
 	var at: PackedVector3Array = r["local"]
 	var yaws: PackedFloat32Array = r["yaws"]
@@ -1136,7 +1144,7 @@ func _dress(r: Dictionary) -> void:
 			p.y = Footing.height(xf * Vector3(p.x, 0.0, p.z)) - xf.origin.y
 		marks[s] = p
 		if not r.has("men_at"):  # not yet walking his own way: stood on his mark at once
-			vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, yaws[s]).scaled(Vector3.ONE * tall * sizes[s]), p))
+			vat.set_place(s, Transform3D(Basis(Vector3.UP, yaws[s]).scaled(Vector3.ONE * tall * sizes[s]), p))
 			_blot(r, s, p, xf)
 	r["marks"] = marks
 	r.erase("span")  # its men's reach worked out again from the new marks (_span)
@@ -1219,10 +1227,10 @@ func _bear(r: Dictionary) -> void:
 ## Plays a regiment's men a role's clip. walk: the whole regiment on one step, each man a little off it
 ## (jitter.step). rest: each man his own pick from the rest pool (name: weight), at his own point in it.
 func _clips(r: Dictionary, role: String) -> void:
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var step := Data.num("army", "jitter.step", 0.06)
 	var phase := _rng.randf()
-	for s in vat.multimesh.instance_count:
+	for s in int(vat.count()):
 		vat.update_instance_track(s, _track(r, role))
 		vat.update_instance_animation_offset(s, fposmod(phase + _rng.randf_range(-step, step), 1.0) if role == "walk" else _rng.randf())
 		vat.update_instance_alpha(s, 1.0)
@@ -2053,7 +2061,7 @@ func _process_timed(delta: float) -> void:
 ## clip from the rest pool and turn a little (rest.turn), so no two moments of a standing host look alike.
 ## A clip that plays once returns its man to the regiment's idle when it ends.
 func _at_ease(r: Dictionary, delta: float) -> void:
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var backs: Array = r["backs"]
 	var now := WorldClock.msec() / 1000.0
 	for i in range(backs.size() - 1, -1, -1):
@@ -2203,7 +2211,7 @@ func _follow(r: Dictionary, dt: float) -> void:
 	var sw: Array = _FOLLOW_SWAY
 	var hz := _FOLLOW_SWAY_HZ
 	var now := Time.get_ticks_msec() / 1000.0
-	var vat: VATMultiMeshInstance3D = r["vat"]
+	var vat: Variant = r["vat"]
 	var tall := float(r.get("tall_k", 1.0))
 	var still := not moving
 	var duel: Dictionary = r.get("duel", {})
@@ -2237,7 +2245,7 @@ func _follow(r: Dictionary, dt: float) -> void:
 		face[s] = lerp_angle(face[s], goal_yaw, minf(1.0, dt * turn))
 		if absf(angle_difference(face[s], goal_yaw)) > 0.02:
 			still = false
-		vat.multimesh.set_instance_transform(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), at[s]))
+		vat.set_place(s, Transform3D(Basis(Vector3.UP, face[s]).scaled(Vector3.ONE * tall * sizes[s]), at[s]))
 		_blot(r, s, at[s], xf)
 		world[s] = xf * at[s]
 	r["men_world"] = world

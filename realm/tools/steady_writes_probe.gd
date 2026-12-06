@@ -16,6 +16,7 @@ extends SceneTree
 const FieldHost := preload("res://scripts/field_host.gd")
 const ArmyField := preload("res://scripts/army_field.gd")
 const Bulk := preload("res://scripts/bulk.gd")
+const Visual := preload("res://scripts/army_visual.gd")
 
 const TROOPS := 8
 const MEN := 8
@@ -23,6 +24,8 @@ const FRAMES := 600  # ten seconds at 60 fps
 const DT := 1.0 / 60.0
 
 var _bad := 0
+var _side: Node3D
+var _batch: Visual.Batch
 
 
 func _initialize() -> void:
@@ -49,11 +52,11 @@ func _troop(i: int) -> Dictionary:
 	var node := Node3D.new()
 	node.position = Vector3(i * 3.0, 0.0, 0.0)
 	root.add_child(node)
-	var vat := VATMultiMeshInstance3D.new()
-	vat.multimesh = MultiMesh.new()
-	vat.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	vat.multimesh.instance_count = MEN
-	node.add_child(vat)
+	if _side == null:  # a battle side's one draw of the knight's kit: each troop its rows of it (army_visual.gd Batch)
+		_side = Node3D.new()
+		root.add_child(_side)
+		_batch = Visual.Batch.new(_side, Visual.soldier(Visual.KNIGHT, {}, true))
+	var vat := _batch.slice(node, MEN, Color.RED, {}, {})
 	var marks := PackedVector3Array()
 	var yaws := PackedFloat32Array()
 	var sizes := PackedFloat32Array()
