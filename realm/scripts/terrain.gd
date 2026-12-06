@@ -1267,9 +1267,6 @@ func paint(parent: Node3D, tex: Texture2D, at: Vector3, size: Vector2, yaw := 0.
 ## value for the painter (ground_paint.gd snow), never a walk over the stamps.
 static var PAINT_STEEP: float = preload("res://scripts/data.gd").num("ground", "paint.normal_fade", 0.0)
 static var PAINT_SNOW: float = preload("res://scripts/data.gd").num("ground", "winter.paint", 0.75)
-## roadside.gd (another build's file) still appends its read-back strips here for the old per-decal snow; nothing
-## reads it now (ground_paint.gd thins every stamp). Goes once roadside.gd's line does (docs/perf/build-ground.md).
-var _painted: Array = []
 func paint_snow(v: float) -> void:
 	GroundPaint.snow(1.0 - PAINT_SNOW * v)
 

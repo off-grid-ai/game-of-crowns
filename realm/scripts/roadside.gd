@@ -612,7 +612,6 @@ func _read_site(s: Dictionary, path: String) -> bool:
 	var season := Countryside._season_name if Countryside._season_name != "" else String(terrain.season)
 	var through := Countryside._through() if Countryside._season_name != "" else 0.0
 	for d in node.find_children("*", "Decal", true, false):
-		(terrain.get("_painted") as Array).append(d)  # under winter's snow (terrain.gd paint_snow)
 		if d.has_meta("ground"):
 			Countryside.mark_field(d as Decal, String(d.get_meta("ground")), (d as Decal).position)
 	for m in node.find_children("*", "MultiMeshInstance3D", true, false):
