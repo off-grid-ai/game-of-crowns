@@ -1322,7 +1322,7 @@ func _sync_pass(d: Dictionary) -> void:
 	if season != terrain.season or towns.towns.size() != _snowed:
 		_snowed = towns.towns.size()
 		Engine.set_meta("stage", "season")
-		terrain.set_season(season, towns.towns.values().map(func(t): return t["node"]), 0.1 if _film_snap else season_settle())
+		PerfTools.timed("season", func(): terrain.set_season(season, towns.towns.values().map(func(t): return t["node"]), 0.1 if _film_snap else season_settle()))  # named (G19, H4)
 		await _sync_step()
 	_film_snap = false
 	# Roads and the countryside each in a frame of their own, so laying them out never holds the window for seconds at
