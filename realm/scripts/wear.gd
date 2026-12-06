@@ -12,6 +12,7 @@ extends Node3D
 ## On with realm/data/ground.json wear.on.
 
 const Data := preload("res://scripts/data.gd")
+const NavWorld := preload("res://scripts/nav_world.gd")  # the realm's one navigation: a host's track asked of it
 static var ON: bool = bool(Data.value("ground", "wear.on", false))
 
 const TILE := 8.0  # game units a patch spans
@@ -152,9 +153,11 @@ func _facts() -> void:
 				if int(w[0]) == int(h["owner"]) and (best == null or (w[1] as Vector3).distance_to(at) < (best as Vector3).distance_to(at)):
 					best = w[1]
 			if best != null and (best as Vector3).distance_to(at) > 0.5 and (best as Vector3).distance_to(at) < float(HOSTS.get("track_most", 24.0)):
-				var route: PackedVector3Array = terrain.paths.land_path(best, at, &"host")
-				for i in route.size() - 1:
-					_band(route[i], route[i + 1], r * float(HOSTS.get("track", 0.5)), float(HOSTS.get("step", 0.05)) * 3.0, false)
+				# The route's query asked here (cheap: what has landed) and answered on the job's worker, its bands laid
+				# in this op's place (Pixels.lay): answered here, query_path held the frame ~11 ms a host (wear 59 ms
+				# at a turn's towns.grow, gate2 2026-12-06; STUDIO_BAR.md S1, GAME_PRACTICES G16).
+				_ops.append([TRACK, NavWorld.ask(best, at, &"host"), r * float(HOSTS.get("track", 0.5)), float(HOSTS.get("step", 0.05)) * 3.0])
+				tracks_asked += 1
 			now.append([int(h["owner"]), at])
 		_hosts_was = now
 	if not GATES.is_empty() and Engine.has_meta("stone_walls"):
@@ -189,23 +192,47 @@ func _facts() -> void:
 			for t: Vector2i in on:
 				for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, -1)]:
 					if on.has(t + d):
-						var a: Vector3 = terrain.world_pos(t.x, t.y)
-						var b: Vector3 = terrain.world_pos(t.x + d.x, t.y + d.y)
-						_road_queue.append([a, terrain.paths.road_bow(a, b), b])
-		# A few road links each reading, never the whole network in one frame.
+						_road_queue.append([t, t + d])  # its points and bow worked out as it is laid, below
+		# A few road links each reading, never the whole network in one frame: each link's world points and bow too
+		# (worked out for every link when the roads changed, they were the rest of a turn's wear frame; G1, G6).
 		var w := float(ROADS.get("width", 0.5))
 		for i in mini(int(ROADS.get("per_reading", 12)), _road_queue.size()):
 			var e: Array = _road_queue.pop_back()
-			_band(e[0], e[1], w, float(ROADS.get("worn", 0.45)), true)
-			_band(e[1], e[2], w, float(ROADS.get("worn", 0.45)), true)
+			var a: Vector3 = terrain.world_pos(e[0].x, e[0].y)
+			var b: Vector3 = terrain.world_pos(e[1].x, e[1].y)
+			var bow: Vector3 = terrain.paths.road_bow(a, b)
+			_band(a, bow, w, float(ROADS.get("worn", 0.45)), true)
+			_band(bow, b, w, float(ROADS.get("worn", 0.45)), true)
 
 
 ## Wear along a segment, `half` units either side, soft at its edges; `hold` also raises the patch's floor there (a
 ## road's verges stay worn: growing back stops at the floor). Laid by the next job.
 func _band(a: Vector3, b: Vector3, half: float, amount: float, hold: bool) -> void:
+	band_ops(a, b, half, amount, hold, _ops)
+
+
+## A band's soft brushes appended to `out` ([at, r, amount, hold] each): the one recipe, on the main thread (_band)
+## and on the job's worker (Pixels.lay, a host's track).
+static func band_ops(a: Vector3, b: Vector3, half: float, amount: float, hold: bool, out: Array) -> void:
 	var n := maxi(1, ceili(a.distance_to(b) / maxf(half * 0.7, 0.1)))
 	for i in n + 1:
-		_brush(a.lerp(b, float(i) / n), half, amount / sqrt(float(n) * 0.2 + 1.0), hold)
+		out.append([a.lerp(b, float(i) / n), half, amount / sqrt(float(n) * 0.2 + 1.0), hold])
+
+
+## A host's track as an op: [TRACK, its route's query (NavWorld.ask, null while the map can't answer), half, amount].
+## The job answers the query (NavWorld.answer, safe on any thread) and lays the route's bands in the op's place.
+const TRACK := &"track"
+var tracks_asked := 0  # tracks handed to the jobs (the probe: tools/wear_tracks_probe.gd)
+static var tracks_answered := 0  # routes answered on a worker (the probe: none on the main thread)
+static var tracks_answered_main := 0
+static func track_ops(op: Array, out: Array) -> void:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		tracks_answered_main += 1
+	else:
+		tracks_answered += 1
+	var route: PackedVector3Array = NavWorld.answer(op[1])
+	for i in route.size() - 1:
+		band_ops(route[i], route[i + 1], float(op[2]), float(op[3]), false, out)
 
 
 ## Soft round wear, `r` units across its radius, strongest at its middle, never into laid stone. Laid by the next job.
@@ -282,19 +309,20 @@ class Patch extends RefCounted:
 ## The wear's patches, laid on a Jobs worker (one job at a time owns them): footprints and brushes, a patch grown
 ## back a little each upload, the changed patches handed back as copies.
 class Pixels extends RefCounted:
+	const Wear := preload("res://scripts/wear.gd")  # band_ops and track_ops, shared with the main thread's path
 	var tiles := {}  # Vector2i -> Patch
 	var order: Array[Vector2i] = []
 	var next := 0
 
 	func lay(ops: Array, stone: Array, up: bool, cfg: Dictionary) -> Dictionary:
 		for op: Array in ops:
-			var at: Vector3 = op[0]
-			if _on_stone(at, stone):
-				continue
-			if op.size() == 1:
-				_stamp(at, float(cfg["step"]))
+			if op[0] is StringName:  # a host's track: its route answered here, its bands laid where the op stood
+				var bands: Array = []
+				Wear.track_ops(op, bands)
+				for b: Array in bands:
+					_op(b, stone, cfg)
 			else:
-				_brush(at, float(op[1]), float(op[2]), bool(op[3]), float(cfg["floor"]))
+				_op(op, stone, cfg)
 		var changed := {}
 		if not up:
 			return {"changed": changed}
@@ -308,6 +336,15 @@ class Pixels extends RefCounted:
 				changed[key] = Image.create_from_data(PX, PX, false, Image.FORMAT_LA8, t.data)  # copies the bytes
 				t.dirty = false
 		return {"changed": changed}
+
+	func _op(op: Array, stone: Array, cfg: Dictionary) -> void:
+		var at: Vector3 = op[0]
+		if _on_stone(at, stone):
+			return
+		if op.size() == 1:
+			_stamp(at, float(cfg["step"]))
+		else:
+			_brush(at, float(op[1]), float(op[2]), bool(op[3]), float(cfg["floor"]))
 
 	func _tile(key: Vector2i) -> Patch:
 		var t: Patch = tiles.get(key)

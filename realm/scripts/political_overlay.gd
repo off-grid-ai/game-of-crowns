@@ -20,6 +20,11 @@ var _war_live: ImageTexture  # standing_tex, updated in place
 var _borders := {}  # tiles on a border between two houses (what a change of standing repaints)
 var _look_sig := ""  # the houses' colours and oaths: a change repaints everything
 var _rel_sig := ""  # wars, truces, schemes: a change repaints the borders
+var _painting := false  # a paint is out on a Jobs worker (set_realm)
+var _again: Array = []  # set_realm's arguments asked while it was: painted when it lands (the latest wins)
+static var painted := 0  # paints run, and how many of them on the main thread (tools/borders_worker_probe.gd)
+static var painted_main := 0
+const Jobs := preload("res://scripts/jobs.gd")
 
 
 ## Repaints territory from Freeciv's owner layer (one "-,0,3,…" row per map
@@ -121,6 +126,9 @@ func _war_mode(colour: Dictionary, king_wars: Array) -> void:
 
 
 func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Array = [], cities: Array = [], king_wars: Array = []) -> void:
+	if _painting:
+		_again = [owners, players, intrigue, vassals, cities, king_wars]
+		return
 	preload("res://scripts/perf_tools.gd").per_reign("political_overlay")  # the load inventory (perf_tools.gd, tools/load_builds_probe.gd)
 	if _t._land_mat == null or owners.size() != _t.height or _t.land3d == null or _t.land3d.land == null:
 		return  # (the 3D land is still being raised: the next reading paints it)
@@ -177,7 +185,6 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 	if sig == _realm_sig:
 		return
 	_realm_sig = sig
-	var pt := Time.get_ticks_usec()
 	# Only what changed is read and repainted (npc-perf: the whole map redrawn on
 	# every change held a frame over a second): a row of the owners is parsed again
 	# only if its text changed; a tile is repainted only if its owner changed, it
@@ -186,13 +193,86 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 	var look_sig := str(hash(sworn)) + str(hash(colour)) + str(hash(seat_of)) + str(hash(holder))
 	var rel_sig := str(hash(wars)) + str(hash(truces)) + str(hash(schemes))
 	var full: bool = _realm_img == null or _war_img == null or _realm_ids.size() != _t.height or look_sig != _look_sig
-	var ids: Array = [] if full else _realm_ids.duplicate()
+	_painting = true
+	var job := {"h": int(_t.height), "w": int(_t.width), "rows": _realm_rows, "ids": _realm_ids, "img": _realm_img,
+		"war": _war_img, "borders": _borders, "rel_changed": rel_sig != _rel_sig, "owners": owners, "full": full,
+		"colour": colour, "wars": wars, "truces": truces, "sworn": sworn, "schemes": schemes, "seat_of": seat_of,
+		"kin": kin, "cities": cities}
+	var got: Dictionary = await Jobs.off("borders", _paint.bind(job), "borders paint", &"borders.paint")
+	_painting = false
+	if not _again.is_empty():  # asked again while it was out: the latest reading paints over this one
+		var args := _again
+		_again = []
+		_apply_paint(got, look_sig, rel_sig)
+		await set_realm.callv(args)
+		return
+	_apply_paint(got, look_sig, rel_sig)
+
+
+## A paint landed (main thread): the textures made from its images and handed to the land, the minimap and the flood.
+func _apply_paint(got: Dictionary, look_sig: String, rel_sig: String) -> void:
+	var pt := Time.get_ticks_usec()
+	var realm: Image = got["realm"]
+	_war_img = got["war"]
+	_borders = got["borders"]
+	_realm_rows = got["rows"]
+	var was_ids := _realm_ids
+	var ids: Array = got["ids"]
+	_realm_ids = ids
+	if not is_instance_valid(_t) or _t._land_mat == null:
+		_realm_img = realm
+		return
+	_look_sig = look_sig
+	_rel_sig = rel_sig
+	var realm_tex := ImageTexture.create_from_image(realm)
+	if bool(got.get("full", false)) or _war_live == null:
+		_war_live = ImageTexture.create_from_image(_war_img)
+	else:
+		_war_live.update(_war_img.duplicate() as Image)  # a copy: the render thread uploads later, the kept one is repainted in place
+	var war_tex := _war_live
+	standing_tex = war_tex  # the minimap draws the same seams from this one texture
+	_t._land_mat.set_shader_parameter("realm_tex", realm_tex)
+	_t._land_mat.set_shader_parameter("war_tex", war_tex)
+	if _t.land3d:
+		var stages := flood_stages(was_ids, ids, _realm_img, realm)
+		if stages.is_empty():
+			_t.land3d.set_realm(realm_tex, realm_tex, war_tex, {})
+		for st in stages:
+			_t.land3d.set_realm(st[0], st[1], war_tex, st[2])
+	_realm_img = realm
+	preload("res://scripts/perf_tools.gd").add("borders", Time.get_ticks_usec() - pt)
+
+
+## The realm map's two images painted from the owners (set_realm's work, pure: no node, no texture, nothing of this
+## object's but what `job` hands it), on a Jobs worker. A turn's full repaint was the whole map a tile at a time on
+## the main thread (borders 40 ms frames at a turn, gate2 2026-12-06; STUDIO_BAR.md S2, GAME_PRACTICES G16).
+## Returns the new images, the rows and ids read, and the border tiles; `job["war"]` is repainted in place (the worker
+## holds it while it is out: set_realm sends no second paint until this one has landed).
+static func _paint(job: Dictionary) -> Dictionary:
+	painted_main += 1 if OS.get_thread_caller_id() == OS.get_main_thread_id() else 0
+	painted += 1
+	var h: int = job["h"]
+	var w: int = job["w"]
+	var rows: Array = job["rows"]
+	var war_img: Image = job["war"]
+	var borders: Dictionary = job["borders"]
+	var owners: Array = job["owners"]
+	var full: bool = job["full"]
+	var colour: Dictionary = job["colour"]
+	var wars: Dictionary = job["wars"]
+	var truces: Dictionary = job["truces"]
+	var sworn: Dictionary = job["sworn"]
+	var schemes: Dictionary = job["schemes"]
+	var seat_of: Dictionary = job["seat_of"]
+	var kin: Dictionary = job["kin"]
+	var cities: Array = job["cities"]
+	var ids: Array = [] if full else (job["ids"] as Array).duplicate()
 	if full:
-		ids.resize(_t.height)
+		ids.resize(h)
 	var moved: Array[Vector2i] = []
-	for y in _t.height:
+	for y in h:
 		var row := String(owners[y])
-		if not full and y < _realm_rows.size() and _realm_rows[y] == row:
+		if not full and y < rows.size() and rows[y] == row:
 			continue
 		var cells := []
 		for v in row.split(","):
@@ -203,11 +283,8 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 				if (old[x] if x < old.size() else -1) != (cells[x] if x < cells.size() else -1):
 					moved.append(Vector2i(x, y))
 		ids[y] = cells
-	_realm_rows = owners.duplicate()
-	var was_ids := _realm_ids
-	_realm_ids = ids
 	var owner_at := func(x: int, y: int) -> int:
-		return ids[y][x] if y >= 0 and y < _t.height and x >= 0 and x < (ids[y] as Array).size() else -1
+		return ids[y][x] if y >= 0 and y < h and x >= 0 and x < (ids[y] as Array).size() else -1
 	# Each tile of a house with vassals: its nearest town of that house; a vassal's seat makes it his holding.
 	var held := {}  # Vector2i -> vassal id
 	if not seat_of.is_empty():
@@ -218,7 +295,7 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 				if not towns.has(o):
 					towns[o] = []
 				towns[o].append([int(c.get("x", 0)), int(c.get("y", 0)), int(c.get("id", -1))])
-		for y in _t.height:
+		for y in h:
 			for x in (ids[y] as Array).size():
 				var o: int = ids[y][x]
 				if not towns.has(o):
@@ -255,49 +332,31 @@ func set_realm(owners: Array, players: Array, intrigue: Array = [], vassals: Arr
 				st.a = schemes["%d:%d" % [mini(o, n), maxi(o, n)]]
 		war.set_pixel(x, y, st)
 		if edge:
-			_borders[Vector2i(x, y)] = true
+			borders[Vector2i(x, y)] = true
 		else:
-			_borders.erase(Vector2i(x, y))
+			borders.erase(Vector2i(x, y))
 	var realm: Image
 	if full:
-		realm = Image.create(_t.width, _t.height, false, Image.FORMAT_RGBA8)
-		_war_img = Image.create(_t.width, _t.height, false, Image.FORMAT_RGBA8)
-		_borders = {}
-		for y in _t.height:
-			for x in _t.width:
-				paint.call(realm, _war_img, x, y)
+		realm = Image.create(w, h, false, Image.FORMAT_RGBA8)
+		war_img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+		borders.clear()  # in place: the paint lambda above holds this dictionary
+		for y in h:
+			for x in w:
+				paint.call(realm, war_img, x, y)
 	else:
-		realm = _realm_img.duplicate() as Image  # the flood below needs the one before
+		realm = (job["img"] as Image).duplicate() as Image  # the flood below needs the one before
 		var todo := {}
 		for t in moved:
 			for d in [Vector2i.ZERO, Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				var q: Vector2i = t + d
-				if q.x >= 0 and q.y >= 0 and q.x < _t.width and q.y < _t.height:
+				if q.x >= 0 and q.y >= 0 and q.x < w and q.y < h:
 					todo[q] = true
-		if rel_sig != _rel_sig:
-			for t in _borders.keys():
+		if bool(job["rel_changed"]):
+			for t in borders.keys():
 				todo[t] = true
 		for t in todo:
-			paint.call(realm, _war_img, t.x, t.y)
-	_look_sig = look_sig
-	_rel_sig = rel_sig
-	var realm_tex := ImageTexture.create_from_image(realm)
-	if full or _war_live == null:
-		_war_live = ImageTexture.create_from_image(_war_img)
-	else:
-		_war_live.update(_war_img.duplicate() as Image)  # a copy: the render thread uploads later, the kept one is repainted in place
-	var war_tex := _war_live
-	standing_tex = war_tex  # the minimap draws the same seams from this one texture
-	_t._land_mat.set_shader_parameter("realm_tex", realm_tex)
-	_t._land_mat.set_shader_parameter("war_tex", war_tex)
-	if _t.land3d:
-		var stages := flood_stages(was_ids, ids, _realm_img, realm)
-		if stages.is_empty():
-			_t.land3d.set_realm(realm_tex, realm_tex, war_tex, {})
-		for st in stages:
-			_t.land3d.set_realm(st[0], st[1], war_tex, st[2])
-	_realm_img = realm
-	preload("res://scripts/perf_tools.gd").add("borders", Time.get_ticks_usec() - pt)
+			paint.call(realm, war_img, t.x, t.y)
+	return {"realm": realm, "war": war_img, "ids": ids, "rows": owners.duplicate(), "borders": borders, "full": full}
 
 
 ## The land's scars (the bridge's marks: where men died, a town was stormed

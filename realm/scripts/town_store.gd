@@ -101,13 +101,20 @@ static func save(root: Node3D, path: String, layout_only := false) -> bool:
 					copy.free()
 					return false
 			if is_instance_valid(c) and c.get_parent() == root and c.has_meta("_layout") and not (c is GPUParticles3D or c is CPUParticles3D):
-				var t_dup := Time.get_ticks_usec()
-				var piece := copy_piece(c)
+				PerfTools.add("towns.save_copy", Time.get_ticks_usec() - t0)
+				# The piece itself copied a node a step on the pot too (_copy_paced): one piece whole was the 30-45 ms
+				# town_store:copy frames at a turn's towns.build (gate2 2026-12-06; STUDIO_BAR.md S3, G1).
+				var clock := {"us": 0}
+				var piece: Node = await _copy_paced(c, root, edition, clock)
+				t0 = Time.get_ticks_usec()
+				if piece == null:  # edited again or let go while it was copied: the newer edit writes the file
+					copy.free()
+					return false
 				copy.add_child(piece)
 				if CHECK_COPY:
 					_check_copy(c, piece)
-				if PerfTools.probing and Time.get_ticks_usec() - t_dup > 100000:
-					print("TOWN-COPY-SLOW %d ms %s %s children=%d" % [(Time.get_ticks_usec() - t_dup) / 1000, c.name, c.get_class(), c.get_child_count()])
+				if PerfTools.probing and int(clock["us"]) > 100000:
+					print("TOWN-COPY-SLOW %d ms %s %s children=%d" % [int(clock["us"]) / 1000, c.name, c.get_class(), c.get_child_count()])
 		PerfTools.add("towns.save_copy", Time.get_ticks_usec() - t0)
 		var written: bool = await save(copy, path, false)
 		copy.free()
@@ -172,7 +179,56 @@ static var CHECK_COPY := OS.get_environment("GOC_TOWN_COPY_CHECK") == "1"  # eac
 static var _class_props := {}  # class -> the names of its stored properties
 static var _script_props := {}  # script -> the names of its stored properties
 static func copy_piece(n: Node) -> Node:
-	if n.scene_file_path != "" or n is Skeleton3D or n is AnimationMixer:
+	var c := _copy_one(n)
+	if _whole(n):
+		return c
+	for ch in n.get_children():
+		if ch is GPUParticles3D or ch is CPUParticles3D:
+			continue  # never kept (_owned): towns.gd relights them
+		c.add_child(copy_piece(ch))
+	return c
+
+
+## A piece copied as copy_piece copies it, a node a step on the frame's pot (ViewTier.pace): the same nodes, made the
+## same way, in the same order. Null when `root` was let go, edited again (its edition past `edition`) or the piece
+## changed under it while it waited. `clock["us"]`: the copying's own time, waits left out, named towns.save_copy
+## (a lap that waits is named town_store:copy by PerfTools).
+static var copied_nodes := 0  # nodes copied by _copy_paced, and the steps it waited (tools/town_copy_paced_probe.gd)
+static var copy_waits := 0
+static func _copy_paced(n: Node, root: Node, edition: int, clock: Dictionary) -> Node:
+	var t := Time.get_ticks_usec()
+	var c := _copy_one(n)
+	copied_nodes += 1
+	var spent := Time.get_ticks_usec() - t
+	clock["us"] = int(clock["us"]) + spent
+	PerfTools.add("towns.save_copy", spent)
+	if _whole(n):
+		return c
+	for ch in n.get_children():
+		if ch is GPUParticles3D or ch is CPUParticles3D:
+			continue  # never kept (_owned): towns.gd relights them
+		if await ViewTier.pace(&"town_store", &"town_store:copy"):
+			copy_waits += 1
+			if not is_instance_valid(root) or int(root.get_meta("edition", 0)) != edition or not is_instance_valid(ch) or ch.get_parent() != n:
+				c.free()
+				return null
+		var sub: Node = await _copy_paced(ch, root, edition, clock)
+		if sub == null:
+			c.free()
+			return null
+		c.add_child(sub)
+	return c
+
+
+## Copied whole by Godot (a scene instance, a skeleton, a mixer: duplicate() keeps what they hold), never node by node.
+static func _whole(n: Node) -> bool:
+	return n.scene_file_path != "" or n is Skeleton3D or n is AnimationMixer
+
+
+## One node of a piece without its children: its class, script, stored properties, transform, metas, groups, surface
+## materials, blend shapes and instance parameters (the whole of it for _whole).
+static func _copy_one(n: Node) -> Node:
+	if _whole(n):
 		return n.duplicate()
 	var c: Node = ClassDB.instantiate(n.get_class())
 	var scr: Script = n.get_script()
@@ -199,10 +255,6 @@ static func copy_piece(n: Node) -> Node:
 		var isp: Dictionary = n.get_meta(&"_isp")
 		for k in isp:
 			(c as GeometryInstance3D).set_instance_shader_parameter(k, isp[k])
-	for ch in n.get_children():
-		if ch is GPUParticles3D or ch is CPUParticles3D:
-			continue  # never kept (_owned): towns.gd relights them
-		c.add_child(copy_piece(ch))
 	return c
 
 
