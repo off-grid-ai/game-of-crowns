@@ -326,6 +326,36 @@ static func stream(mesh: Mesh, owner: Variant, shadows := false) -> MultiMeshIns
 	return mmi
 
 
+## A streamed copy's floats in a caller-kept buffer (send's `buf`): its transform (3 rows of 4), colour, custom data.
+const STREAM_FLOATS := 20
+
+
+## Copy `i` of a caller-kept buffer written: its place, its colour and its custom data, as send() hands them on.
+static func pack(buf: PackedFloat32Array, i: int, xf: Transform3D, colour: Color, custom: Color) -> void:
+	var k := i * STREAM_FLOATS
+	var b := xf.basis
+	buf[k] = b.x.x
+	buf[k + 1] = b.y.x
+	buf[k + 2] = b.z.x
+	buf[k + 3] = xf.origin.x
+	buf[k + 4] = b.x.y
+	buf[k + 5] = b.y.y
+	buf[k + 6] = b.z.y
+	buf[k + 7] = xf.origin.y
+	buf[k + 8] = b.x.z
+	buf[k + 9] = b.y.z
+	buf[k + 10] = b.z.z
+	buf[k + 11] = xf.origin.z
+	buf[k + 12] = colour.r
+	buf[k + 13] = colour.g
+	buf[k + 14] = colour.b
+	buf[k + 15] = colour.a
+	buf[k + 16] = custom.r
+	buf[k + 17] = custom.g
+	buf[k + 18] = custom.b
+	buf[k + 19] = custom.a
+
+
 ## Room for `want` copies in a caller-kept buffer sent by send() (its `cap`): `cap` as it is while they fit, else
 ## doubled from ROOM_FIRST until they do, never past `most` (0: no ceiling). Grown, never shrunk, so a buffer that
 ## swells and empties is resized a few times at most; send() then resizes the MultiMesh with it.

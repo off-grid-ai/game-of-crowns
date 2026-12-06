@@ -42,7 +42,8 @@ var _crews := []  # every crewman as the walls' archers see him: {node, alive, r
 var _stone_mesh: SphereMesh
 var _stone_mat: StandardMaterial3D
 var _wood: Material
-var _stakes := []  # the palisade's pieces, middle first: [angle off the middle, node] (works() raises them)
+var _stakes := []  # the palisade's pieces, middle first: [angle off the middle, model, place] (works() raises them)
+var _stake_draws: Array = []  # the palisade drawn in bulk (ISSUES M14): a streamed batch a piece of each model (_stakes_drawn)
 var _trenches := 0  # trench lines dug so far
 var _approach := ""  # how the besieger now means to take the town after a failed storm (bridge siegecraft.js): mine, starve, bribe or ""
 var _ways: Node3D  # what that approach has put on the ground; cleared when it changes
@@ -54,9 +55,10 @@ var _pieces := 0  # camp pieces holding their ground ("camp <id> <n>" claims, _s
 
 ## The camp pitched for a siege of the town at `town`: `middle` the angle its middle stands at, `line` where
 ## its companies stand (world units from the town), `colour` the besieger's, `count` the bridge's engines.
-## `pace` (the siege's _pace: true while it goes on) is awaited between the palisade's stakes, a scene each and made
-## hidden (works raises them season by season), so the slicing is never seen; what shows at once (tents, fires, wagons,
-## the parked carts and the engines) is still set down whole in one step (gate r6: scenes.play.siege 106 ms; ISSUES M14).
+## `pace` (the siege's _pace: true while it goes on) is awaited between the palisade's stakes, each claiming its ground;
+## the stakes are drawn in bulk, a batch a model's piece (_stakes_drawn), raised season by season (works), so the
+## slicing is never seen; what shows at once (tents, fires, wagons, the parked carts and the engines) is still set down
+## whole in one step (gate r6: scenes.play.siege 106 ms; ISSUES M14).
 func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, colour: Color, count: int, rng: RandomNumberGenerator, besieger := {}, pace := Callable()) -> void:
 	scenes = s
 	root = siege
@@ -71,6 +73,7 @@ func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, co
 	if not await _palisade(pace):
 		return
 	_stakes.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
+	_stakes_drawn()
 	works(0)
 	_tents()
 	_fires()
@@ -100,8 +103,7 @@ func _on(pace: Callable) -> bool:
 func works(seasons: int) -> void:
 	var k: Dictionary = Data.value("siege", "works", {})
 	var share := 1.0 if seasons >= 1 else float(k.get("first", 0.4))
-	for i in _stakes.size():
-		(_stakes[i][1] as Node3D).visible = i < ceili(_stakes.size() * share)
+	_stakes_shown(ceili(_stakes.size() * share))
 	var t: Dictionary = k.get("trench", {})
 	var lines: Array = t.get("at", [0.75, 1.2])
 	var want := clampi(seasons - int(t.get("from", 2)) + 1, 0, lines.size())
@@ -329,15 +331,11 @@ func _palisade(pace := Callable()) -> bool:
 			var p := _arc(a, rad)
 			var t := Vector3(-sin(base + a), 0, cos(base + a))  # along the line
 			if scenes._footing(p) and _set_piece(p, Vector2(w * 0.5, float(k.get("depth", 0.06)) * 0.5), atan2(-t.z, t.x)):
-				var piece: Node3D = load(Real.path_of("palisade", i % maxi(models.size(), 1))).instantiate()
-				piece.scale = Vector3.ONE * w
-				for mi in piece.find_children("*", "MeshInstance3D", true, false):
-					(mi as MeshInstance3D).material_override = _timber()  # the kit's palette read as flat salmon (batch 8b)
-				piece.position = p
-				piece.rotation.y = atan2(-t.z, t.x) + r.randf_range(-0.05, 0.05)
-				piece.visible = false  # raised season by season (works)
-				root.add_child(piece)
-				_stakes.append([absf(a), piece])
+				# A length of the model where its scene stood (at p, turned along the line, the stake's width), drawn in
+				# bulk with the rest (_stakes_drawn) and raised season by season (works).
+				var yaw := atan2(-t.z, t.x) + r.randf_range(-0.05, 0.05)
+				var place := Transform3D(Basis.from_euler(Vector3(0.0, yaw, 0.0)).scaled_local(Vector3.ONE * w), p)
+				_stakes.append([absf(a), i % maxi(models.size(), 1), place])
 		a += step
 		i += 1
 	return true
@@ -397,6 +395,68 @@ func _exit_tree() -> void:
 	for i in _pieces:
 		Ground.release("camp %d %d" % [get_instance_id(), i])
 	_pieces = 0
+	for d: Dictionary in _stake_draws:
+		Bulk.unstream(d["mmi"])
+	_stake_draws = []
+
+
+## The palisade's stakes drawn in bulk (ISSUES M14; was a scene a stake, each of its meshes a node): each piece of each
+## palisade model (Real.variants, its scene read once) is one streamed batch (Bulk.stream) holding that piece of every
+## stake of the model in the stakes' order (middle first), its room from Bulk.room, sent whole by Bulk.send. Each piece
+## stands where the scene put it (the stake's place, then the piece's own place in the scene), in the timber, casting
+## shadows as the scene's meshes did. None drawn until works() raises them.
+func _stakes_drawn() -> void:
+	var pieces := {}  # model -> [[mesh, its place in the model's scene], ...]
+	for st: Array in _stakes:
+		if not pieces.has(int(st[1])):
+			pieces[int(st[1])] = _model_pieces(Real.path_of("palisade", int(st[1])))
+	var whole := root.global_transform
+	for m: int in pieces:
+		var of := PackedInt32Array()  # the stakes (by their order) this model's batches draw
+		for i in _stakes.size():
+			if int(_stakes[i][1]) == m:
+				of.append(i)
+		for piece: Array in pieces[m]:
+			var mesh: Mesh = piece[0]
+			var cap := Bulk.room(0, of.size())
+			var buf := PackedFloat32Array()
+			buf.resize(cap * Bulk.STREAM_FLOATS)
+			var box := AABB()
+			for c in of.size():
+				var xf: Transform3D = whole * (_stakes[of[c]][2] as Transform3D) * (piece[1] as Transform3D)
+				Bulk.pack(buf, c, xf, Color.WHITE, Color(0, 0, 0, 0))
+				box = xf * mesh.get_aabb() if c == 0 else box.merge(xf * mesh.get_aabb())
+			var mmi := Bulk.stream(mesh, self, true)
+			mmi.name = "Palisade"
+			mmi.material_override = _timber()  # the kit's palette read as flat salmon (batch 8b)
+			_stake_draws.append({"mmi": mmi, "buf": buf, "cap": cap, "box": box, "of": of})
+
+
+## The first `shown` stakes (middle first) drawn, the rest not yet raised: each batch draws its copies among them.
+func _stakes_shown(shown: int) -> void:
+	for d: Dictionary in _stake_draws:
+		var of: PackedInt32Array = d["of"]
+		var used := 0
+		while used < of.size() and of[used] < shown:
+			used += 1
+		Bulk.send(d["mmi"], d["buf"], int(d["cap"]), used, d["box"])
+
+
+## Each mesh of a model's scene with its place in the scene (the scene read once a model and freed again).
+static func _model_pieces(path: String) -> Array:
+	var out: Array = []
+	var scene: Node3D = (load(path) as PackedScene).instantiate()
+	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		if (mi as MeshInstance3D).mesh == null:
+			continue
+		var xf := Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != scene:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		out.append([(mi as MeshInstance3D).mesh, xf])
+	scene.free()
+	return out
 
 
 ## The village kit's timber (its fence's wood), laid on in triplanar: the palisade's stakes and planks.
