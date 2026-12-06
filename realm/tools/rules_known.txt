@@ -36,6 +36,7 @@ scripts/countryside.gd:private-reach
 scripts/danger.gd:private-reach
 scripts/draw_census.gd:private-reach
 scripts/field_work.gd:private-reach
+scripts/forest.gd:pace-by-hand
 scripts/forest.gd:private-reach
 scripts/gold_mines.gd:private-reach
 scripts/houses_panel.gd:private-reach

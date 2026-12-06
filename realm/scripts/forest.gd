@@ -374,7 +374,8 @@ func prepare() -> void:
 		var t0 := Time.get_ticks_usec()
 		_kit_add(builder, baked, kd)
 		PerfTools.add("woods.kit", Time.get_ticks_usec() - t0)
-		await ViewTier.pace(&"woods", &"woods")
+		if not ViewTier.spend_ok(&"woods"):
+			await PerfTools.next_frame(&"woods")
 	if _full.is_empty():
 		_kinds(baked)
 
@@ -814,7 +815,8 @@ func clear_where(standing_on: Callable, within := Rect2()) -> int:
 					spots[Chunks.spot(t.x, t.y)] = true
 					return false
 				return true)
-		await ViewTier.pace(&"lanes", &"forest:lanes")
+		if not ViewTier.spend_ok(&"lanes"):
+			await PerfTools.next_frame(&"forest:lanes")
 	if spots.is_empty():
 		return 0
 	var first: Vector2i = spots.keys()[0]
