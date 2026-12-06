@@ -38,12 +38,7 @@ var _rest := {}  # body instance id -> Time msec until which he is left alone
 
 ## Its share of the frame named (GOC_PERF_PROBE; G19, H5: node _process time no probe named sat in nodes_ms).
 func _process(delta: float) -> void:
-	if not preload("res://scripts/perf_tools.gd").probing:
-		_process_untimed(delta)
-		return
-	var t0 := Time.get_ticks_usec()
-	_process_untimed(delta)
-	preload("res://scripts/perf_tools.gd").add("spacing", Time.get_ticks_usec() - t0)
+	preload("res://scripts/perf_tools.gd").timed("spacing", _process_untimed.bind(delta))
 
 
 func _process_untimed(delta: float) -> void:
