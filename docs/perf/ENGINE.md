@@ -154,4 +154,96 @@ The dummy renderer fix is already upstream (#121958, on master, not yet in 4.7).
 owners are still unsafe on master. An existing issue search finds none for them. The text below is ready to file as one
 issue plus one PR (commits 1 and 3).
 
-UPSTREAM_TEXT
+### Issue
+
+**Title:** Heap corruption when `Occluder3D` resources are created on several threads (`RaycastOcclusionCull::occluder_owner` is not thread-safe)
+
+**Tested versions:** reproducible in 4.7.2-stable (ed1daf0bf). The owner is unchanged on master.
+
+**System information:** Linux x86_64. Both Forward+ and `--headless` reproduce it, because both use the raycast module's culler.
+
+**Issue description**
+
+`RenderingServer::occluder_create()` is declared with `FUNCRIDSPLIT`, so its `occluder_allocate()` half always runs on the
+calling thread. `Occluder3D::Occluder3D()` calls it. Any thread that constructs an `ArrayOccluder3D`, `BoxOccluder3D`,
+`QuadOccluder3D`, `SphereOccluder3D` or `PolygonOccluder3D` therefore allocates an RID from
+`RaycastOcclusionCull::occluder_owner`. This happens in ordinary use when a scene with an `OccluderInstance3D` and an
+embedded occluder is loaded with `ResourceLoader.load()` or `load_threaded_request()` on a worker thread.
+
+`occluder_owner` is declared as `RID_PtrOwner<Occluder>` (modules/raycast/raycast_occlusion_cull.h:159), with
+`THREAD_SAFE = false`. `RID_Alloc::_allocate_rid()` then grows `chunks` and `free_list_chunks` with `memrealloc`
+without a lock, so two threads allocating at once corrupt the heap. In a game this shows up later as
+`realloc(): invalid old size` or `double free or corruption (!prev)`. Under ASan it shows up at once:
+
+```
+ERROR: AddressSanitizer: heap-use-after-free ... READ of size 8 ... thread T37
+  #0 Memory::realloc_static(void*, unsigned long, bool)                      core/os/memory.cpp:144
+  #1 RID_Alloc<RaycastOcclusionCull::Occluder*, false>::_allocate_rid()     core/templates/rid_owner.h:128
+  #3 RID_PtrOwner<RaycastOcclusionCull::Occluder, false>::allocate_rid()    core/templates/rid_owner.h:467
+  #4 RaycastOcclusionCull::occluder_allocate()                              modules/raycast/raycast_occlusion_cull.cpp:199
+freed by thread T36 here:
+  #0 realloc
+  #1 Memory::realloc_static(void*, unsigned long, bool)                      core/os/memory.cpp:160
+```
+
+Every other RID owner reached through `FUNCRIDSPLIT` in the RD and Compatibility renderers is already thread-safe
+(meshes, multimeshes, materials, lights, decals, particles and so on), and #121958 made the Dummy renderer's owners
+thread-safe for the same reason. Two owners still look unsafe: this occluder owner, and `Utilities::visibility_notifier_owner`
+in both RD and Compatibility, which the `VisibleOnScreenNotifier3D` constructor reaches the same way.
+
+**Steps to reproduce**
+
+Run the script below with `godot --headless -s occ_race.gd` on an ASan build (`use_asan=yes`). ASan stops within about
+a second: 12 aborts in 13 runs here. Making the same number of occluders on the main thread only does not reproduce it.
+
+```gdscript
+extends SceneTree
+
+const THREADS := 4
+const EACH := 4000
+var _threads: Array[Thread] = []
+
+func _work() -> void:
+	var held: Array = []
+	for i in EACH:
+		held.append(ArrayOccluder3D.new())
+		if held.size() > 64:
+			held.clear()
+
+func _initialize() -> void:
+	for i in THREADS:
+		var t := Thread.new()
+		t.start(_work)
+		_threads.append(t)
+	_work()
+	for t in _threads:
+		t.wait_to_finish()
+	print("done")
+	quit()
+```
+
+**Minimal reproduction project (MRP):** the script above in an empty project (`config_version=5`).
+
+### Pull request
+
+**Title:** Make the occluder and visibility notifier RID owners thread-safe
+
+**Body:**
+
+`occluder_create()` and `visibility_notifier_create()` are `FUNCRIDSPLIT` calls, so their `*_allocate()` half runs on
+the calling thread. `Occluder3D` and `VisibleOnScreenNotifier3D` call them from their constructors. Loading or
+instantiating these resources and nodes on a worker thread therefore allocates from these owners at the same time as
+the main thread. Both owners had `THREAD_SAFE = false`, so `RID_Alloc::_allocate_rid()` could `memrealloc` its chunk
+arrays from two threads at once and corrupt the heap.
+
+This PR marks `RaycastOcclusionCull::occluder_owner` and `Utilities::visibility_notifier_owner` (RD and GLES3)
+thread-safe, which matches every other `FUNCRIDSPLIT` owner and what #121958 did for the Dummy renderer.
+`get_or_null()` on a thread-safe owner stays lock-free, so per-frame culling reads cost the same. Only allocate and free
+take the owner's mutex.
+
+Fixes #XXXXX.
+
+Tested on 4.7.2-stable: the script in the issue went from an ASan heap-use-after-free (12 of 13 runs) to 10 of 10 clean
+runs. A game that loads scenes with occluders on worker threads ran its full headless suite 10 times with no abort.
+
+This is probably worth cherry-picking to 4.7 together with #121958.
