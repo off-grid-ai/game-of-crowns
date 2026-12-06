@@ -24,6 +24,11 @@ rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(out, "frames.tsv")
 col = {n: i for i, n in enumerate(rows[0])}
 if turn is None or "pipe_draw" not in col:
     print("season_warm_probe: FAIL (no turn in play.log or no pipe columns)"); sys.exit(1)
+# The realm must have stood before the turn (intro.gd marks "steady"), or nothing was drawn to compile: a run whose
+# chronicle never loaded counts 0 on both sides and proves nothing.
+stood = [l for l in open(os.path.join(out, "game.log")) if l.split("|")[0].rstrip().endswith(" steady")]
+if not stood:
+    print("season_warm_probe: FAIL (the realm never stood: no steady mark in game.log)"); sys.exit(1)
 def span_sum(a, b):
     s = d = n = 0
     for r in rows[1:]:
