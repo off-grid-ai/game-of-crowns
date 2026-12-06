@@ -1624,6 +1624,12 @@ static func listen(on_clip: Callable) -> void:
 	_listeners.append(on_clip)
 
 
+## Every listener let go at quit (jobs.gd _exit_tree): a lambda left here until GDScript's teardown outlived its
+## script (mind_probe's quit abort).
+static func release_listeners() -> void:
+	_listeners.clear()
+
+
 ## Tells the listeners: who, which clip, its period in seconds as played, and
 ## whether it loops (a walk, a drill repeated) or plays once.
 static func _started(person: Node3D, anim_name: String, rate: float, looping: bool) -> void:

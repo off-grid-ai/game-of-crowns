@@ -425,6 +425,13 @@ var _asked := 0  # the frame toward() was last called
 var _reroute := 0  # when (Time msec) a steered body asks the ground afresh for its way (steer.reroute after the last)
 var _agent := RID()
 var _safe := Vector3.ZERO
+
+
+## The crowd's safe velocity for this agent (NavigationServer3D avoidance callback). A named method, not a lambda:
+## the server frees agents after GDScript's teardown at quit, and a lambda outliving its script aborted the quit
+## (field_clash, villagers_spawn, battle_crowd: ASan, ~UpdatableFuncPtr in ~NavAgent3D).
+func _on_safe(v: Vector3) -> void:
+	_safe = Vector3(v.x, 0, v.z)
 var _in_crowd := true  # out of the crowd (crowd_on(false)) the crowd answers nothing: it steers by its own way, never by the crowd's last word (a horse on its charge rode off the field on it)
 var _held := 0.0
 var _flagged := false  # the crowd once held him still a whole second (CHECK line said)
@@ -519,7 +526,7 @@ func join(crowd: RID, kind := &"man", top := 0.66, size := -1.0) -> void:
 	NavigationServer3D.agent_set_max_speed(_agent, top)
 	if body:
 		NavigationServer3D.agent_set_position(_agent, body.global_position)
-	NavigationServer3D.agent_set_avoidance_callback(_agent, func(v: Vector3): _safe = Vector3(v.x, 0, v.z))
+	NavigationServer3D.agent_set_avoidance_callback(_agent, _on_safe)
 
 
 ## Joins the town's walkers' crowd (Godot's RVO on the realm's walk map: villagers.gd's people step aside for each
@@ -542,7 +549,7 @@ func join_walkers(top: float) -> void:
 	NavigationServer3D.agent_set_avoidance_mask(_agent, 1)
 	NavigationServer3D.agent_set_avoidance_enabled(_agent, true)
 	_safe = Vector3.ZERO
-	NavigationServer3D.agent_set_avoidance_callback(_agent, func(v: Vector3): _safe = Vector3(v.x, 0, v.z))
+	NavigationServer3D.agent_set_avoidance_callback(_agent, _on_safe)
 
 
 ## Where the walker stands, and the velocity (XZ) it wants with how readily it gives way (`priority`, 0-1: a
