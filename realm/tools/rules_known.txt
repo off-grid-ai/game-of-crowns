@@ -75,3 +75,10 @@ scripts/vat_crowd.gd:private-reach
 scripts/vegetation.gd:private-reach
 scripts/villagers.gd:private-reach
 scripts/walls.gd:private-reach
+scripts/countryside.gd:pool-via-perftools
+scripts/kept.gd:pool-via-perftools
+scripts/land3d.gd:pool-via-perftools
+scripts/mover.gd:pool-via-perftools
+scripts/realm_chunks.gd:pool-via-perftools
+scripts/roads.gd:pool-via-perftools
+scripts/roadside.gd:pool-via-perftools

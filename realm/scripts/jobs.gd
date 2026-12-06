@@ -19,7 +19,9 @@ extends Node
 ##
 ## No script waits on WorkerThreadPool by hand (a task id kept, is_task_completed polled, wait_for_task_completion):
 ## a coroutine that needs the answer before going on awaits Jobs.off, a system that polls holds a Jobs.start ticket
-## (review 2026-12-06: eleven private copies of that loop; tools/rules_check.sh pool-by-hand).
+## (review 2026-12-06: eleven private copies of that loop; tools/rules_check.sh pool-by-hand). Jobs hands out every
+## pool task itself: a task nobody waits on (fire and forget) is a Jobs.start whose ticket is dropped, reaped here once
+## done. PerfTools only times them (PerfTools.ran: the worker column), it gives out none (CENTRAL.md P5).
 ##
 ## Every resource read goes through Jobs' loader threads, never ResourceLoader.load_threaded_request (2026-12-03): with
 ## the render thread on (thread_model 2) the render thread is a WorkerThreadPool task that runs other pool tasks while
@@ -255,19 +257,22 @@ class Ticket extends RefCounted:
 			WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		_work = Callable()
-	func _run() -> void:  # on the worker
+	func _run(what: String) -> void:  # on the worker: work() and its time, tallied to `what` (the worker column)
+		var t0 := Time.get_ticks_usec()
 		result = _work.call()
+		_PT.ran(what, Time.get_ticks_usec() - t0)
 
 
 static var _tickets: Array = []  # every Ticket not yet seen done by _reap_tickets: waited on at the latest at quit
 
 
-## `work` (no arguments) on a worker, its time tallied to `what` (perf_tools.gd task); poll the ticket's done().
+## `work` (no arguments) on a worker, its time tallied to `what` (the component: its file's name); poll the ticket's
+## done(), or drop the ticket (fire and forget: Jobs still waits on it once it is done, the pool's rule).
 static func start(what: String, work: Callable, desc := "") -> Ticket:
 	var t := Ticket.new()
 	t._work = work
 	_tickets.append(t)
-	t._task = _PT.task(what, t._run, false, desc)
+	t._task = WorkerThreadPool.add_task(t._run.bind(what), false, desc if desc != "" else what)
 	return t
 
 
@@ -278,8 +283,14 @@ static func start_group(what: String, work_each: Callable, count: int, tasks := 
 	t._work = work_each
 	t._group = true
 	_tickets.append(t)
-	t._task = _PT.group_task(what, work_each, count, tasks, false, desc)
+	t._task = WorkerThreadPool.add_group_task(_each.bind(what, work_each), count, tasks, false, desc if desc != "" else what)
 	return t
+
+
+static func _each(i: int, what: String, work_each: Callable) -> void:  # on a worker: one item of a group, timed
+	var t0 := Time.get_ticks_usec()
+	work_each.call(i)
+	_PT.ran(what, Time.get_ticks_usec() - t0)
 
 
 ## `work` on a worker, awaited a frame at a time (PerfTools.next_frame, its resumes tallied as `wait_as`, else

@@ -194,12 +194,16 @@ check_walk_in_frame() {
   done
 }
 check_walk_in_frame
-#   pool-by-hand: the worker pool is Jobs' (scripts/jobs.gd: run, latest, group, start/Ticket, off) and PerfTools'
-#   (task, loose, group_task). No other script hands it a task or waits on one itself: a task id kept and polled
-#   (is_task_completed, wait_for_task_completion) is a private copy of Jobs.start/off, its quit-time wait forgotten
+#   pool-by-hand: the worker pool is Jobs' (scripts/jobs.gd: run, latest, group, start/start_group/Ticket, off;
+#   perf_tools.gd until its old task, loose and group_task go: pool-via-perftools). No other script hands it a task or
+#   waits on one itself: a task id kept and polled (is_task_completed, wait_for_task_completion) is a private copy of
+#   Jobs.start/off, its quit-time wait forgotten
 #   (central review 2026-12-06: eleven copies of that loop; docs/review/CENTRAL.md).
 check "pool-by-hand" 'WorkerThreadPool\.(add_task|add_group_task|is_task_completed|wait_for_task_completion|is_group_task_completed|wait_for_group_task_completion)\(' \
   'scripts/(jobs|perf_tools)\.gd'
+#   pool-via-perftools: Jobs hands out every pool task (Jobs.start, start_group, off; a dropped ticket is fire and forget);
+#   PerfTools only times them. No script asks PerfTools.task / loose / group_task for one (CENTRAL.md P5).
+check "pool-via-perftools" '(PerfTools|perf_tools\.gd"\))\.(task|loose|group_task)\(' 'scripts/perf_tools\.gd'
 #   pace-by-hand: a staged loop paces with `await ViewTier.pace(who, wait_as)`, never its own
 #   `if not spend_ok(..): await next_frame(..)` pair (one pacing step, one place to change it; CENTRAL.md).
 check_pace() {

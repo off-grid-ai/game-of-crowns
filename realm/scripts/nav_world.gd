@@ -199,7 +199,7 @@ static func start(land: Node3D, ways: Node) -> void:
 	for id in Ground._claims:
 		Ground.claims_changed[id] = true  # held ground already standing is looked at once (_hold)
 	if not Kept.baking:
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _sweep_chunk_files, false, "nav sweep")
+		Jobs.start("nav_world", _sweep_chunk_files, "nav sweep")
 	var pack := reign_pack_path()
 	if pack == "" or not FileAccess.file_exists(pack):
 		pack = pack_path()
@@ -219,7 +219,7 @@ static func start(land: Node3D, ways: Node) -> void:
 		if _aw:
 			_aw.record_changed.connect(_on_record)
 			_aw.synced.connect(_on_synced)
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _unpack.bind(_gen, pack, _chunks.keys(), _all.duplicate()), false, "nav pack")  # copies: stop() clears both while it may still run
+		Jobs.start("nav_world", _unpack.bind(_gen, pack, _chunks.keys(), _all.duplicate()), "nav pack")  # copies: stop() clears both while it may still run
 		return
 	for c in _all:
 		_dirty[c] = true  # no pack (the bake, a probe): each chunk judged, so baked
@@ -963,7 +963,7 @@ static func _dispatch() -> void:
 			wet = _water_of(terrain)
 			fords_read = true
 			PerfTools.add("nav_world.fords", Time.get_ticks_usec() - d0)
-		preload("res://scripts/perf_tools.gd").loose("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords, wet), false, "nav %s %s" % [kind, c])
+		Jobs.start("nav_world", _bake.bind(_gen, kind, c, faces, inputs, fords, wet), "nav %s %s" % [kind, c])
 	if gone.is_empty():
 		return
 	var left: Array = []
@@ -1197,7 +1197,7 @@ static func _base_of(c: Vector2i, wait: bool) -> Array:
 		_base[c] = kept
 		return kept
 	_reads[c] = true
-	preload("res://scripts/perf_tools.gd").loose("nav_world", _read_task.bind(_gen, c, snap), false, "nav read %s" % c)
+	Jobs.start("nav_world", _read_task.bind(_gen, c, snap), "nav read %s" % c)
 	return []
 
 
