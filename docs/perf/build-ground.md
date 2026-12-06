@@ -1,6 +1,6 @@
 # Build: ground (W2 decals into the land; fields at bake; prebuilt land textures)
 
-Branch `build/ground` from main 99013177. Approved by Mac on 6 Dec 2026 (items 1, 8, 9 of the proposal list).
+Branch `build/ground` from main 99013177, rebased onto f3f6717e. Approved by Mac on 6 Dec 2026 (items 1, 8, 9 of the proposal list).
 Method: game-dev-build. Proof is headless counts; drawn runs only for shots, one at a time under
 `flock /tmp/goc-gpu.lock`. No frame-time numbers are claimed (shared machine).
 
@@ -119,36 +119,105 @@ within a few points either way (people and smoke move through it).
   and, in one summer run, a few trees in the square differ between runs. The winter run from the same bake has no
   trees there: not paint.
 
-## Items 8 and 9: not built, and why
+## Items 8, 9 and the regressions checked (second round, 6 Dec)
 
-Both were scoped against what W2 turned out to need, and both are left for a second round rather than half-built:
+Rebased onto main f3f6717e. Commits after the rebase: 3ebd5c95 (W2), 5290549c, 588a091d, 230c073a, cfa31bc0,
+9054d28d (roadside.gd's `terrain._painted` append and the array gone), 425f17ab (probe: snow per region, plants in
+squares), b7e43672 (W3, item 9), 5e113196 (item 8), 76eb7981 (paint levels where the lens looks), 13fee040
+(tools/held_world.sh). **Bake: kept version 28, code `e2a1437e169d`** (`md5("v28")[:12]`); rebake on merge.
 
-- **9, prebuilt land textures, play draws none.** Play asks `terrain.tiled()` / `tiled_soon()` for a texture per
-  (art, copies across, copies along, edge). The copies are continuous (snapped to 0.05 between 0.25 and 64) and
-  depend on how a town grows, so no finite bake holds every one: the bake already keeps 132 of them (261 MB) and
-  W3's own note says "tiling in a shader [is] still the end state". With W2 the stamps are now drawn by a canvas
-  shader, which is where that tiling belongs: the source art repeated and mirrored per copy (as `_tiled_image`
-  blits it) and only the edge mask prebuilt per edge kind and aspect, read through an Assets ticket. That changes
-  how every painted edge is made (FastNoiseLite edges drawn per pixel today), so it needs its own shots; it is a
-  follow-on to W2, not a rider on it. Proposal: **build "tiling in the paint shader" (W3) on top of this branch,
-  shots first?**
-- **8, starting fields baked with the land.** land_use.gd lays every worked tile at first sight (strips, soil
-  paint, crops, hedges), outside the bake (W1). The pattern to follow exists twice: roads.gd keeps each road's
-  painting as a scene the launch reads back whole (`_kept_painting`, `_read_painted`), and town_ground.gd keeps each
-  town's control-map writes and lays them with the land (`lay_control`). The fields need both: a kept scene per
-  worked tile (keyed by its sig and the land) and the strips' soil folded into the land's control image the way
-  `lay_control` folds the mud. Not started here: W2 changed what a field strip is (a stamp) and needed the rebake
-  first, and the item touches land_use.gd, land3d.gd, town_ground.gd and tools/bake.gd. Proposal: **build it next
-  on this branch's bake?**
+### One world state for side-by-sides (tools/held_world.sh, new)
+
+Holding the weather on a new film reign each run was not enough: the reign plays out differently each run (a town
+burnt in one and not the other, trees in the sacked market in one). No shot tool could load a fixed state
+(stills.sh takes no bridge state; autoplay and the bridge's test hooks stage weather and cards, not a whole realm).
+`realm/tools/held_world.sh make <dir>` begins a film reign once, runs it until its towns stand, pauses it and keeps the
+whole bridge home; `serve <dir> <port> <fc_port>` serves a fresh copy on a private bridge, paused before any window
+watches, the weather staged; `stop` ends it. Proof: served twice, 45 s apart: the same turn (38), 30 towns, the
+whole /world identical; every shot below reports turn 38 after its 60 s. A stop waits for the bridge to save and quit
+Freeciv (killed at once, the newest save was left half written and the next serve resumed turn 0). Every shot's
+script holds the GPU lock with `flock -o`, so the bridge it starts never inherits the lock (one orphaned bridge held
+it for an hour).
+
+### The two flagged regressions, on the held world
+
+- **Snow (side_winter_d24).** Snow-cover fraction per region (12 regions, luma > 0.42 and bluish; snowfrac.sh),
+  main vs this branch on the same world: d24 every region within 0.0005 (largest r0c2 0.0147 vs 0.0151), d9 every
+  region within 0.0004; item 1 alone (425f17ab) within 0.0103 at d24, 0.0012 at d9. The earlier loss was the reign's
+  weather and haze, not the paint. Kept in ground_paint_probe (each stamp thinned once by the snow; cover per kind).
+- **Trees in the square (side_summer_d9).** On the held world, main's own frame has the same trees in Kingsmere's
+  market (the town was sacked in winter 305: the reign's state, both builds). Counted from the bakes, headless:
+  plants inside every kept town's square, main's v26 bake vs this branch's v28, equal for all 31 towns (Kingsmere
+  288 = 288; 133,601 copies scanned). Kept in ground_paint_probe `--baseline`.
+- **Found on the held world instead: the market's setts were a blur** in item 1's and W3's frames at d9 (cobbles
+  gone, same mean colour). The finest level was placed round the eye; a lens 9 up looks about 6 ahead, so the square
+  fell to the middle level, four times coarser. Fixed (76eb7981): each level stands where the lens looks
+  (`look_back` 0.15 of its span nearer), and the levels are finer (ground.json `paint.levels` 0.8 and 2.4 of the
+  height, least 4 and 10). Zoomed crop: `/tmp/goc-ground/shots/same/zoom2_d9.png` (main | before the fix | after).
+
+### Item 9 (W3): grounds tiled in the paint shader, play draws none
+
+- `terrain.tiled()` (and `tiled_soon` / `tiled_ready`) hands back a **TiledGround** (new tiled_ground.gd: a
+  Texture2D holding its art, copies across and along, and edge kind; no pixels). The paint's canvas shader repeats and
+  mirrors the art per copy (as `_tiled_image` blitted it), clamps its gradients so a copy is never finer than the old
+  image's texels, and draws each edge kind (round, setts, plaza, sides, track, paved) from one kept 512 px RGB noise
+  texture (`GroundPaint.edge_noise`, three FastNoiseLite octave sets, as the old edges).
+- The art itself (each source image, mipmapped) is made once at bake (`terrain.ground_art`, kept under
+  `ground_art/`, read through Assets; `warm_ground_art` asks for them before the towns' ground). `_tiled_image`, its
+  jobs and its counters are gone.
+- Census of the v28 bake (ground_paint_probe `--baked`): **0 ground Decals, 5,329 stamps, 5,329 tiled in the paint,
+  0 as images.** Kept textures: 132 tiled images (261 MB) before; 5 arts and the noise (53 MB) now.
+- Shots: `side_now_*` (main | W3 before the level fix) and `side_now2_*` (main | W3 with it), below.
+
+### Item 8: the starting fields baked with the land, none raised in play
+
+- **Bake** (tools/bake.gd, baseline): `land_use.keep_fields()` keeps each worked tile the opening laid whole
+  (`Chunks.pack_kept`: its strips' stamps, its crops; its hedges' and clump trees' places and its strips' records as
+  metas), keyed by the land, the tile, its plan and its town's edge and ways, and its ploughed soil beside it
+  (field_ground.gd: the control-map pixels its strips changed, noted as land3d.paint_field ploughs them). 37 tiles,
+  7,762 soil pixels.
+- **Launch**: the soil is laid into the control map as the land forms (terrain.gd `FieldGround.lay` with the
+  tiles the reign works, land3d.gd's worker after town_ground's mud), as town_ground lays the towns' worn ground.
+  Each tile is read back on Jobs (land_use.gd `_read`: loader thread, taken apart on a worker), marked for the
+  season, its crops ripened, its hedges and trees given back to Bulk from their places, its ground taken; nothing
+  painted, ploughed or sown. A tile the reign works another way, or a town grown since, is laid live as before.
+- Two things had to match for that: play had **no worked map until the first autosave** (the bridge served detail
+  only from autosaves), so the fields were raised a season in; bridge/server.js `detail()` now reads the resumed save
+  until then. And the bake planned six hungry towns' land as fields where play plans it fallow: the bake's opening
+  world now carries each town's famine from the save (bridge/tools/baseline-world.mjs `withFamine`;
+  world_served.json filled, nothing else changed).
+- **Probe** tools/fields_kept_probe.{gd,sh} (new; extends the load gate, private bridge): `37 worked tiles standing,
+  37 read back, 0 built in play`; `28 of 28 tiles with soil laid with the land`; land.field, land.plough, land.sow,
+  land.batch 0 calls in play; `FIELDS KEPT PASS`, `LOAD BUILDS PASS`, 0 SCRIPT ERROR. Before the two bridge fixes it
+  read 0 tiles (no worked map), then 25 of 37 (12 fallow in play, field at the bake).
+
+### Proof (v28 bake, final code)
+
+- Probes, headless, 0 SCRIPT ERROR each: ground_paint `fails=0` (census, W3 checks, snow, plants vs v26 baseline),
+  land_tiled `LAND-TILED fails=0`, towns_arrival 0 failures, hidden 0 failures, square_open PASS, square_crowd PASS,
+  small_fixes 0 failed, data_threads 40 rounds, steady_writes 0 failures, roads_probe PASS, farm_set PASS, setts
+  rc 0, fields_kept PASS. roads_kept (FAIL 4), roads_order (abort 134) and roads_read_frame fail as on main.
+- `perf_gate.sh --mechanics-only`: `mechanics: 0 failures`, mechanics_test.mjs ok, stance_morale_test.mjs ok.
+- rules_check: only main's danger.gd:339.
+- Bake: PASS (505 s). It prints 18 SCRIPT ERRORs from horse.gd:105 / animals.gd:31 (a horse's model not yet asked
+  when the lives are baked); not this branch's files.
+
+### Shots (held world, turn 38, Kingsmere, noon, season locked; 3024 x 1964)
+
+`/tmp/goc-ground/shots/same/` on the Linux box: `before_*` (main f3f6717e, v26 bake), `item1_*` (425f17ab, v27),
+`now_*` (b7e43672+5e113196, v28), `now2_*` (with 76eb7981); `side_<side>_<season>_d<9|24>.png` crop the middle,
+main left. 0 SCRIPT ERROR in all 15 runs.
 
 ## Left open
 
-- **realm/baked is v27 on this branch's worktree only** (untracked, as on main): merging needs the rebake
-  (`tools/bake.sh`; 734 s here).
-- **roadside.gd** (towns' file) still appends to `terrain._painted`; the array is kept (empty use) so it works.
-  Remove both together when towns next touches roadside.
-- **Decal atlas memory**: stamps still set `texture_albedo` on a Decal, so Godot still packs those textures into its
-  decal atlas even though no decal draws. Freeing that is a follow-on (a stamp that is not a Decal; touches the 20
-  callers' `find_children("*", "Decal")`).
-- roads_kept / roads_order / roads_read_frame probes fail on main too.
-- Items 8 and 9 above: proposals, not built.
+- **realm/baked is v28 on this branch's worktree only** (untracked, as on main): the merge needs the rebake
+  (`tools/bake.sh`; 505 s here).
+- **Two bakes of the same code differ in their roads**: 53 vs 51 roads' paintings kept, 24 vs 29 roadside sites, so
+  the stamp census moves with them (7,305 vs 5,329; the towns' 1,695 stamps identical). Roads are routed live in the
+  bake; roads-owned, not chased here.
+- **Decal atlas memory**: stamps still set `texture_albedo` on a Decal, so Godot may still pack their textures into its
+  decal atlas although no decal draws (a TiledGround holds no pixels now, so W3 leaves only the arts). A stamp that is
+  not a Decal is a follow-on (the 20 callers' `find_children("*", "Decal")`).
+- roads_kept / roads_order / roads_read_frame fail on main too. The drawn runs and some probes abort (134) at quit,
+  after their verdict, on main as here.
+- The bake's horse.gd / animals.gd SCRIPT ERRORs (18) are the lives', not the ground's.
