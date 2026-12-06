@@ -1415,6 +1415,11 @@ func _say(r: Dictionary, text: String) -> void:
 
 
 ## Each loose man's figure laid where his runner is and turned the way he faces (in the block's frame: its one draw).
+## Runners read back into the block's own frame (local, yaws). The block is re-dressed (_keep_up: _keep_dead, a height
+## read a man, new marks) only when one of them stands somewhere new: a troop whose runners all stood where they stood
+## was marked moved every frame and re-dressed to the same marks (GAME_PRACTICES G6, work on change). A turn alone needs
+## no re-dress: the marks come from the places, and field_host.gd reads the facings (yaws) afresh every frame. A move
+## of the block itself is still caught by _keep_up's own look at its node (Mover, kept_xf).
 func _follow_runners(r: Dictionary) -> void:
 	var runners: Dictionary = r.get("runners", {})
 	if runners.is_empty():
@@ -1422,16 +1427,26 @@ func _follow_runners(r: Dictionary) -> void:
 	var node: Node3D = r["node"]
 	var local: PackedVector3Array = r["local"]
 	var yaws: PackedFloat32Array = r["yaws"]
+	var changed := false
 	for s in runners:
 		var man: Node3D = runners[s]["node"]
 		if not is_instance_valid(man):
 			continue
 		var p := node.to_local(man.global_position)
-		local[s] = Vector3(p.x, 0.0, p.z)
+		var at := Vector3(p.x, 0.0, p.z)
+		if at != local[s]:
+			changed = true
+		local[s] = at
 		yaws[s] = wrapf(man.global_rotation.y - node.global_rotation.y, -PI, PI)
 	r["local"] = local
 	r["yaws"] = yaws
-	r["moved"] = true
+	if changed:
+		r["moved"] = true
+		redressed += 1
+
+
+## Times a troop was marked for re-dressing by its runners since the start (a probe reads it).
+static var redressed := 0
 
 
 func _free_runners(r: Dictionary) -> void:
