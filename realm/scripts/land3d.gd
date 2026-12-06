@@ -42,7 +42,9 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	Jobs.request(LAYER_SET)
 	while Jobs.status(LAYER_SET) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await PerfTools.next_frame(&"land3d:layers")
+	var t_l := Time.get_ticks_usec()  # W17: resume.land3d:layers ~250 ms (gate r6 pan 46.5 s), its parts named for the probe
 	var layer_set := Jobs.take(LAYER_SET) as Terrain3DAssets
+	PerfTools.add("land3d.layers.take", Time.get_ticks_usec() - t_l)
 	if layer_set == null:
 		push_error("land3d: %s missing (run tools/pack_ground.gd, then --import)" % LAYER_SET)
 	# Every layer handed to Terrain3D at once (set_texture_list): set one by one, each set rebuilt the whole texture
@@ -69,7 +71,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 			ta.set("detiling_rotation", 0.3)
 			ta.set("detiling_shift", 0.5)
 		list.append(ta)
+	t_l = Time.get_ticks_usec()
 	land.assets.set_texture_list(list)
+	PerfTools.add("land3d.layers.list", Time.get_ticks_usec() - t_l)
+	t_l = Time.get_ticks_usec()
 	var mat := land.material
 	mat.world_background = Terrain3DMaterial.NONE
 	mat.auto_shader_enabled = true
@@ -120,7 +125,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		mat.set_shader_param("noise2_scale", Data.num("ground", "macro.fine", 0.076))
 	if Data.value("ground", "macro.slope", null) != null:
 		mat.set_shader_param("macro_variation_slope", Data.num("ground", "macro.slope", 0.333))
+	PerfTools.add("land3d.layers.material", Time.get_ticks_usec() - t_l)
+	t_l = Time.get_ticks_usec()
 	_drape_atlas(mat, terrain)
+	PerfTools.add("land3d.layers.drape", Time.get_ticks_usec() - t_l)
 	# Winter's snow colour on the land (ground.json winter.snow; the light pass, 38f9f33d: the blown whites in the
 	# square's stills were mostly the snow round it).
 	var snow: Array = Data.value("ground", "winter.snow", [])
