@@ -270,7 +270,7 @@ func _dress_towns() -> void:
 			continue
 		if on:
 			for g in root.get_children():
-				if g is MultiMeshInstance3D and g.has_meta("kind") and not _roofed.has(g) and not _cut_out(g):
+				if not _roofed.has(g) and takes_roof(g):
 					(g as GeometryInstance3D).material_overlay = _roof  # buildings only: never people
 					_roofed[g] = true
 		var close: bool = cam != null and cam.global_position.distance_to(root.global_position) < near
@@ -287,6 +287,12 @@ func _dress_towns() -> void:
 			var fade := clampf((wet - float(pk.get("from", 0.45)) * 0.5) / 0.5, 0.0, 1.0)
 			for d in n.get_children():
 				(d as Decal).modulate.a = fade
+
+
+## Whether the weather's roof overlay goes on `g`: a town's building batch (a kit model's, meta "kind"), never one drawn
+## from cut-out cards. The one answer, for the roofing here and the season warm-up (shader_warm.gd, H7).
+static func takes_roof(g: Node) -> bool:
+	return g is MultiMeshInstance3D and g.has_meta("kind") and not _cut_out(g as MultiMeshInstance3D)
 
 
 ## A batch drawn from cut-out cards (a tree's leaves, a bush): the overlay can't follow their alpha and drew

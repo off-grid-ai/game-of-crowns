@@ -628,6 +628,9 @@ static func _watching() -> void:
 ## own split, draws and nodes, and every named cost of ours in it (Mac 2026-12-04: "what all happened for this frame to
 ## take so much time"). Buffered, written each 120 frames.
 static var frame_log := OS.get_environment("GOC_FRAME_LOG")
+const PIPE_INFO := [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+	RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]
+static var _pipes := PackedInt64Array([0, 0, 0])  # the counts at the last frame line (the engine's are since launch)
 static var _frame_buf := PackedStringArray()
 static func _frame_line(took: float) -> void:
 	var rt := render_times((Engine.get_main_loop() as SceneTree).root.get_viewport_rid())
@@ -653,7 +656,14 @@ static func _frame_line(took: float) -> void:
 	var rtd := rt_draw
 	_render_lock.unlock()
 	var ph: Array = ph_done
-	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, census]
+	# Pipelines Godot compiled this frame (H7: a season's first change must compile none): at a surface's creation,
+	# at draw (the frame waits on these) and specialisations (in the background).
+	var pipes := PackedInt64Array()
+	for i in 3:
+		var now := RenderingServer.get_rendering_info(PIPE_INFO[i])
+		pipes.append(now - _pipes[i])
+		_pipes[i] = now
+	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, pipes[0], pipes[1], pipes[2], census]
 	if _After.note != "":
 		_frame_buf[-1] += ("; " if census != "" else "") + _After.note
 		_After.note = ""
@@ -662,7 +672,7 @@ static func _frame_line(took: float) -> void:
 		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)
 		if f:
 			if f.get_length() == 0:
-				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb\tphys_n\tphys_ms\tlisten_ms\tnodes_ms\tafter_ms\tgap_ms\trt_draw_ms\tcensus")
+				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb\tphys_n\tphys_ms\tlisten_ms\tnodes_ms\tafter_ms\tgap_ms\trt_draw_ms\tpipe_surface\tpipe_draw\tpipe_spec\tcensus")
 			f.seek_end()
 			f.store_string("\n".join(_frame_buf) + "\n")
 		_frame_buf.clear()
@@ -902,6 +912,35 @@ func torn_check() -> void:
 	print("TORN %d drawn things broken" % n)
 
 
+## Draw calls by big part (build 16), from the frame-rate card's census each time it lands (fps_meter.gd, every two
+## seconds while probing): one DRAWS line on stdout, which the perf gate's evaluate.py reads into its table and summary.
+## census: the calls the census counts (one a mesh surface a drawn node, no shadow passes); engine: Godot's own count
+## for the frame (every pass). Off unless probing.
+static func draws(g: Dictionary) -> void:
+	if not probing or g.is_empty():
+		return
+	print("DRAWS t=%.1f %s engine=%d" % [Time.get_ticks_msec() / 1000.0, draws_line(g), int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
+
+
+## "troops=N vegetation=N ... other=N all=N" (census.json's order), then the keys "other" holds (dearest three), so a part
+## with no group is seen.
+static func draws_line(g: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var all := 0
+	for k: String in g:
+		if k == "other_keys":
+			continue
+		parts.append("%s=%d" % [k, int(g[k])])
+		all += int(g[k])
+	parts.append("all=%d" % all)
+	var ok: Dictionary = g.get("other_keys", {})
+	var keys := ok.keys()
+	keys.sort_custom(func(a, b): return ok[a] > ok[b])
+	if not keys.is_empty():
+		parts.append("other_keys=" + ";".join(keys.slice(0, 3).map(func(k): return "%s:%d" % [String(k).replace(" ", "_"), ok[k]])))
+	return " ".join(parts)
+
+
 func budget_check() -> void:
 	var cam := main.get_viewport().get_camera_3d()
 	if not main._shot.has("budget") or cam == null:
@@ -914,6 +953,8 @@ func budget_check() -> void:
 	var out := PackedStringArray(["CHECK triangles %.2fM budget %.2fM %s" % [c["all"] / 1000000.0, budget / 1000000.0, "ok" if c["all"] <= budget else "FAIL"]])
 	for k in keys.slice(0, 12):
 		out.append("CHECK part %.2fM %s" % [by[k] / 1000000.0, k])
+	var g := preload("res://scripts/draw_census.gd").groups(c["calls"])
+	out.append("CHECK calls " + draws_line(g))  # draw calls by big part (build 16), no shadows
 	for w in c["wide"]:
 		out.append("CHECK wide FAIL " + str(w))
 	for l in out:

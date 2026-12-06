@@ -1,0 +1,780 @@
+{
+  "_about": "One BaseMaterial3D shader key (shader_warm.gd key_of: class, feature and flag bits, the modes that differ from a new one) for every shader the game's models make beyond shader_warm.gd's flag sets (H7), with a file it was first seen in. Baked by realm/tools/shader_variants_bake.gd; never edited by hand.",
+  "variants": [
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2
+      },
+      "seen": "res://assets/anims/AnimationLibrary_Godot_Standard.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/anims/AnimationLibrary_Godot_Standard.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/meshy/ck_corner_tower/ck_corner_tower.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "texture_filter": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/castle/siege-ram.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/village/Prop_Vine1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/meshy/ck_corner_tower/ck_corner_tower.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "texture_filter": 2
+      },
+      "seen": "res://assets/castle/siege-ram.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/cottage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "shading_mode": 0,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/chapel/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "transparency": 4,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/cottage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/interiors/cottage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "shading_mode": 0
+      },
+      "seen": "res://assets/interiors/chapel/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65536,
+      "set": {
+        "transparency": 4
+      },
+      "seen": "res://assets/interiors/cottage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 0,
+      "flags": 65538,
+      "set": {
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/q/deer-0.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/great_hall/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/realistic/thatched_rural_houses/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/great_hall/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/realistic/thatched_rural_houses/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65536,
+      "set": {
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/props/yard/horse_trough.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65538,
+      "set": {},
+      "seen": "res://assets/anims/mixamo/Pike_Jab_1.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65538,
+      "set": {
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/anims/mixamo/Pike_Jab_1.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65538,
+      "set": {
+        "transparency": 4,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/mixamo/brute/brute.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 1,
+      "flags": 65538,
+      "set": {
+        "transparency": 4
+      },
+      "seen": "res://assets/people/mixamo/brute/brute.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2048,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2
+      },
+      "seen": "res://assets/meshy/nt_bush/nt_bush.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2048,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/meshy/nt_bush/nt_bush.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2048,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2048,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2082,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/realistic/pines/pine_big_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2082,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/realistic/pines/pine_big_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://baked/models/abbey_wall_ruins_whole_bea09102756b.res"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/cavalry/horse/horse.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/crops/wheat/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/mixamo/svend/svend.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/cavalry/horse/horse.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/crops/wheat/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2
+      },
+      "seen": "res://assets/nature/CommonTree_1.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4
+      },
+      "seen": "res://assets/people/mixamo/svend/svend.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/realistic/haystack_2/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/mixamo/cast_boy/cast_boy.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/realistic/oak_trees_pack/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/people/mixamo/cast_boy/cast_boy.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65536,
+      "set": {
+        "transparency": 4,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/realistic/oak_trees_pack/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/Female_Ranger.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 2,
+      "flags": 65538,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/people/Female_Ranger.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 32,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/props/weapons/sword/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 32,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/props/weapons/sword/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/crops/cabbage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/crops/hay/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/crops/cabbage/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 2,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/crops/hay/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/props/weapons/arrow/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/realistic/medieval_wooden_cart/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/props/weapons/arrow/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 34,
+      "flags": 65536,
+      "set": {
+        "transparency": 4,
+        "roughness_texture_channel": 1
+      },
+      "seen": "res://assets/realistic/medieval_wooden_cart/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 35,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 35,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "transparency": 4,
+        "roughness_texture_channel": 1,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/tavern/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/meshy/well/well.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65536,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/meshy/well/well.glb"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65538,
+      "set": {},
+      "seen": "res://assets/people/mixamo/akai/akai.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65538,
+      "set": {
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/mixamo/akai/akai.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65538,
+      "set": {
+        "transparency": 4,
+        "distance_fade_mode": 2
+      },
+      "seen": "res://assets/people/mixamo/erika_bow/erika_bow.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 65538,
+      "set": {
+        "transparency": 4
+      },
+      "seen": "res://assets/people/mixamo/erika_bow/erika_bow.fbx"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 67584,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "distance_fade_mode": 2,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/great_hall/scene.gltf"
+    },
+    {
+      "class": "StandardMaterial3D",
+      "features": 3,
+      "flags": 67584,
+      "set": {
+        "cull_mode": 2,
+        "roughness_texture_channel": 1,
+        "emission_operator": 1
+      },
+      "seen": "res://assets/interiors/great_hall/scene.gltf"
+    }
+  ]
+}

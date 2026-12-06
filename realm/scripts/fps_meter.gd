@@ -125,10 +125,14 @@ func _census_step() -> void:
 	var planes: Array = cam.get_frustum()
 	var eye := cam.global_position
 	_counting = true
-	get_node("/root/Jobs").run(func() -> String: return DrawCensus.line_of(DrawCensus.Walk.count(rows, planes, eye)),
-		func(l: String) -> void:
+	# Counted on a worker: the card's line, and the draw calls by big part for the perf gate (PerfTools.draws, build 16).
+	get_node("/root/Jobs").run(func() -> Array:
+			var c := DrawCensus.Walk.count(rows, planes, eye)
+			return [DrawCensus.line_of(c), DrawCensus.groups(c["calls"])],
+		func(l: Array) -> void:
 			_counting = false
-			_tris = l, "census")
+			_tris = l[0]
+			preload("res://scripts/perf_tools.gd").draws(l[1]), "census")
 
 
 ## Whether one of the interface's cards is on screen (ui.gd cards, the one card slot).

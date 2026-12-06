@@ -91,6 +91,11 @@ func _is_ready() -> bool:
 		# draw happens here, not on the frame the card lifts, and "steady" is judged on frames that draw it (H3).
 		if not watching:
 			preload("res://scripts/world_cover.gd").draw_behind(true)
+		# The seasons' passes over every vertex make the realm has, compiled now behind the card, never at the first
+		# winter or rain (shader_warm.gd season, H7).
+		# GOC_SEASON_WARM=0 (probe runs only): without it, for tools/season_warm_probe.sh's A/B.
+		if not (preload("res://scripts/perf_tools.gd").probing and OS.get_environment("GOC_SEASON_WARM") == "0"):
+			preload("res://scripts/shader_warm.gd").season(get_parent())
 	var D := preload("res://scripts/data.gd")
 	var ok := now - _steady_from >= D.num("ui", "loading.steady_s", 3.0) or now - _built_at >= D.num("ui", "loading.most_s", 90.0)
 	if ok and not _said_steady:
