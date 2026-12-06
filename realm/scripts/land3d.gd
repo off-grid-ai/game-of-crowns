@@ -144,6 +144,7 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	var high: Array = Data.value("ground", "winter.high", [2.5, 6.0])
 	mat.set_shader_param("snow_high", Vector2(float(high[0]), float(high[1])))
 	mat.set_shader_param("snow_trod", Data.num("ground", "winter.trod", 0.6))
+	mat.set_shader_param("snow_field", Data.num("ground", "winter.field", 0.35))
 	# The shore stays bare in winter (ground.json beach.snow: [none below, whole from], heights in game units).
 	var shore: Array = Data.value("ground", "beach.snow", [-1.0, -1.0])
 	mat.set_shader_param("snow_shore", Vector2(float(shore[0]), float(shore[1])))
@@ -396,7 +397,7 @@ func _set_snow(v: float) -> void:
 ## docs and its maintainer say to build on the shader). One even cover over
 ## all ground that faces up, from Terrain3D's own values: none on cliffs
 ## (w_normal), thinner on the town's trodden earth and ploughed fields (their
-## ids in the control map, MUD and FIELD) so the ruts and furrows show through
+## ids in the control map, MUD and FIELD, each its own share) so the ruts and furrows show through
 ## as in Manor Lords, filling the ground's hollows first as it settles
 ## (the texture's height), and soft and matte where it lies.
 const SNOW_UNIFORMS := """
@@ -407,6 +408,7 @@ uniform float snow_patch = 0.0;  // ground.json winter: patch, patch_scale, high
 uniform float snow_patch_scale = 0.12;
 uniform vec2 snow_high = vec2(2.5, 6.0);
 uniform float snow_trod = 0.6;
+uniform float snow_field = 0.35;  // ground.json winter.field: ploughed soil's own thinning (its furrows show; the drift lies)
 uniform vec3 snow_col : source_color = vec3(0.84, 0.86, 0.91);
 uniform vec2 snow_shore = vec2(-1.0, -1.0);  // no snow below x, whole from y (game units of height; ground.json beach.snow)
 uniform float rough_floor = 0.72;  // the dry land is matte: rock and grass never shinier than this
@@ -427,17 +429,20 @@ const SNOW_COVER := """
 		// The trodden share, from Terrain3D's own blend over all four corners of the
 		// cell (each corner's two ids by their weights), so the cover thins smoothly
 		// toward a road instead of stepping where one corner's id changes.
+		// The town's trodden earth (MUD) and the ploughed fields (FIELD) apart: the streets go dark, a field keeps its
+		// drift with the furrows showing (2026-12-06: fields counted as trodden left every winter field bare).
 		float trod = 0.0;
+		float tilled = 0.0;
 		for (int i = 0; i < 4; i++) {
-			trod += (texture_ids[i].x == %d || texture_ids[i].x == %d ? weights_id_0[i] : 0.0)
-				+ (texture_ids[i].y == %d || texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
+			trod += (texture_ids[i].x == %d ? weights_id_0[i] : 0.0) + (texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
+			tilled += (texture_ids[i].x == %d ? weights_id_0[i] : 0.0) + (texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
 		}
 		// A mild winter: snow in broad patches (a slow world-space field, so it lies in some hollows and fields
 		// and not others), whole on the high ground, thin on the trodden earth.
 		float ps = snow_patch_scale;
 		float field = 0.5 + 0.5 * sin(v_vertex.x * ps + sin(v_vertex.z * ps * 0.7) * 2.1) * sin(v_vertex.z * ps * 1.3 + v_vertex.x * ps * 0.4);
 		float lies = max(mix(1.0, smoothstep(0.3, 0.7, field), snow_patch), smoothstep(snow_high.x, snow_high.y, v_vertex.y));
-		float depth = snow_cover * snow_up * lies * (1.0 - snow_trod * clamp(trod, 0.0, 1.0));
+		float depth = snow_cover * snow_up * lies * (1.0 - snow_trod * clamp(trod, 0.0, 1.0) - snow_field * clamp(tilled, 0.0, 1.0));
 		depth *= smoothstep(snow_shore.x, snow_shore.y, v_vertex.y);  // the tide-washed shore stays bare (g10 crossing: a beach white as snow)
 		float bump = mat.albedo_height.a;
 		snow_k = smoothstep(bump * 0.6, bump * 0.6 + 0.3, depth);
@@ -445,7 +450,7 @@ const SNOW_COVER := """
 		specular = mix(specular, 0.3, snow_k);
 		mat.normal_map_depth *= 1.0 - 0.55 * snow_k;
 	}
-""" % [MUD, FIELD, MUD, FIELD]
+""" % [MUD, MUD, FIELD, FIELD]
 ## The land's scars (terrain.politics.set_marks) in the same shader: burnt earth where
 ## men died or a town burned, ash grey-brown and charred darker at its frayed
 ## edge, broken up by the ground's own texture (its height), fading with the
