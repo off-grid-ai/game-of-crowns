@@ -130,9 +130,9 @@ visibility ranges (S11, S27). `thread_model=2` is experimental (S27).
 | 4f476371 | Wait on every task (S23); thread safety (S7) | perf_tools.gd loose()/reap_loose(), log flush waited; jobs.gd reaps each frame and makes Kept.code() at boot; nav_world.gd pack on copies | no leaked pool entries; no clear-while-iterating crash |
 | 5ff2fd1e | Thread safety (S7) | nav_world.gd: bakes read a water snapshot, not the in-tree terrain | removes a race on terrain rebuild |
 | 81cfaf2a | Thread safety (S7) | gpu_probe.gd samples under a Mutex | test aid |
-| f4ac1eb6 | No RenderingServer sync per copy (S28) | heraldry.gd peak via MeshCpu | one sync per mesh, not per castle piece |
-| a62d08ed | No lookups by name in hot loops (S2) | army.gd `_follow`/reform, army_field.gd stride hold: Data values read once | ~0.05-0.1 ms in a battle (below the run-to-run noise) |
-| ece3b2cd | Occlusion culling A/B (S11) | perf_tools.gd `GOC_LOOK=noocc` | measuring aid |
+| a623c6fe | No RenderingServer sync per copy (S28) | heraldry.gd peak via MeshCpu | one sync per mesh, not per castle piece |
+| d075b5c8 | No lookups by name in hot loops (S2) | army.gd `_follow`/reform, army_field.gd stride hold: Data values read once | ~0.05-0.1 ms in a battle (below the run-to-run noise) |
+| 031725d2 | Occlusion culling A/B (S11) | perf_tools.gd `GOC_LOOK=noocc` | measuring aid |
 
 Not changed, with the reason:
 - Bulk MultiMesh writes in army.gd (#2): the bulk path exists (vat_crowd.gd `_put_xf` + `Bulk.send`), but army.gd
@@ -181,3 +181,35 @@ Reading it:
   /tmp/goc-bp-*/shots. They come from the same camera spots, but the game clock differs between runs (winter in one,
   autumn in another), so a pixel diff measures the season, not the change. 00-kingsmere side by side shows the same
   buildings, walls and trees.
+
+## 6. Round 2: battles and towns (GOC_LOOK=costs)
+
+Between-run noise on this shared GPU is about 2x, so the open GPU items were measured inside a single run.
+`GOC_LOOK=costs` (16f7a1ae) turns each item off for 8 s against an 8 s baseline just before it, three rounds, with
+the camera parked (town: Kingsmere; battle: the allied battle at spot t3). Each row below is GPU ms saved by turning
+the item off, one number per round. Runs costs2-town 22:17 and costs2-battle 22:34, under the lock, after the asset
+restore. The earlier costs-battle run overlapped the 22:09-22:12 asset outage and is discarded.
+
+| Item | Town (3 rounds) | Battle (3 rounds) | Done? |
+|---|---|---|---|
+| W4 roof snow/wet overlay pass | before fix (costs-town 21:55): 1.25, 1.35, 2.69; after: 5.34, 0.10, 1.26 | 0.75, 0.14, -1.02 (dry) | **503988af**: the overlay discards fragments it would blend at alpha 0. Pixel-identical by construction (blend_mix at alpha 0 leaves dst unchanged). The gain is below this noise. |
+| W2 ground decals (all hidden) | 3.14, 3.17, 2.28 | 0.27, 1.94, 1.90 | **No.** The clearest GPU item (~2-3 ms in town). Decals are already distance-faded (terrain.gd:1186) and ring decals are hidden when idle (army.gd `_mark`). The fix is to paint roads, squares and fields into the Terrain3D colour/control maps at bake. That's a bake and terrain-shader project: the look has to match decal blending, normal_fade on slopes and snow thinning (paint_snow). Not one commit. |
+| W11 visibility fade SELF -> DISABLED | -1.29, -1.15, 4.21 | 2.58, 1.84, 1.33 | **No.** ~1.5-2 ms in battle, unclear in town. DISABLED or hide/show makes tiers pop instead of cross-fade. That shows in motion and in any still taken inside a fade band, so it can't be proven identical. A dither fade needs every faded material to sample the fade itself. |
+| B9 troops' VAT draws (all hidden) | n/a | 3.46, 1.21, 1.02 | **No.** This is the upper bound for all troop drawing. Merging regiments saves only the per-draw share. Each regiment has its own ShaderMaterial (team colour, arms texture), and colour/custom data already carry VAT state, so a merge needs a per-instance colour channel in army_vat.gdshader. |
+
+CPU side of a battle (base2-battle, ms per frame averaged over play): movers 0.76, movers.steer 0.58,
+movers.put_clear 0.14, movers.drive 0.15 (B6: about 1.7 ms of Mover per man); ground.clear_points 0.62 (the paced field
+search, not steady); anim_lod 0.85; field.walk_men 0.26; army (the M1 per-man transform loop, whole) 0.24.
+- **M1 bulk write: not done.** The whole loop costs 0.24 ms and still regiments already skip it (`men_still`). A
+  GDScript buffer fill costs about what the per-man call does, and transforms are also written at army.gd:1120,
+  field_host.gd:72 and by the addon's tweens. Gain under 0.1 ms, below noise.
+- **B6 men as data: not done.** About 1.7 ms. Mover.toward must be asked every frame or the man stands (steer.lapse),
+  and steering, rerouting, clear-ground checks and RVO avoidance live in the Mover. Moving men into packed arrays
+  re-implements that and changes how men move, which shows on screen. A design change, not a practice fix.
+- **B3 heights / B5 field search: not done.** land.field 0.23, field.keep_up 0.13 ms. The field search
+  (resume.battle:field 1.18 and ground.clear_points 0.62 averaged) runs at battle start on the frame pot, not in
+  steady play.
+
+Found along the way (not mine to fix here): one 17.5 s frame in `army.raise.baggage` (costs2-town, 65.8 s, stage
+towns.read). One cart's raise blocked (scenes.cart or Heraldry.standard waiting on a read). Every run logs 4-7
+SLOW-FRAME lines naming it, usually 200-350 ms.

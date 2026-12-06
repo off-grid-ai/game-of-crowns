@@ -45,6 +45,12 @@ void fragment() {
 	// Wet: everything above the ground darker, the roofs most, and glinting.
 	float soak = clamp(wet, 0.0, 1.0) * lifted * mix(0.55, 1.0, smoothstep(0.2, 0.7, up)) * (0.85 + n * 0.3);
 	float wet_a = soak * dark;
+	// Nothing to lay here (a wall in a dry winter, a ledge the patches miss): this pass would blend at alpha 0, which
+	// leaves the pixel exactly as it was. Dropped before Godot lights it, so the second pass costs only where it shows
+	// (W4; the drawn result is identical: blend_mix at alpha 0 is dst * 1).
+	if (max(snow, wet_a) <= 0.0) {
+		discard;
+	}
 	ALBEDO = mix(vec3(0.03, 0.03, 0.035), snow_col, step(wet_a, snow));
 	ROUGHNESS = snow > wet_a ? 0.85 : mix(1.0, sheen, soak);
 	SPECULAR = snow > wet_a ? 0.3 : mix(0.3, spec, soak);
