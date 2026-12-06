@@ -208,6 +208,8 @@ func _process_timed(_delta: float) -> void:
 		return
 	if _laying:
 		return  # a tile is being laid a strip at a time (_lay)
+	if not Kept.baking and _read_one():
+		return  # a starting tile read back: no town needs to be still for that (a town off screen is raised for minutes)
 	var towns: Node = main.towns if main else null
 	if towns == null or towns.building():
 		return  # no town stands for laying while one is being raised (_town_node's own rule)
@@ -240,12 +242,33 @@ func _process_timed(_delta: float) -> void:
 		_rest = WAIT_S
 
 
-func _town_node(id: int) -> Node3D:
+func _town_node(id: int, while_building := false) -> Node3D:
 	var towns: Node = main.towns if main else null
-	if towns == null or not towns.towns.has(id) or towns.building():
+	if towns == null or not towns.towns.has(id) or (towns.building() and not while_building):
 		return null
 	var n = towns.towns[id].get("node")
 	return n if is_instance_valid(n) else null
+
+
+## The first waiting tile the bake kept as it is wanted now, read back (_read) whether or not a town is being raised
+## elsewhere: reading lays nothing, so it need not wait for the towns to be still as laying does (2026-12-06 held-world
+## shots: Kingsmere's five tiles waited the whole shot behind the towns still raised off screen, its soil laid with the
+## land and no strip over it). Whether one was read.
+func _read_one() -> bool:
+	if _laying:
+		return false
+	for i in _queue.size():
+		var t: Vector2i = _queue[i]
+		var w: Dictionary = _want.get(t, {})
+		var town := _town_node(int(w.get("town", -1)), true)
+		if w.is_empty() or town == null:
+			continue
+		var kp := _kept_path(t, w, town)
+		if Kept.has(kp):
+			_queue.remove_at(i)
+			_read(t, w, town, kp)
+			return true
+	return false
 
 
 ## What laying a strip asks for, read and made before the first tile is laid, the way roads.gd makes its verge bush
