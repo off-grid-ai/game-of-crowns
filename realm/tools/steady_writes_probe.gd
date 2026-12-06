@@ -129,20 +129,22 @@ func _runners() -> void:
 	var runners := {}
 	var local := PackedVector3Array()
 	var yaws := PackedFloat32Array()
+	field.crowd = preload("res://scripts/mover.gd").Crowd.new()  # the battle's men as data (mover.gd Crowd)
 	for s in MEN:
-		var man := Node3D.new()
-		man.position = Vector3(s * 0.2, 0.0, 0.0)
-		root.add_child(man)
-		runners[s] = {"node": man}
+		runners[s] = field.crowd.add(Vector3(s * 0.2, 0.0, 0.0), 0.0)
 		local.append(Vector3.ZERO)
 		yaws.append(0.0)
 	var r := {"node": node, "runners": runners, "local": local, "yaws": yaws, "moved": false}
 	ArmyField.redressed = 0
 	for f in 120:
 		if f == 60:
-			(runners[3]["node"] as Node3D).position += Vector3(0.0, 0.0, 0.2)  # one man steps
+			var at: PackedVector3Array = field.crowd.at
+			at[runners[3]] += Vector3(0.0, 0.0, 0.2)  # one man steps
+			field.crowd.at = at
 		if f == 90:
-			(runners[4]["node"] as Node3D).rotation.y = 1.0  # one man turns where he stands
+			var yaw: PackedFloat32Array = field.crowd.yaw
+			yaw[runners[4]] = 1.0  # one man turns where he stands
+			field.crowd.yaw = yaw
 		field._follow_runners(r)
 		r["moved"] = false  # _keep_up's part: dressed and cleared
 	print("STEADY follow_runners re-dress marks over 120 frames: %d (old way 120)" % ArmyField.redressed)
@@ -151,8 +153,6 @@ func _runners() -> void:
 	_ok("follow_runners: the turned man's facing reached yaws", is_equal_approx((r["yaws"] as PackedFloat32Array)[4], 1.0))
 	field.free()
 	node.free()
-	for s in runners:
-		(runners[s]["node"] as Node).free()
 
 
 func _arrows() -> void:

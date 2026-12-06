@@ -192,21 +192,23 @@ func _all_home(field: Node) -> bool:
 	away_most = 0.0
 	for m in cells.get("men"):
 		var runners: Dictionary = (m["r"] as Dictionary).get("runners", {})
-		if not runners.has(int(m["s"])) or not is_instance_valid(runners[int(m["s"])]["node"]):
+		if not runners.has(int(m["s"])):
 			continue
-		var at: Vector3 = (runners[int(m["s"])]["node"] as Node3D).global_position
+		var crowd: Object = field.get("crowd")  # the battle's men as data (mover.gd Crowd): a runner is his index in it
+		var man := int(runners[int(m["s"])])
+		var at: Vector3 = (crowd.get("at") as PackedVector3Array)[man]
 		var want: Vector3 = cells.call("world", m.get("home", m["c"]))
 		var off := Vector2(at.x - want.x, at.z - want.z).length()
 		if off > size * 0.35:
 			away += 1
 			away_most = maxf(away_most, off / size)
 			if _tell and away <= 4:
-				var mo: Node = (runners[int(m["s"])]["node"] as Node).get_node_or_null("Mover")
+				var Mover := preload("res://scripts/mover.gd")
 				var now_c: Vector3 = cells.call("world", m["c"])
-				var way: PackedVector3Array = mo.call("_route", at, now_c) if mo else PackedVector3Array()
-				print("REFORM-OFF his route to his cell: %d points, ends %s; the leg clear %s" % [way.size(), str(way[way.size() - 1]) if way.size() > 0 else "-", str(mo.call("_clear_leg", at, now_c)) if mo else "-"])
+				var way: PackedVector3Array = Mover._quick_on(crowd.get("kind"), at, now_c)
+				print("REFORM-OFF his straight way to his cell: %d points, ends %s; the leg clear %s" % [way.size(), str(way[way.size() - 1]) if way.size() > 0 else "-", str(Mover._clear_leg_on(crowd.get("kind"), at, now_c))])
 				print("REFORM-OFF cell %s home %s; runner off his cell %.1f cells; home open %s" % [str(m["c"]), str(m.get("home", "-")), Vector2(at.x - now_c.x, at.z - now_c.z).length() / size, str(preload("res://scripts/ground.gd").is_clear(want, 0.0, true, null, ["host", "field", "ford"]))])
-				print("REFORM-OFF troop %d side %d man %d state %s at %s cell %s %s off %.1f cells; mover %s" % [int((m["r"] as Dictionary)["id"]), int(m["side"]), int(m["s"]), String((m["r"] as Dictionary).get("state_name", "")), str(at), str(want), str(m["c"]), off / size, mo.call("moving") if mo else "none"])
+				print("REFORM-OFF troop %d side %d man %d state %s at %s cell %s %s off %.1f cells; stepping %s" % [int((m["r"] as Dictionary)["id"]), int(m["side"]), int(m["s"]), String((m["r"] as Dictionary).get("state_name", "")), str(at), str(want), str(m["c"]), off / size, str((crowd.get("_on") as PackedByteArray)[man] == 1)])
 	return away == 0
 
 

@@ -220,9 +220,26 @@ static func every(cam: Camera3D, body: Node3D, reach := -1.0) -> int:
 		return 1
 	var key := _key(body, reach)
 	var was: Array = _seen.get(key, [])
-	if not was.is_empty() and (_still or Engine.get_process_frames() - int(was[0]) < RECHECK):
+	if not was.is_empty() and fresh(int(was[0])):
 		return was[1]
 	return _look(cam, body, reach, key)
+
+
+## Whether an answer looked at on frame `looked` still stands (RECHECK frames, or while the lens is still); -1: never
+## looked. every() keeps its answers by body; a Mover crowd (mover.gd Crowd, a battle's men held as data) keeps its men's
+## itself and asks the same two things: fresh(), else sight() at his place.
+static func fresh(looked: int) -> bool:
+	return looked >= 0 and (_still or Engine.get_process_frames() - looked < RECHECK)
+
+
+## every()'s answer for a body standing at `at` (world): 1 every frame, n one frame in n, 0 out of sight.
+static func sight(cam: Camera3D, at: Vector3, reach := -1.0) -> int:
+	var d := (at + Vector3(0, 0.1, 0)).distance_to(cam.global_position)
+	if d > (reach if reach > 0.0 else People.SEEN_TO) or ViewTier.of(at, BODY_R) <= ViewTier.FAR:
+		return 0  # past where a body is drawn, off screen, or the lens out at FAR (view_tier.gd): nothing moves
+	if d < NEAR:
+		return 1
+	return STRIDE if d < MID else STRIDE_FAR
 
 
 ## A body asked about with a reach of its own (a horse, a beast) is kept apart from the same body asked about by its mover.
@@ -238,12 +255,7 @@ static func _look(cam: Camera3D, body: Node3D, reach: float, key: int) -> int:
 
 
 static func _every(cam: Camera3D, body: Node3D, reach: float) -> int:
-	var d := (body.global_position + Vector3(0, 0.1, 0)).distance_to(cam.global_position)
-	if d > (reach if reach > 0.0 else People.SEEN_TO) or ViewTier.of(body.global_position, BODY_R) <= ViewTier.FAR:
-		return 0  # past where a body is drawn, off screen, or the lens out at FAR (view_tier.gd): nothing moves
-	if d < NEAR:
-		return 1
-	return STRIDE if d < MID else STRIDE_FAR
+	return sight(cam, body.global_position, reach)
 
 
 ## Each frame a share of the bodies (1 in RECHECK) is looked at afresh: in sight it joins the live ones, out of it

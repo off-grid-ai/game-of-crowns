@@ -32,6 +32,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one stagi
 const Army := preload("res://scripts/army.gd")
 const FieldHost := preload("res://scripts/field_host.gd")  # a host on a battle's field
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
+const Ticker := preload("res://scripts/ticker.gd")  # the one tick: the crowd's men step on it, after the frame's minds
 const Bulk := preload("res://scripts/bulk.gd")  # the one way a caller-kept MultiMesh buffer is sized and sent (room, send)
 const Mind := preload("res://scripts/army_mind.gd")
 const Footing := preload("res://scripts/ground.gd")  # the one owner of where a body may stand: a regiment stepping out asks it
@@ -48,6 +49,7 @@ const Happen := preload("res://scripts/happen.gd")  # the realm's one event stre
 
 var orders := ["", ""]
 var cells: FieldCells  # the field as cells, one man a cell: who stands where and whom he fights (field_cells.gd)
+var crowd: Mover.Crowd  # every man's body, walked to his cell as data (mover.gd's crowd mode, ISSUES B6): a troop's runners are his index in it
 var _open_grid := {}  # cell -> whether a man may stand there, laid in batches as the battle begins (_lay_open_grid)
 var _cell_t := 0.0  # seconds since the field's last moment
 var _order_t := 0.0
@@ -423,9 +425,9 @@ func _begin() -> void:
 	cells.open = _cell_open  # a cell a man may stand on (ground.gd), off the field's open grid once it is laid
 	cells.behind = func(m: Dictionary) -> bool:  # his runner not yet on his cell (field_cells.gd _homeward waits for him)
 		var rn: Dictionary = (m["r"] as Dictionary).get("runners", {})
-		if not rn.has(int(m["s"])) or not is_instance_valid(rn[int(m["s"])]["node"]):
+		if not rn.has(int(m["s"])):
 			return false
-		var at: Vector3 = (rn[int(m["s"])]["node"] as Node3D).global_position
+		var at: Vector3 = crowd.at[int(rn[int(m["s"])])]
 		var want := cells.world(m["c"])
 		return Vector2(at.x - want.x, at.z - want.z).length() > cells.size * Data.num(F, "field.cells.reform.lag", 0.5)
 	for i in 2:
@@ -537,6 +539,14 @@ func _process(delta: float) -> void:
 	PerfTools.add("army_field", Time.get_ticks_usec() - t0)  # its share of the frame (GOC_PERF_PROBE)
 
 
+## Every man's body stepped once the frame's asks are in (mover.gd Crowd), on the Ticker: after every troop's mind has
+## asked (each troop's state ticks in its own node, after the field's), the lens already moved, where each man's own
+## Mover stepped when he had one.
+func _men_step(delta: float) -> void:
+	if crowd != null:
+		crowd.step(delta, get_viewport().get_camera_3d() if get_viewport() else null)
+
+
 func _process_timed(delta: float) -> void:
 	if ai != null:
 		_storm_tick(delta)
@@ -604,10 +614,10 @@ func _process_timed(delta: float) -> void:
 					var run: Dictionary = r.get("runners", {})
 					for m in (r.get("cell_men", []) as Array):
 						var k := int(m["s"])
-						if not run.has(k) or not is_instance_valid(run[k]["node"]) or k >= marks.size():
+						if not run.has(k) or k >= marks.size():
 							continue
 						by[0] += cells.world(m["c"])
-						by[1] += (run[k]["node"] as Node3D).global_position
+						by[1] += crowd.at[int(run[k])]
 						by[2] += (r["node"] as Node3D).to_global(marks[k])
 						nm += 1
 					if nm > 0:
@@ -1201,27 +1211,23 @@ func _fight(r: Dictionary, dt: float) -> void:
 	_walk_men(r, dt)
 
 
-## Every regiment's men into the field's cells, each his own body walked by his Mover (the block's VAT draw laid where
-## he is: _follow_runners).
+## Every regiment's men into the field's cells, each his own body walked by the Mover as one of the battle's crowd
+## (mover.gd Crowd: data, no node each; the block's VAT draw laid where he is: _follow_runners). He walks to his cell
+## seen or not (the battle is the realm's), his figure the block's VAT draw.
 func _into_cells(r: Dictionary) -> void:
 	var node: Node3D = r["node"]
 	var local: PackedVector3Array = r["local"]
 	var alive: PackedByteArray = r["alive"]
 	var runners := {}
+	if crowd == null:
+		crowd = Mover.Crowd.new()
+	Ticker.add(self, _men_step, Ticker.EVERY, null, "movers.crowd")  # once (a second add changes nothing)
 	for s in local.size():
 		if alive[s] == 0:
 			continue
-		var man := Node3D.new()
-		man.name = "Fighter"
-		add_child(man)
-		man.global_position = node.to_global(local[s])
-		man.rotation.y = node.global_rotation.y
-		var mo: Node = Mover.of(man)
-		preload("res://scripts/on_screen.gd").keep_on(man)  # he walks to his cell seen or not: the battle is the realm's (a point with nothing drawn, he stood switched off out of the lens; men 60 cells off their square)
-		mo.clip = ""  # his figure is the block's VAT draw
-		mo.fights(true)
-		runners[s] = {"node": man}
-		cells.add(r, s, man.global_position)
+		var m := crowd.add(node.to_global(local[s]), node.global_rotation.y)
+		runners[s] = m
+		cells.add(r, s, crowd.at[m])
 	r["runners"] = runners
 	r["man_gait"] = {}
 
@@ -1305,10 +1311,10 @@ func _walk_men_timed(r: Dictionary) -> void:
 	var count := 0
 	for m in (r.get("cell_men", []) as Array):
 		var s := int(m["s"])
-		if not runners.has(s) or not is_instance_valid(runners[s]["node"]):
+		if not runners.has(s):
 			continue
-		var man: Node3D = runners[s]["node"]
-		var at := man.global_position
+		var man := int(runners[s])
+		var at := crowd.at[man]
 		mid += at
 		count += 1
 		var goal := cells.world(m["c"])
@@ -1323,7 +1329,7 @@ func _walk_men_timed(r: Dictionary) -> void:
 			look = Vector3(goal.x - at.x, 0.0, goal.z - at.z).normalized()
 		var far := Vector2(goal.x - at.x, goal.z - at.z).length() > 0.03
 		var tw := Time.get_ticks_usec() if PerfTools.probing else 0
-		Mover.of(man).toward(goal, pace / float(m["dur"]) if far else 0.0, look)
+		crowd.toward(man, goal, pace / float(m["dur"]) if far else 0.0, look)
 		if PerfTools.probing:
 			PerfTools.add("field.toward", Time.get_ticks_usec() - tw)
 		# Walking while his cell keeps changing, not by the gap to it: a step a tick took him there and back to standing
@@ -1435,15 +1441,13 @@ func _follow_runners(r: Dictionary) -> void:
 	var yaws: PackedFloat32Array = r["yaws"]
 	var changed := false
 	for s in runners:
-		var man: Node3D = runners[s]["node"]
-		if not is_instance_valid(man):
-			continue
-		var p := node.to_local(man.global_position)
+		var man := int(runners[s])
+		var p := node.to_local(crowd.at[man])
 		var at := Vector3(p.x, 0.0, p.z)
 		if at != local[s]:
 			changed = true
 		local[s] = at
-		yaws[s] = wrapf(man.global_rotation.y - node.global_rotation.y, -PI, PI)
+		yaws[s] = wrapf(crowd.yaw[man] - node.global_rotation.y, -PI, PI)
 	r["local"] = local
 	r["yaws"] = yaws
 	if changed:
@@ -1457,9 +1461,7 @@ static var redressed := 0
 
 func _free_runners(r: Dictionary) -> void:
 	for s in (r.get("runners", {}) as Dictionary):
-		var man: Node3D = r["runners"][s]["node"]
-		if is_instance_valid(man):
-			man.queue_free()
+		crowd.drop(int(r["runners"][s]))
 	r["runners"] = {}
 
 
@@ -1523,8 +1525,7 @@ func _fell(r: Dictionary, men: int, front: bool, who := -1) -> void:
 		r["living"] = int(r["living"]) - 1
 		var run: Dictionary = r.get("runners", {})
 		if run.has(s):
-			if is_instance_valid(run[s]["node"]):
-				(run[s]["node"] as Node3D).queue_free()
+			crowd.drop(int(run[s]))
 			run.erase(s)
 		vat.update_instance_track(s, army.track(r, "death"))
 		if fade:
