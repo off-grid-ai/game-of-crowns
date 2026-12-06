@@ -51,6 +51,14 @@ static var _askers := 0  # how many staged loops have asked this frame
 static var _askers_last := 1  # how many asked last frame: each is owed pot / that many at most
 static var _owed := {}  # a loop that spent last frame and has not asked yet this one -> what is kept for it (usec)
 static var _kept := 0  # the sum of _owed: the pot others may not take
+# The loading pot is a share of the main thread's idle time, measured, not guessed from the frame's length: from the
+# end of the last frame's process step (FrameEnd, processed after every other node) to the start of this one (its first
+# physics step, else its process). That is where a covered or slow window waits (the frame-callback wait, the render
+# thread's sync, the draw). Taken as the frame's length less its pot, a physics step or an unbudgeted piece of work
+# counted as idle and fed the next pot (gate r6, towns.read: physics 136-207 ms a frame as bodies were added, then
+# pots big enough for 0.97-1.13 s frames; ISSUES T21).
+static var _end_at := 0  # when the last frame's process step ended (usec; 0 before the first)
+static var _start_at := 0  # when this frame began: its first physics step, if one ran since _end_at
 
 static var _me: Node  # the one in the tree (main.gd adds it)
 var rig: Node  # camera_rig.gd: distance, target
@@ -75,6 +83,31 @@ static func get_one() -> Node:
 
 func _enter_tree() -> void:
 	_me = self
+	if not get_tree().physics_frame.is_connected(_physics_began):
+		get_tree().physics_frame.connect(_physics_began)
+	if get_node_or_null("FrameEnd") == null:
+		var e := FrameEnd.new()
+		e.name = "FrameEnd"
+		e.process_priority = 2147483647  # after every other node's _process
+		e.process_mode = Node.PROCESS_MODE_ALWAYS
+		e.tell = _frame_ended
+		add_child(e)
+
+
+## Marks the end of a frame's process step for the loading pot's idle time (_open_pot).
+class FrameEnd extends Node:
+	var tell: Callable
+	func _process(_delta: float) -> void:
+		tell.call()
+
+
+static func _frame_ended() -> void:
+	_end_at = Time.get_ticks_usec()
+
+
+static func _physics_began() -> void:
+	if _start_at <= _end_at:
+		_start_at = Time.get_ticks_usec()  # the frame's first physics step
 
 
 func _exit_tree() -> void:
@@ -134,6 +167,9 @@ static func _open_pot() -> void:
 		# Only the frame's idle time is handed back (the gap less the pot it spent): handing back the whole gap fed on
 		# itself, a 250 ms frame earning a 200 ms pot, and the card sat at 4 fps on Mac's screen (2026-12-03).
 		var idle := maxf(gap_ms - _pot_us / 1000.0, 0.0)
+		if _end_at > 0 and _me != null:
+			var began := _start_at if _start_at > _end_at else now
+			idle = maxf((began - _end_at) / 1000.0, 0.0)  # measured: the frame's wait, never its physics or its work
 		ms = maxf(LOAD_MS, minf(LOAD_CAP_MS, LOAD_SHARE * idle))
 	_pot_us = int(ms * 1000.0)
 	_askers_last = maxi(_askers, 1)
