@@ -1281,20 +1281,26 @@ func _walk_men(r: Dictionary, _dt: float) -> void:
 		PerfTools.add("field.walk_men", Time.get_ticks_usec() - t0)
 
 
+## battle.json's field numbers _walk_men_timed reads, read once (the data files never change in play): it runs per troop
+## per frame, and each Data lookup builds its key and takes Data's lock (GODOT_PRACTICES: no lookups by name per frame).
+static var _CELL_TICK: float = preload("res://scripts/data.gd").num(F, "field.cells.tick", 0.26)
+static var _CELL_PACE: float = preload("res://scripts/data.gd").num(F, "field.cells.pace", 1.1)
+static var _SWING_S: Array = preload("res://scripts/data.gd").value(F, "field.fight.swing", [0.7, 1.8])
+static var _HIT_ODDS: float = preload("res://scripts/data.gd").num(F, "field.fight.hitOdds", 0.2)
+static var _BLOCK_ODDS: float = preload("res://scripts/data.gd").num(F, "field.fight.blockOdds", 0.25)
 func _walk_men_timed(r: Dictionary) -> void:
 	var runners: Dictionary = r.get("runners", {})
 	if cells == null or runners.is_empty():
 		return
-	var tick := Data.num(F, "field.cells.tick", 0.26)
-	var pace := cells.size / tick * Data.num(F, "field.cells.pace", 1.1)
+	var pace := cells.size / _CELL_TICK * _CELL_PACE
 	var vat: VATMultiMeshInstance3D = r["vat"]
 	var army: Army = r["army"]
 	var gait: Dictionary = r["man_gait"]
 	var swing: Dictionary = r["swing"]
 	var back: Dictionary = r["back"]
-	var range_s: Array = Data.value(F, "field.fight.swing", [0.7, 1.8])
-	var hit_odds := Data.num(F, "field.fight.hitOdds", 0.2)
-	var block_odds := Data.num(F, "field.fight.blockOdds", 0.25)
+	var range_s: Array = _SWING_S
+	var hit_odds := _HIT_ODDS
+	var block_odds := _BLOCK_ODDS
 	var mid := Vector3.ZERO
 	var count := 0
 	for m in (r.get("cell_men", []) as Array):
