@@ -628,6 +628,9 @@ static func _watching() -> void:
 ## own split, draws and nodes, and every named cost of ours in it (Mac 2026-12-04: "what all happened for this frame to
 ## take so much time"). Buffered, written each 120 frames.
 static var frame_log := OS.get_environment("GOC_FRAME_LOG")
+const PIPE_INFO := [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+	RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]
+static var _pipes := PackedInt64Array([0, 0, 0])  # the counts at the last frame line (the engine's are since launch)
 static var _frame_buf := PackedStringArray()
 static func _frame_line(took: float) -> void:
 	var rt := render_times((Engine.get_main_loop() as SceneTree).root.get_viewport_rid())
@@ -653,7 +656,14 @@ static func _frame_line(took: float) -> void:
 	var rtd := rt_draw
 	_render_lock.unlock()
 	var ph: Array = ph_done
-	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, census]
+	# Pipelines Godot compiled this frame (H7: a season's first change must compile none): at a surface's creation,
+	# at draw (the frame waits on these) and specialisations (in the background).
+	var pipes := PackedInt64Array()
+	for i in 3:
+		var now := RenderingServer.get_rendering_info(PIPE_INFO[i])
+		pipes.append(now - _pipes[i])
+		_pipes[i] = now
+	_frame_buf[-1] += "\t%d\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%.2f\t%d\t%d\t%d\t%s" % [ph[0], ph[1] / 1000.0, ph[2] / 1000.0, ph[3] / 1000.0, ph[4] / 1000.0, ph[5] / 1000.0, rtd / 1000.0, pipes[0], pipes[1], pipes[2], census]
 	if _After.note != "":
 		_frame_buf[-1] += ("; " if census != "" else "") + _After.note
 		_After.note = ""
@@ -662,7 +672,7 @@ static func _frame_line(took: float) -> void:
 		var f := FileAccess.open(frame_log, FileAccess.READ_WRITE if FileAccess.file_exists(frame_log) else FileAccess.WRITE)
 		if f:
 			if f.get_length() == 0:
-				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb\tphys_n\tphys_ms\tlisten_ms\tnodes_ms\tafter_ms\tgap_ms\trt_draw_ms\tcensus")
+				f.store_line("frame\tt_s\tms\tstage\tprocess_ms\tphysics_ms\tnav_ms\trender_cpu_ms\tgpu_ms\tdraws\tobjects\tnodes\tunnamed_ms\tcosts\tjobs\tvideo_mb\ttex_mb\tbuf_mb\tphys_n\tphys_ms\tlisten_ms\tnodes_ms\tafter_ms\tgap_ms\trt_draw_ms\tpipe_surface\tpipe_draw\tpipe_spec\tcensus")
 			f.seek_end()
 			f.store_string("\n".join(_frame_buf) + "\n")
 		_frame_buf.clear()

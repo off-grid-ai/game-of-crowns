@@ -5,6 +5,6 @@
     ["vegetation", ["terrain/forest", "terrain/vegetation", "terrain/woods", "terrain/wild", "Bulk/vegetation"]],
     ["land", ["terrain/", "roads/", "LandUse/", "countryside/", "Roadside/", "ruins/", "Bulk/roads", "Bulk/land_use", "Bulk/countryside", "Bulk/roadside"]],
     ["towns", ["towns/", "CastleLife/", "TownScenes/", "villagers/", "StoneWalls/", "Decisions/", "GoldMines/", "Bulk/vat_crowd", "Bulk/Dressing"]],
-    ["sky_fx", ["Sky3D/", "weather_fx/", "ShaderWarm/"]]
+    ["sky_fx", ["Sky3D/", "weather_fx/", "ShaderWarm", "Bulk/shader_warm"]]
   ]
 }
