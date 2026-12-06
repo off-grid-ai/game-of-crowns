@@ -30,6 +30,7 @@ var _houses := {}  # the houses the latest world sync gave (the scenes play amon
 const PerfTools := preload("res://scripts/perf_tools.gd")  # next_frame
 const Pool := preload("res://scripts/pool.gd")  # burst nodes reused, not remade (P6)
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget (spend_ok)
+const Loader := preload("res://scripts/jobs.gd")  # the scene kinds' scripts read on Jobs' loader threads (_ready)
 var _kinds := {}  # a kind's class path (scene_kinds.gd "play") -> its one instance (scene_kind.gd): kinds sharing a class share it
 
 
@@ -39,8 +40,18 @@ func kind(name_: String) -> RefCounted:
 	if path == "":
 		return null
 	if not _kinds.has(path):
-		_kinds[path] = load(path).new(self)  # one of each: a storm finds the siege its siege kind pitched
+		var script: Resource = Loader.take(path)  # read ahead on a loader thread (_ready); waited for in _stage
+		if script == null:
+			script = load(path)
+		_kinds[path] = (script as GDScript).new(self)  # one of each: a storm finds the siege its siege kind pitched
 	return _kinds[path]
+
+
+## Whether a kind's class can be made without a read on the main thread: made already, its script in from the loader,
+## or never asked of it (then kind() reads it as before).
+func _kind_ready(name_: String) -> bool:
+	var path := String(SceneKinds.of(name_).get("play", ""))
+	return path == "" or _kinds.has(path) or Loader.status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
 var wagon_mesh: Mesh  # the convoys' and carts' wagon (house_builder Prop_Wagon)
 var _timber: StandardMaterial3D
 
@@ -48,6 +59,16 @@ var _timber: StandardMaterial3D
 func _ready() -> void:
 	var builder = preload("res://scripts/house_builder.gd").new()
 	wagon_mesh = builder.piece_mesh("Prop_Wagon")
+	# Every scene kind's class read ahead on Jobs' loader threads: read by kind() on the main thread the first time a
+	# kind played, its script and all it preloads held that frame (gate r6: the first battle's resume.scenes:stage
+	# 210 ms, the first siege's scenes.sync 228 ms with 122 ms unnamed; headless, battle.gd 2.1 s and siege.gd 104 ms
+	# to read; ISSUES T9).
+	var asked := {}
+	for k in SceneKinds.KINDS:
+		var path := String((SceneKinds.KINDS[k] as Dictionary).get("play", ""))
+		if path != "" and not asked.has(path):
+			asked[path] = true
+			Loader.request(path, "GDScript")
 
 
 ## Whether the towns stand: scenes are set out against their buildings, so
@@ -106,7 +127,7 @@ func assets_in() -> bool:
 func _stage() -> void:
 	_staging = true
 	while not _due.is_empty():
-		while not assets_in() or not ViewTier.spend_ok(&"scenes"):  # its files on the ticket first: never read here
+		while not assets_in() or not _kind_ready(String(_due[0].get("kind", ""))) or not ViewTier.spend_ok(&"scenes"):  # its files on the ticket first, its class read: never read here
 			await PerfTools.next_frame(&"scenes:stage")
 		if not is_inside_tree():
 			break
@@ -118,7 +139,9 @@ func _stage() -> void:
 			var t0 := Time.get_ticks_usec()
 			follow = player.play(s, at, _houses)
 			PerfTools.add("scenes.play." + String(s["kind"]), Time.get_ticks_usec() - t0)  # GOC_PERF_PROBE: which kind's staging is dear
+		var e0 := Time.get_ticks_usec()
 		staged.emit(s, follow)
+		PerfTools.add("scenes.staged", Time.get_ticks_usec() - e0)  # GOC_PERF_PROBE: what the news and sound do with it
 		if not _due.is_empty():
 			await PerfTools.next_frame(&"scenes:stage")
 	_staging = false
