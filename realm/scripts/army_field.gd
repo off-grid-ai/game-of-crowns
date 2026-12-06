@@ -32,6 +32,7 @@ const ViewTier := preload("res://scripts/view_tier.gd")  # the frame's one stagi
 const Army := preload("res://scripts/army.gd")
 const FieldHost := preload("res://scripts/field_host.gd")  # a host on a battle's field
 const Mover := preload("res://scripts/mover.gd")  # the one way to move (CLAUDE.md)
+const Bulk := preload("res://scripts/bulk.gd")  # the one way a caller-kept MultiMesh buffer is sized and sent (room, send)
 const Mind := preload("res://scripts/army_mind.gd")
 const Footing := preload("res://scripts/ground.gd")  # the one owner of where a body may stand: a regiment stepping out asks it
 const Data := preload("res://scripts/data.gd")
@@ -1621,9 +1622,8 @@ func _arrow_pool() -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = shaft
-	mm.instance_count = maxi(1, int(Data.num(F, "field.loose.most", 2048)))  # a fixed room, never resized in flight
-	mm.visible_instance_count = 0
-	_arrow_buf.resize(mm.instance_count * 12)
+	mm.instance_count = 0  # room made as arrows fly (_fly: Bulk.room), up to battle.json field.loose.most
+	_arrow_buf = PackedFloat32Array()
 	_arrows_shown = 0
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
@@ -1633,17 +1633,23 @@ func _arrow_pool() -> MultiMeshInstance3D:
 
 
 var _arrow_buf := PackedFloat32Array()  # our own copy of the arrows' transforms, set on the server in one call
+static var _ARROWS_MOST: int = maxi(1, int(preload("res://scripts/data.gd").num(F, "field.loose.most", 2048)))
 var _arrows_shown := 0
 var _arrow_box := AABB()  # where last frame's arrows flew: off the screen, they are flown but not drawn
 var _arrow_seen := true
 
 
 ## Every arrow in the air along its arc, pointing the way it flies (its flame with it); landed, it does what it does.
-## The arrows go to the MultiMesh in one buffer write a frame, its room fixed (battle.json field.loose.most) and only
-## the arrows in the air shown (FPS audit 2026-11-15 item 7: resized and written an arrow a server call each frame).
+## The arrows go to the MultiMesh in one buffer write a frame (FPS audit 2026-11-15 item 7: resized and written an
+## arrow a server call each frame), sent by Bulk.send, the one way a caller-kept buffer is sent: its room by Bulk.room
+## for the arrows in the air, up to battle.json field.loose.most (a fixed room of 2048 sent all 2048 slots, 98 KB, a
+## frame for a volley of a dozen), and its box from the arrows' own places (with no box the server worked one out over
+## every slot on each send, then moved it in the culling tree: engine mesh_storage multimesh_set_buffer).
 func _fly() -> void:
 	var mm := _arrows.multimesh
-	var room := mm.instance_count
+	var room := Bulk.room(mm.instance_count, _flights.size(), _ARROWS_MOST)
+	if _arrow_buf.size() != room * 12:
+		_arrow_buf.resize(room * 12)
 	var n := 0
 	# Drawn only where seen (audit B14: every slot written and the whole room sent each frame, the field off the
 	# lens or not): the box of last frame's arrows decides, so a volley coming into view shows a frame later.
@@ -1689,10 +1695,10 @@ func _fly() -> void:
 		n += 1
 	_arrow_box = box.grow(0.01) if boxed else AABB()
 	if n > 0:
-		RenderingServer.multimesh_set_buffer(mm.get_rid(), _arrow_buf)
-	if n != _arrows_shown:
-		mm.visible_instance_count = n
-		_arrows_shown = n
+		Bulk.send(_arrows, _arrow_buf, room, n, box.grow(mm.mesh.get_aabb().size.length() * 0.5))  # each shaft about its middle
+	elif _arrows_shown > 0:
+		mm.visible_instance_count = 0
+	_arrows_shown = n
 
 
 func _on_arc(f: Array, t: float) -> Vector3:
