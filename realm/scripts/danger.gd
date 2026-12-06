@@ -188,6 +188,15 @@ static func sweep(_dt := 0.0) -> void:
 		_stop()
 
 
+## Lets go of every watch and threat at quit (jobs.gd _exit_tree): a Watch holds its caller's lambda (traffic,
+## field_work, castle_life, roadside), and one left in the static _watched until GDScriptLanguage::finish outlived its
+## script: the quit abort in field_clash, mind and villagers_spawn (ASan: ~UpdatableFuncPtr on a freed list).
+static func release() -> void:
+	_watched.clear()
+	_compacted = 0
+	clear()
+
+
 ## Forgets every threat (a new realm, a tool between cases).
 static func clear() -> void:
 	_threats.clear()

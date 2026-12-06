@@ -603,6 +603,7 @@ func _exit_tree() -> void:
 	# in a static until GDScriptLanguage::finish is the quit crash (docs/perf/CRASH_REPORT.md, "Open").
 	_reap_tickets(true)
 	_PT.reap_loose(true)
+	load("res://scripts/danger.gd").release()  # its watches hold callers' lambdas: let go before GDScript's teardown
 	_PT.stop_watch()  # the freeze watch thread joined on every quit, not only shot_harness.quit_clean: a probe quit() left it running (anim_lod_arrival_probe, exit 139)
 	preload("res://scripts/kept.gd").flush()
 	for t: Array in _tasks:
