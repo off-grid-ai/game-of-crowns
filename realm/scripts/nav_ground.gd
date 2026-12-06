@@ -16,9 +16,9 @@ const MeshCpu := preload("res://scripts/mesh_cpu.gd")
 ## On the one cache (cache.gd), each let go once what it describes is freed (stale), never by age: a town's outlines
 ## missed are walked again on the main thread (outlines), a mesh's foot and cells on a worker.
 ## town root instance id -> [signature, {"town": [...], "life": [...]}]
-static var _cache: RefCounted = preload("res://scripts/cache.gd").make("town outlines", 0.0, func(_v): return [], Callable(), func(id, _v): return not is_instance_id_valid(int(id)))
+static var _cache: RefCounted = preload("res://scripts/cache.gd").make("town outlines", 0.0, preload("res://scripts/cache.gd").held_none, Callable(), preload("res://scripts/cache.gd").gone_id)
 ## [mesh instance id, slice] -> [the mesh-local foot box (Rect2, XZ), its lowest y, its height]
-static var _foot: RefCounted = preload("res://scripts/cache.gd").make("mesh feet", 0.0, func(_v): return [], Callable(), func(k, _v): return not is_instance_id_valid(int(k[0])))
+static var _foot: RefCounted = preload("res://scripts/cache.gd").make("mesh feet", 0.0, preload("res://scripts/cache.gd").held_none, Callable(), preload("res://scripts/cache.gd").gone_first_id)
 static var _lock := Mutex.new()  # _foot and _cells: filled on Jobs' workers (ground.gd's reads) and the main thread
 
 
@@ -76,7 +76,7 @@ static func _grid(out: Dictionary) -> Dictionary:
 ## rolling carts come and go without changing it). It changes when a building, a stall or a site is added or taken
 ## away, or a stone wall is breached.
 ## town root instance id -> [frame, layout, child counts]: read at most once a frame unless something was set down
-static var _layout: RefCounted = preload("res://scripts/cache.gd").make("town layouts", 0.0, func(_v): return [], Callable(), func(id, _v): return not is_instance_id_valid(int(id)))
+static var _layout: RefCounted = preload("res://scripts/cache.gd").make("town layouts", 0.0, preload("res://scripts/cache.gd").held_none, Callable(), preload("res://scripts/cache.gd").gone_id)
 static func layout(root: Node3D) -> Array:
 	var now := Engine.get_process_frames()
 	var life: Node3D = root.get_node_or_null("Life")
@@ -295,7 +295,7 @@ static func _placed(r: Rect2, y: float, xf: Transform3D, to_town: Transform3D) -
 
 
 ## [mesh instance id, slice, cell] -> the mesh-local cells (corners) its low edges run through
-static var _cells: RefCounted = preload("res://scripts/cache.gd").make("mesh cells", 0.0, func(_v): return [], Callable(), func(k, _v): return not is_instance_id_valid(int(k[0])))
+static var _cells: RefCounted = preload("res://scripts/cache.gd").make("mesh cells", 0.0, preload("res://scripts/cache.gd").held_none, Callable(), preload("res://scripts/cache.gd").gone_first_id)
 ## The grid cells (mesh-local XZ, each `cell` square, by its lower corner) that the edges of a mesh's triangles near
 ## its floor run through: a long wall's foot as a chain of cells, not one box over all it encloses.
 static func _cells_of(id: int, aabb: AABB, surfs: Array, slice: float, cell: float) -> Array:

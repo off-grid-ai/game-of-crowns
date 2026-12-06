@@ -25,8 +25,8 @@ driver waits until no drawn Godot is up and the GPU has at least `GATE_MIN_FREE_
 Before any drawn run (and in `--eval-only`), `perf_gate.sh` runs the game's mechanics headless (no GPU, ~20 s):
 `cd realm && godot --headless --path . -s tools/mechanics/scenarios.gd`, then `node tools/mechanics_test.mjs` and
 `node tools/stance_morale_test.mjs` in `bridge/` when they exist. Any `FAIL` line, or no final `mechanics: 0 failures`
-line, fails the gate with exit 1. The headless run is judged by its printed lines, not its exit code: a pre-existing
-heap bug can abort it (134) after it has printed. Log: `$GATE_OUT/mechanics.log`. `--mechanics-only` runs just this;
+line, fails the gate with exit 1, and so does a non-zero exit after the last line (an abort, 134: the quit's heap
+crash, fixed 2026-12-06, see the quit row). Log: `$GATE_OUT/mechanics.log`. `--mechanics-only` runs just this;
 `GATE_MECHANICS=0` skips it (say why in the commit).
 
 | Scenario | What it proves |
@@ -36,6 +36,7 @@ heap bug can abort it (134) after it has printed. Log: `$GATE_OUT/mechanics.log`
 | rout | the bridge's battle payload (battles.js `morale`, `heart`, `routing`, `routAt`) read by `army_field.gd heart_of`; with no decay the field breaks exactly when hosts.js `routs` does; `minds.regiment` has its `flee` state |
 | happen | danger kinds forwarded to Danger, quiet kinds not, aliases resolved, reach in game units, posts stamped on WorldClock |
 | clocks | happen.gd, army_field.gd, army_mind.gd read the wall clock only in prints |
+| quit | no cache (cache.gd) keeps a lambda: one kept in a static to the engine's teardown outlived its script and crashed every quit ("double free or corruption") |
 
 ## What it checks (`budgets.json`)
 

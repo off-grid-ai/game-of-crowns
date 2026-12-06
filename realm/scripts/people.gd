@@ -1402,7 +1402,7 @@ func _tint(mi: MeshInstance3D, colour: Color, livery := false) -> void:
 ## [source texture's instance id, lift] -> its undyed copy, on the one cache (cache.gd): let go at once when its source
 ## is freed, else once no cloth wears it and none has asked in 120 s.
 static var _undyed_of: RefCounted = preload("res://scripts/cache.gd").make("undyed cloth", 120.0, Callable(), Callable(),
-	func(k, _v): return not is_instance_id_valid(int(k[0])))
+	preload("res://scripts/cache.gd").gone_first_id)
 ## One cloth-dye material per (body material, mask), shared by everyone wearing that body; the dye itself is per man.
 static var _masked := {}
 const CLOTH_DYE := preload("res://scripts/cloth_dye.gdshader")

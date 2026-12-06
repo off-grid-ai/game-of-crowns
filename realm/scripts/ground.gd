@@ -98,8 +98,8 @@ static var _roots := {}  # root instance id -> {root, clip (world Rect2), town, 
 static var _dirty := {}  # root instance id -> true: something set down, taken away, turned or hidden under it
 ## instance id -> true: a root (or its Life) whose changes mark it dirty (_hook), on the one cache (cache.gd): let go once
 ## that node is freed (stale), never while it lives (its signals stay connected; hooking twice would double them).
-static var _hooked: RefCounted = preload("res://scripts/cache.gd").make("ground hooks", 0.0, func(_v): return [], Callable(),
-	func(id, _v): return not is_instance_id_valid(int(id)))
+static var _hooked: RefCounted = preload("res://scripts/cache.gd").make("ground hooks", 0.0, preload("res://scripts/cache.gd").held_none, Callable(),
+	preload("res://scripts/cache.gd").gone_id)
 static var _reads := 0  # pieces read off what stands since the realm loaded (stamp_reads)
 static var _flying := {}  # root instance id -> true: its read is all handed out, pieces still being binned on Jobs
 static var _job_seq := 0  # names each batch of pieces handed to Jobs (a root's reading["flight"])
