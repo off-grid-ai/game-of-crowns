@@ -254,7 +254,7 @@ func _probe_split() -> void:
 				f[0] += origin
 				f[1] += origin
 			var t0 := Time.get_ticks_usec()
-			var gd: Dictionary = NavWorld._split(kind, faces, fords)
+			var gd: Dictionary = NavWorld._split(kind, faces, fords, NavWorld._water_of(terrain))
 			gd_ms += _ms(t0)
 			t0 = Time.get_ticks_usec()
 			var nat: Dictionary = _native(&"split", [kind, faces, fords, terrain, deep])

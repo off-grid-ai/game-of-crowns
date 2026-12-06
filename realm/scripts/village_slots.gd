@@ -205,7 +205,8 @@ func _slot(a: Dictionary, key: String, queue := true) -> Vector3:
 			for st in town_node.get_meta("stalls", []):
 				sti += 1
 				var m: Vector3 = st[0]
-				if not (keepers.get(sti) is Node3D and is_instance_valid(keepers.get(sti))):
+				var kp: Variant = keepers.get(sti)
+				if not (is_instance_valid(kp) and kp is Node3D):  # a freed keeper is checked before is: `is` on a freed one errors
 					continue  # nobody to buy from: the buyer's loop runs only with a keeper there
 				var out := preload("res://scripts/town_plots.gd").stall_out(st)
 				var along := Vector3(-out.z, 0, out.x)
