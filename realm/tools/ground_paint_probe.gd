@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in n:
 		stamps.append(terrain.paint(parent, tex, Vector3(i * 0.5, 0.0, i * 0.25), Vector2(2.0, 6.0), i * 0.1, Color(0.8, 0.7, 0.5, 0.9), 1.5, 40.0))
 	_check(stamps.all(func(d: Decal) -> bool: return d.get_script() == PaintStamp and d.layers == 0), "every painted ground is a stamp no camera draws (layers 0): decals drawn 0 of %d" % n)
-	painter.attach(mat)
+	painter.attach(mat, terrain.height_at)
 	var frames := 0
 	while painter.waiting() > 0 and frames < 600:
 		await process_frame
@@ -71,6 +71,15 @@ func _run() -> void:
 	while painter.waiting() > 0:
 		await process_frame
 	_check(painter.painted() == n - 1, "and keeps its one item (%d painted)" % painter.painted())
+	# 1b. The finest level follows the zoom: its texels stay near the screen's pixels from the nearest zoom out.
+	var fine: Array = GroundPaint.LEVELS[0]
+	var spans: Array = [3.0, 4.5, 6.0, 9.0, 15.0, 40.0].map(func(h: float) -> float: return GroundPaint._span(fine, h))
+	var rising := true
+	for k in range(1, spans.size()):
+		rising = rising and spans[k] >= spans[k - 1]
+	_check(rising and spans[0] >= float(fine[2]) and spans[-1] <= float(fine[3]), "the finest level's span rises with the camera's height, within its bounds: %s" % [spans])
+	_check(GroundPaint._span(fine, 4.0) == GroundPaint._span(fine, 4.05), "a span holds through a small ease of the zoom (no redraw each frame)")
+	_check(GroundPaint._span(fine, INF) == float(fine[3]), "no height known: the widest span")
 	# 2. The mix: premultiplied composite then one mix equals the decals mixed one after another.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7

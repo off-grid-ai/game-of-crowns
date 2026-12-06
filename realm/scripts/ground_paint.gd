@@ -60,37 +60,44 @@ shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
 uniform vec3 eye;  // the camera's place, as a Decal's distance fade measures from
 uniform float snow = 1.0;  // the share of each stamp's mix the snow leaves (terrain.gd paint_snow)
-instance uniform vec4 at_fade = vec4(0.0, 0.0, 0.0, -1.0);  // xyz: the stamp's centre; w: where its fade begins (< 0: never)
-instance uniform vec2 mix_len = vec2(1.0, 1.0);  // x: its albedo_mix; y: its fade's length
+varying vec4 at_fade;  // xyz: the stamp's centre; w: where its fade begins (< 0: never)
+varying float fade_len;
+void vertex() {
+	at_fade = CUSTOM0;  // carried on the stamp's own four corners (_draw_one), not as instance uniforms: those take
+	fade_len = CUSTOM1.x;  // 16 slots of the global buffer each, and a realm has thousands of stamps
+}
 void fragment() {
-	vec4 t = COLOR;  // its texture times its tint (modulate), in linear colour
+	vec4 t = COLOR;  // its texture times its tint (modulate), its mix in the tint's alpha, in linear colour
 	float f = 1.0;
 	float d = distance(eye, at_fade.xyz);
 	if (at_fade.w >= 0.0 && d > at_fade.w) {
-		f = smoothstep(0.0, 1.0, 1.0 - (d - at_fade.w) / mix_len.y);  // Godot's decal fade (texture_storage.cpp)
+		f = smoothstep(0.0, 1.0, 1.0 - (d - at_fade.w) / fade_len);  // Godot's decal fade (texture_storage.cpp)
 	}
-	float a = t.a * f * mix_len.x * snow;
+	float a = t.a * f * snow;
 	COLOR = vec4(t.rgb * a, a);
 }
 """
 
 var _world := World2D.new()  # the one canvas every level draws
 var _mat := ShaderMaterial.new()
-var _items := {}  # stamp instance id -> its canvas item
+var _items := {}  # stamp instance id -> [its canvas item, its quad (a mesh)]
 var _due := {}  # stamp instance id -> stamp: to be drawn (new or changed)
 var _levels: Array = []  # [SubViewport, span, least corner (Vector2)]
 var _land: Resource  # the land's Terrain3DMaterial
+var _height := Callable()  # the land's height at a world x, z (terrain.height_at): how high the camera stands over it
 var _eye := Vector3.INF  # where the camera stood when the levels were last drawn
 var _dirty := false
-static var LEVELS: Array = Data.value("ground", "paint.levels", [[24, 2048], [96, 2048], [400, 2048]])
+static var LEVELS: Array = Data.value("ground", "paint.levels", [[1.6, 2048, 7.0, 24.0], [6.4, 2048, 28.0, 96.0], [0.0, 2048, 400.0, 400.0]])
+static var ZOOM_STEPS: float = Data.num("ground", "paint.zoom_steps", 4.0)  # a level's span changes in steps of 2^(1/this), not with every ease of the zoom
 static var STEP: float = Data.num("ground", "paint.step", 0.25)  # how far the camera moves before the paint is drawn again
 static var LEAD: float = Data.num("ground", "paint.lead", 0.25)  # a level stands this share of its span ahead of the camera
 static var SNAP: float = Data.num("ground", "paint.snap", 8.0)  # a level moves in steps of this many of its pixels
 
 
 ## Starts painting the land whose material is `mat` (land3d.gd, once its shader holds PAINT_ALBEDO).
-func attach(mat: Resource) -> void:
+func attach(mat: Resource, height: Callable) -> void:
 	_land = mat
+	_height = height
 	var sh := Shader.new()
 	sh.code = CANVAS
 	_mat.shader = sh
@@ -105,7 +112,7 @@ func attach(mat: Resource) -> void:
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
 		add_child(vp)
-		_levels.append([vp, float(l[0]), Vector2.INF])
+		_levels.append([vp, float(l[3]), Vector2.INF])
 		texs.append(vp.get_texture())
 	_land.set_shader_param("paint_tex", texs)
 	_land.set_shader_param("paint_steep", Data.num("ground", "paint.normal_fade", 0.0))
@@ -122,7 +129,7 @@ func _exit_tree() -> void:
 	if _one == self:
 		_one = null
 	for id in _items:
-		RenderingServer.free_rid(_items[id])
+		_free(_items[id])
 	_items.clear()
 
 
@@ -161,10 +168,14 @@ func _paint() -> void:
 	var ahead := Vector2(-cam.global_basis.z.x, -cam.global_basis.z.z)
 	ahead = ahead.normalized() if ahead.length_squared() > 0.0001 else Vector2.ZERO
 	var rects: Array = []
+	var over := maxf(eye.y - float(_height.call(eye.x, eye.z)), 0.0) if _height.is_valid() else INF
 	for i in _levels.size():
 		var lv: Array = _levels[i]
 		var vp: SubViewport = lv[0]
-		var span: float = lv[1]
+		var span := _span(LEVELS[i], over)
+		if span != lv[1]:
+			lv[1] = span
+			lv[2] = Vector2.INF  # drawn afresh at its new size
 		var px := span / float(vp.size.x)  # one texel, in world units
 		var want := Vector2(eye.x, eye.z) + ahead * span * LEAD - Vector2(span, span) * 0.5
 		var corner: Vector2 = lv[2]
@@ -177,35 +188,70 @@ func _paint() -> void:
 	_land.set_shader_param("paint_rect", rects)
 
 
+## A level's span (world units) with the camera this high over the land: its height times the level's share, between
+## its least and most, so its texels stay about as fine as the screen's pixels at every zoom (ground.json paint.levels:
+## the decals it replaces sampled their own textures at the screen's own density). In whole steps of 2^(1/ZOOM_STEPS).
+static func _span(level: Array, over: float) -> float:
+	var least := float(level[2])
+	var most := float(level[3])
+	var want := clampf(over * float(level[0]), least, most)
+	if want >= most:
+		return most
+	return minf(least * pow(2.0, roundf(log(want / least) / log(2.0) * ZOOM_STEPS) / ZOOM_STEPS), most)
+
+
 ## A stamp's canvas item made, or made again, from what it holds now; none while it is hidden or holds no texture.
+## Its quad is a four-corner mesh in the land's x/z, carrying its tint (its mix in the alpha, which is how a decal's
+## albedo_mix scales its texture's alpha), its centre and its fade (CUSTOM0, CUSTOM1) to the canvas shader.
+const QUAD_FORMAT := RenderingServer.ARRAY_FLAG_USE_2D_VERTICES | (RenderingServer.ARRAY_CUSTOM_RGBA_FLOAT << RenderingServer.ARRAY_FORMAT_CUSTOM0_SHIFT) | (RenderingServer.ARRAY_CUSTOM_RGBA_FLOAT << RenderingServer.ARRAY_FORMAT_CUSTOM1_SHIFT)
 func _draw_one(s: Decal) -> void:
 	var id := s.get_instance_id()
-	var item: RID = _items.get(id, RID())
 	if not s.is_inside_tree() or not s.is_visible_in_tree() or s.texture_albedo == null:
 		_forget(id)
 		return
-	if item.is_valid():
-		RenderingServer.canvas_item_clear(item)
-	else:
+	var held: Array = _items.get(id, [])
+	var item: RID
+	if held.is_empty():
 		item = RenderingServer.canvas_item_create()
 		RenderingServer.canvas_item_set_parent(item, _world.canvas)
 		RenderingServer.canvas_item_set_material(item, _mat.get_rid())
 		RenderingServer.canvas_item_set_default_texture_filter(item, RenderingServer.CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC)
-		_items[id] = item
+	else:
+		item = held[0]
+		RenderingServer.canvas_item_clear(item)
+		RenderingServer.free_rid(held[1])
 	var g := s.global_transform
-	var size := Vector2(s.size.x, s.size.z)
-	# Its box's x and z as the land's x and z: the decal's own texture axes (u along x, v along z).
-	RenderingServer.canvas_item_set_transform(item, Transform2D(Vector2(g.basis.x.x, g.basis.x.z), Vector2(g.basis.z.x, g.basis.z.z), Vector2(g.origin.x, g.origin.z)))
+	var hx := Vector2(g.basis.x.x, g.basis.x.z) * s.size.x * 0.5  # its box's x and z on the land: u along x, v along z
+	var hz := Vector2(g.basis.z.x, g.basis.z.z) * s.size.z * 0.5
+	var c := Vector2(g.origin.x, g.origin.z)
+	var tint := s.modulate
+	tint.a *= s.albedo_mix
+	var fade := Color(g.origin.x, g.origin.y, g.origin.z, s.distance_fade_begin if s.distance_fade_enabled else -1.0)
+	var flen := Color(maxf(s.distance_fade_length, 0.001), 0.0, 0.0, 0.0)
+	var arrays := []
+	arrays.resize(RenderingServer.ARRAY_MAX)
+	arrays[RenderingServer.ARRAY_VERTEX] = PackedVector2Array([c - hx - hz, c + hx - hz, c + hx + hz, c - hx + hz])
+	arrays[RenderingServer.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+	arrays[RenderingServer.ARRAY_COLOR] = PackedColorArray([tint, tint, tint, tint])
+	arrays[RenderingServer.ARRAY_CUSTOM0] = PackedFloat32Array([fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a, fade.r, fade.g, fade.b, fade.a])
+	arrays[RenderingServer.ARRAY_CUSTOM1] = PackedFloat32Array([flen.r, 0, 0, 0, flen.r, 0, 0, 0, flen.r, 0, 0, 0, flen.r, 0, 0, 0])
+	arrays[RenderingServer.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 0, 2, 3])
+	var mesh := RenderingServer.mesh_create()
+	RenderingServer.mesh_add_surface_from_arrays(mesh, RenderingServer.PRIMITIVE_TRIANGLES, arrays, [], {}, QUAD_FORMAT)
 	RenderingServer.canvas_item_set_z_index(item, clampi(roundi(s.sorting_offset), RenderingServer.CANVAS_ITEM_Z_MIN, RenderingServer.CANVAS_ITEM_Z_MAX))  # a verge (-1) under its track
-	RenderingServer.canvas_item_add_texture_rect(item, Rect2(-size * 0.5, size), s.texture_albedo.get_rid(), false, s.modulate)
-	RenderingServer.canvas_item_set_instance_shader_parameter(item, &"at_fade", Vector4(g.origin.x, g.origin.y, g.origin.z, s.distance_fade_begin if s.distance_fade_enabled else -1.0))
-	RenderingServer.canvas_item_set_instance_shader_parameter(item, &"mix_len", Vector2(s.albedo_mix, maxf(s.distance_fade_length, 0.001)))
+	RenderingServer.canvas_item_add_mesh(item, mesh, Transform2D.IDENTITY, Color.WHITE, s.texture_albedo.get_rid())
+	_items[id] = [item, mesh]
 
 
 func _forget(id: int) -> void:
 	_due.erase(id)
-	var item: RID = _items.get(id, RID())
-	if item.is_valid():
-		RenderingServer.free_rid(item)
+	var held: Array = _items.get(id, [])
+	if not held.is_empty():
+		_free(held)
 		_items.erase(id)
 		_dirty = true
+
+
+func _free(held: Array) -> void:
+	RenderingServer.free_rid(held[0])
+	RenderingServer.free_rid(held[1])

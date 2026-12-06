@@ -131,7 +131,7 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	if mat.shader_override_enabled:  # the roads', streets' and fields' paint, drawn into the land's shader (W2)
 		paint = GroundPaint.new()
 		add_child(paint)
-		paint.attach(mat)
+		paint.attach(mat, terrain.height_at)
 	PerfTools.add("land3d.layers.drape", Time.get_ticks_usec() - t_l)
 	# Winter's snow colour on the land (ground.json winter.snow; the light pass, 38f9f33d: the blown whites in the
 	# square's stills were mostly the snow round it).
