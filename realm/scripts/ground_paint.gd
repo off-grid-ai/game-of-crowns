@@ -99,7 +99,6 @@ func attach(mat: Resource) -> void:
 	for l in LEVELS:
 		var vp := SubViewport.new()
 		vp.size = Vector2i(int(l[1]), int(l[1]))
-		vp.disable_3d = true
 		vp.transparent_bg = true
 		vp.use_hdr_2d = true  # linear colour, as decals blend
 		vp.world_2d = _world
