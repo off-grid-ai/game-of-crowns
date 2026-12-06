@@ -908,7 +908,10 @@ static func _dispatch() -> void:
 	if _queue.is_empty():
 		return  # nothing to send: no walk
 	var cores := OS.get_processor_count()
-	var most := cores * int(Data.num("ground", "nav.bake_at_once_per_core", 2)) if Kept.baking else maxi(int(Data.num("ground", "nav.at_once", 3)), cores)
+	# Play: half the cores at most (H1, G8). A bake per core filled every lane the pool gives our tasks, so the
+	# navigation server's own high-priority region and map builds that each landed bake starts found no idle worker
+	# and ran on the render thread while it waited (project.godot [threading]); half leaves lanes for the rest.
+	var most := cores * int(Data.num("ground", "nav.bake_at_once_per_core", 2)) if Kept.baking else maxi(int(Data.num("ground", "nav.at_once", 3)), cores / 2)
 	if _out >= most or _queue.is_empty():
 		return
 	var waiting := {}  # chunks whose ground is out being read: their jobs stay queued, the next nearest goes
