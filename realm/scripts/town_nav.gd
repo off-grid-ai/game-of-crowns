@@ -81,4 +81,9 @@ static func footprints(root: Node3D) -> Array:
 	return NavGround.all(root, NavWorld.terrain)
 
 
+## footprints() made ready off the frame (nav_ground.gd warm): awaited before a stage asks them many times.
+static func warm(root: Node3D) -> void:
+	await NavGround.warm(root, NavWorld.terrain)
+
+
 

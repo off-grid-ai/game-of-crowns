@@ -54,7 +54,10 @@ var _pieces := 0  # camp pieces holding their ground ("camp <id> <n>" claims, _s
 
 ## The camp pitched for a siege of the town at `town`: `middle` the angle its middle stands at, `line` where
 ## its companies stand (world units from the town), `colour` the besieger's, `count` the bridge's engines.
-func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, colour: Color, count: int, rng: RandomNumberGenerator, besieger := {}) -> void:
+## `pace` (the siege's _pace: true while it goes on) is awaited between the palisade's stakes, a scene each and made
+## hidden (works raises them season by season), so the slicing is never seen; what shows at once (tents, fires, wagons,
+## the parked carts and the engines) is still set down whole in one step (gate r6: scenes.play.siege 106 ms; ISSUES M14).
+func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, colour: Color, count: int, rng: RandomNumberGenerator, besieger := {}, pace := Callable()) -> void:
 	scenes = s
 	root = siege
 	at = town
@@ -65,7 +68,8 @@ func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, co
 	r = rng
 	name = "SiegeCamp"
 	root.add_child(self)
-	_palisade()
+	if not await _palisade(pace):
+		return
 	_stakes.sort_custom(func(x, y): return float(x[0]) < float(y[0]))
 	works(0)
 	_tents()
@@ -80,6 +84,13 @@ func pitch(s: Node, siege: Node3D, town: Vector3, middle: float, line: float, co
 	# least engines.least of them whatever Freeciv's companies hold (g37/g38 siege: one catapult against the wall).
 	for e in clampi(maxi(count, int(k.get("least", 1))), 1, angles.size()):
 		_engine(float(angles[e]), k)
+
+
+## Whether pitching goes on after `pace` (none: at once), and this camp is still standing.
+func _on(pace: Callable) -> bool:
+	if pace.is_valid() and not await pace.call():
+		return false
+	return is_instance_valid(self) and is_inside_tree()
 
 
 ## The besiegers' works after `seasons` of the siege (siege.json works; Total War's siege works, Age of Empires'
@@ -300,7 +311,7 @@ func _x_to_town(p: Vector3) -> float:
 # --- the camp ------------------------------------------------------------------
 
 ## Stakes and planking in front of the tents, along the camp line, with gaps where the companies go out.
-func _palisade() -> void:
+func _palisade(pace := Callable()) -> bool:
 	var k: Dictionary = Data.value("siege", "palisade", {})
 	var rad := camp_r + float(k.get("at", 0.35))
 	var w := float(k.get("width", 0.22))
@@ -313,6 +324,8 @@ func _palisade() -> void:
 	var i := 0
 	while a <= span:
 		if not gaps.any(func(g): return absf(a - float(g)) < half):
+			if not await _on(pace):
+				return false
 			var p := _arc(a, rad)
 			var t := Vector3(-sin(base + a), 0, cos(base + a))  # along the line
 			if scenes._footing(p) and _set_piece(p, Vector2(w * 0.5, float(k.get("depth", 0.06)) * 0.5), atan2(-t.z, t.x)):
@@ -327,6 +340,7 @@ func _palisade() -> void:
 				_stakes.append([absf(a), piece])
 		a += step
 		i += 1
+	return true
 
 
 ## Rows of tents in the house's canvas behind the palisade, each turned along its row.

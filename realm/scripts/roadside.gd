@@ -462,6 +462,7 @@ func _raise(s: Dictionary) -> void:
 		_sign(node, s, k["sign"], rng)
 	# What the site set down is in the way (ground.gd, read off it the towns' way); a bridge or a ford is crossed.
 	if not String(s["kind"]) in ["bridge", "ford"]:
+		await _pace()
 		var c: Vector2 = s["at"]
 		var reach := float(_d.get("site_reach", 5.0))
 		did["stands"] = Rect2(c.x - reach, c.y - reach, reach * 2.0, reach * 2.0)
@@ -815,21 +816,30 @@ func _hamlet(node: Node3D, s: Dictionary, k: Dictionary, rng: RandomNumberGenera
 		var tx: String = Countryside.field_ground(kind)
 		var yaw := ang + rng.randf_range(-0.2, 0.2)
 		f = Countryside.on_furrows(main.terrain, f, size)
-		# A length the bake never made is drawn on a worker meanwhile (W1: drawn on the main thread it was part of
-		# resume.roadside:raise's 145 ms frames, gate r6 pan 90 s, battle 95.8 s).
+		# A field is three pieces on the pot, not one: its ground painted, the land ploughed under it, its crop sown
+		# (gate r6: resume.roadside:raise 144 ms, a hamlet's field laid whole in a lap; ISSUES T16). A length the bake
+		# never made is drawn on a worker meanwhile (W1: drawn on the main thread it was part of those frames).
 		var ftex: Texture2D = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
 		while ftex == null and main.terrain.tiled_drawing(tx, roundi(size.x * 1.5), roundi(size.y * 1.5)):
 			await PerfTools.next_frame(&"roadside:raise")
 			ftex = main.terrain.tiled_soon(tx, roundi(size.x * 1.5), roundi(size.y * 1.5))
 		if not is_instance_valid(node):
 			return
+		var p0 := Time.get_ticks_usec()
 		var crop: Decal = main.terrain.paint(node, ftex, Vector3(f.x, main.terrain.height_at(f.x, f.z), f.z), size, yaw)
+		PerfTools.add("roadside.field.paint", Time.get_ticks_usec() - p0)
 		if main.terrain.land3d and main.terrain.land3d.land:
+			await _pace()
+			p0 = Time.get_ticks_usec()
 			Countryside.plough(main.terrain, f, size, yaw)
+			PerfTools.add("roadside.field.plough", Time.get_ticks_usec() - p0)
 			(_did["ploughs"] as Array).append([f, size, yaw])
 			crop.albedo_mix = Countryside.FIELD_MIX
 		Countryside.mark_field(crop, kind, f)
+		await _pace()
+		p0 = Time.get_ticks_usec()
 		Countryside.sow(node, main.terrain, Vector3.ZERO, Countryside.crop_for(kind, rng), f, size, yaw, rng)
+		PerfTools.add("roadside.field.sow", Time.get_ticks_usec() - p0)
 		fields.append(f)
 	s["fields"] = fields
 	if bool(k.get("track", true)):

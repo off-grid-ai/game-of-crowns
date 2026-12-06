@@ -318,17 +318,28 @@ static func remake(life: Node3D, root: Node3D, tl: Object, pace: Callable) -> vo
 		if not is_instance_valid(life):
 			return
 		_body_for(stub as Node3D, tl)
+	# The rest a node at a time on `pace` too: two whole-Life walks in one step (every particle lit, every group and
+	# meta turned back) held a frame after the last body (gate r6: life.kept 233 ms in towns.read; ISSUES T10).
 	for n in _under(life, []):
-		if n is CPUParticles3D and n.has_meta("_gpu"):
-			var lit: Array = n.get_meta("_gpu")
-			var parent: Node = n.get_parent()
-			var at: int = n.get_index()
-			parent.remove_child(n)
-			var gpu := Particles.to_gpu(n as CPUParticles3D, float(lit[1]) if float(lit[1]) > 0.0 else Particles.FAR)
-			gpu.emitting = bool(lit[0])
-			parent.add_child(gpu)
-			parent.move_child(gpu, at)
+		if not is_instance_valid(n) or not (n is CPUParticles3D and n.has_meta("_gpu")):
+			continue
+		await pace.call()
+		if not is_instance_valid(life):
+			return
+		var lit: Array = n.get_meta("_gpu")
+		var parent: Node = n.get_parent()
+		var at: int = n.get_index()
+		parent.remove_child(n)
+		var gpu := Particles.to_gpu(n as CPUParticles3D, float(lit[1]) if float(lit[1]) > 0.0 else Particles.FAR)
+		gpu.emitting = bool(lit[0])
+		parent.add_child(gpu)
+		parent.move_child(gpu, at)
 	for n in [life] + _under(life, []):
+		await pace.call()
+		if not is_instance_valid(life):
+			return
+		if not is_instance_valid(n):
+			continue
 		for g in n.get_meta("_groups", PackedStringArray()):
 			n.add_to_group(g)
 		if n.has_meta("_groups"):

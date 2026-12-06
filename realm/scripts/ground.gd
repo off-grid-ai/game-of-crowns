@@ -1381,6 +1381,11 @@ static func _add_shapes(body: RID, shapes: Array, on: bool) -> bool:
 	o[2] = (o[2] as Rect2).merge(_shapes_bounds(shapes))
 	_changed_at(body)  # and where it stands now
 	_index(body, had + shapes)
+	# Out of the space while its shapes are added, as _fill does: each shape added to a body standing in the space made
+	# Jolt build its compound again, so a square's bin gaining a Life's stalls, props and benches one piece at a time
+	# rebuilt a compound of hundreds of shapes per shape (the physics steps of 136-207 ms as towns arrived, gate r6
+	# towns.read; ISSUES T22). Built once now, when it stands in the space again.
+	PhysicsServer3D.body_set_space(body, RID())
 	for sh: Array in shapes:
 		PhysicsServer3D.body_add_shape(body, sh[1], sh[0])
 	PhysicsServer3D.body_set_space(body, _space if on else RID())

@@ -119,7 +119,9 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	if not await _pace(root):
 		return
 	var camp: Node3D = SiegeCamp.new()
-	camp.pitch(stage, root, at, base, camp_r, foe_col, engines, r, foe)
+	await camp.pitch(stage, root, at, base, camp_r, foe_col, engines, r, foe, _pace.bind(root))
+	if not is_instance_valid(root) or not root.is_inside_tree() or not is_instance_valid(camp):
+		return
 	camp.works(seasons)
 	sieges[id]["camp"] = camp
 	if not await _pace(root):
