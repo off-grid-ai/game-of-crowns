@@ -1,0 +1,35 @@
+From 2105cdee2717f74d876946c93e613c92a2d1ac8c Mon Sep 17 00:00:00 2001
+From: cpl-s-matsuyama <26297239+cpl-s-matsuyama@users.noreply.github.com>
+Date: Tue, 18 Aug 2026 16:24:38 +0900
+Subject: [PATCH 4/4] Fix use-after-free by reordering members
+
+Since the `function` holds a raw pointer to `script`,
+reorder the members so that `function` is freed first to prevent
+a use-after-free from occurring upon destruction.
+
+(cherry picked from commit 83ae7c94eff190e563acb1df6e241ec70e3da278)
+Backport of godotengine/godot#122533.
+---
+ modules/gdscript/gdscript_lambda_callable.h | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/modules/gdscript/gdscript_lambda_callable.h b/modules/gdscript/gdscript_lambda_callable.h
+index a4e0c95..f2e283f 100644
+--- a/modules/gdscript/gdscript_lambda_callable.h
++++ b/modules/gdscript/gdscript_lambda_callable.h
+@@ -41,8 +41,11 @@ class GDScriptFunction;
+ class GDScriptInstance;
+ 
+ class GDScriptLambdaCallable : public CallableCustom {
+-	GDScript::UpdatableFuncPtr function;
++	// `script` must have a longer lifetime than `function`.
++	// `~UpdatableFuncPtr()` locks the GDScript mutex it points to via a raw pointer.
++	// As members are destroyed in reverse order of declaration, the reference must be declared first.
+ 	Ref<GDScript> script;
++	GDScript::UpdatableFuncPtr function;
+ 	uint32_t h;
+ 
+ 	Vector<Variant> captures;
+-- 
+2.53.0
+

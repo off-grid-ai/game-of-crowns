@@ -1,7 +1,7 @@
 From dd250cf1fca917ad8665c3911443766000164345 Mon Sep 17 00:00:00 2001
 From: alichherawalla <mohammed.ali.chherawalla@gmail.com>
 Date: Sun, 6 Dec 2026 14:28:09 +0530
-Subject: [PATCH 3/3] Make the visibility notifier RID owners thread-safe
+Subject: [PATCH 3/4] Make the visibility notifier RID owners thread-safe
 
 `RenderingServer::visibility_notifier_create()` is a FUNCRIDSPLIT call,
 so `visibility_notifier_allocate()` runs on the calling thread. The

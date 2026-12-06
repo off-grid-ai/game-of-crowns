@@ -1,4 +1,4 @@
-# The game's engine: Godot 4.7.2 with three thread-safety fixes
+# The game's engine: Godot 4.7.2 with four memory-safety fixes
 
 Status: **WIP**. The patch and the ASan proof are done. The release builds and the 10-run headless suite are still
 running, and the sections marked *pending* get filled in when they finish. The game still runs stock 4.7.2. Nothing has
@@ -9,15 +9,16 @@ play").
 
 ## What the patch is
 
-The source is `~/wednesday/goc-engine` on the Linux workstation, branch `goc/4.7.2-patched`, three commits on top of
+The source is `~/wednesday/goc-engine` on the Linux workstation, branch `goc/4.7.2-patched`, four commits on top of
 `4.7.2-stable` (ed1daf0bf). The same commits are in `docs/perf/engine-patches/` as `git format-patch` files, so the
-patch can be read and rebuilt without that tree. Altogether it changes 8 lines in 6 headers.
+patch can be read and rebuilt without that tree. Altogether it changes 12 lines in 7 headers.
 
 | # | Commit | Files | What changes |
 |---|---|---|---|
 | 1 | `19cbefd` Make the raycast occluder RID owner thread-safe | modules/raycast/raycast_occlusion_cull.h:159 | `RID_PtrOwner<Occluder>` becomes `RID_PtrOwner<Occluder, true>` |
 | 2 | `b3b3487` Make RID_Owners threadsafe in the Dummy Renderer (Clay John) | servers/rendering/dummy/storage/{material,mesh,texture}_storage.h | the dummy renderer's shader, material, mesh, multimesh and texture owners become thread-safe. Cherry-picked from upstream 5a4e2e8f18, PR godotengine/godot#121958, which fixes #121949 |
 | 3 | `dd250cf` Make the visibility notifier RID owners thread-safe | servers/rendering/renderer_rd/storage_rd/utilities.h:53, drivers/gles3/storage/utilities.h:57 | `RID_Owner<VisibilityNotifier>` becomes `RID_Owner<VisibilityNotifier, true>` on both renderers |
+| 4 | `2105cde` Fix use-after-free by reordering members (cpl-s-matsuyama) | modules/gdscript/gdscript_lambda_callable.h | `Ref<GDScript> script` is declared before `UpdatableFuncPtr function`, so the script outlives the function pointer that locks its mutex. Cherry-picked from upstream 83ae7c94ef, PR godotengine/godot#122533 |
 
 ### Why
 
@@ -32,6 +33,14 @@ whole hunt.
 
 A thread-safe owner takes its mutex only on allocate and free. `get_or_null()` stays lock-free (it uses an atomic load),
 so the culling reads made every frame cost the same.
+
+Why commit 4: with only commits 1 to 3, the race is gone, but field_clash_probe under ASan then reached its quit and
+aborted there (2 of 3 runs) on the *other* engine bug from CRASH_REPORT.md part 1. A GDScript lambda still held in a
+static at teardown (`GDScript::clear` ← `GDScriptLanguage::finish`, main.cpp:5270) frees its script before
+`~UpdatableFuncPtr` (gdscript.cpp:1406) unlocks the script's mutex, which is a heap-use-after-free in
+`List<UpdatableFuncPtr*>::Element::erase` (list.h:133). The game side fixed this for caches (cache.gd), and
+CRASH_REPORT names upstream 83ae7c94ef as "the cleanest end to it". Logs: ~/goc-engine-out/proof/clash-asan-patched-{1,3}.
+The fix is a member reorder with no behaviour change, already on upstream master.
 
 ### The audit: every RID owner a worker thread can allocate from
 
@@ -73,8 +82,8 @@ textures, skies, environments), nodes instantiated off the tree, physics shapes,
 
 | What | Path | Version |
 |---|---|---|
-| ASan editor (debugging only) | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64.san | 4.7.2.stable.goc.dd250cf1f |
-| Release editor | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64 (and .debugsymbols) | 4.7.2.stable.goc.dd250cf1f |
+| ASan editor (debugging only) | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64.san | 4.7.2.stable.goc.2105cdee2 |
+| Release editor | ~/wednesday/goc-engine/bin/godot.linuxbsd.editor.x86_64 (and .debugsymbols) | 4.7.2.stable.goc.2105cdee2 |
 | Linux release export template | ~/wednesday/goc-engine/bin/godot.linuxbsd.template_release.x86_64 (and .debugsymbols) | same |
 | Installed alongside stock | the editor at ~/.local/opt/godot-goc/godot.linuxbsd.editor.x86_64, linked as **~/.local/bin/godot-goc**; the template at ~/.local/opt/godot-goc/templates/linux_release.x86_64, with version.txt; checksums in ~/.local/opt/godot-goc/SHA256SUMS | same |
 
