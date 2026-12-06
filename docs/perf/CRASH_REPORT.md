@@ -107,3 +107,137 @@ cache.gd already said "No lambdas kept in statics: one outliving its script cras
 
 Status: heap crash at quit fixed and committed on fix/heap-crash (370d91cb). Not pushed.
 Proof: 20/20 headless mechanics runs clean, ASan clean; the played-battle abort is still unexplained.
+
+
+# Battle crash during play (fix/battle-crash, from main 99013177)
+
+This is the in-play `double free or corruption (!prev)` / `realloc(): invalid old size` crash. It is a different crash
+from the quit-time one above.
+
+## Root cause
+
+Several threads allocate RIDs at once from engine RID owners that are not thread-safe.
+
+- Under the thread-safe render server (thread_model 2), `*_create()` runs the `_allocate` half on the *calling*
+  thread (servers/server_wrap_mt_common.h:58, FUNCRIDSPLIT). The RID owner behind it therefore has to be thread-safe.
+- `RaycastOcclusionCull::occluder_owner` is `RID_PtrOwner<Occluder>`, and its THREAD_SAFE parameter is false
+  (modules/raycast/raycast_occlusion_cull.h:159). That is true in 4.7.2 and still on upstream master.
+- Every `Occluder3D` (here `ArrayOccluder3D`) calls `occluder_create()` in its constructor
+  (scene/3d/occluder_instance_3d.cpp:138).
+- `RID_Alloc::_allocate_rid` (core/templates/rid_owner.h:130-141) grows `chunks` and `free_list_chunks` with
+  `memrealloc` and has no lock. Two threads growing it at once give exactly the two aborts seen in play:
+  `realloc(): invalid old size` and `double free or corruption`.
+- **Who allocates off the main thread.** Jobs' loader threads (realm/scripts/jobs.gd `_ld_loop`, LOADERS from
+  data/jobs.json, 3 threads) call `ResourceLoader.load` on kept town and realm-chunk scenes.
+  - 18 of 31 baked towns and the realm's woods_far chunks carry `ArrayOccluder3D` sub-resources, which
+    realm/scripts/occluders.gd `land()` and towns.gd `_occlude` put there.
+  - At the same time, the main thread builds occluders of its own: Occluders.land in realm_chunks.gd `_regraded`,
+    and towns.gd `_occlude`.
+- **Headless.** The same class hits the dummy renderer. Its `RID_Owner<DummyMesh/DummyMultiMesh/...>` owners are not
+  thread-safe in 4.7.2, so any mesh loaded on a loader thread races. Upstream fixed this in 5a4e2e8 ("Make RID_Owners
+  threadsafe in the Dummy Renderer").
+
+## Evidence
+
+- **Drawn play, gdb on the ASan build** (/tmp/goc-battlecrash/run6). `Occluder3D::Occluder3D` was constructed 6 times
+  off the main thread, on threads 56/57/58 (Jobs' three loaders), through `ResourceLoader::load` ←
+  `CoreBind::ResourceLoader::load` ← GDScript ← `CoreBind::Thread::_start_func`.
+- **Engine only, no game code** (`occ_race.gd`): four threads construct `ArrayOccluder3D` in a loop. ASan stops at
+  once with a heap-use-after-free:
+  - where: `RID_Alloc<RaycastOcclusionCull::Occluder*, false>::_allocate_rid` (rid_owner.h:130)
+  - called from: `RaycastOcclusionCull::occluder_allocate` (raycast_occlusion_cull.cpp:199) ← `occluder_create`
+    (rendering_server_default.h:722) ← `Occluder3D::Occluder3D` (occluder_instance_3d.cpp:138)
+  - freed by: the `realloc` in another thread's `_allocate_rid`
+
+  The control, `occ_main.gd`, builds 300,000 occluders on the main thread only (thread_model 2, drawn, ASan) and
+  stays clean. One allocating thread is safe; several are not.
+- **Headless field_clash_probe on plain main** (/tmp/goc-battlecrash/clash-asan1/asan.3220045). ASan reports a
+  heap-use-after-free:
+  - where: `RID_Alloc<RendererDummy::MeshStorage::DummyMultiMesh,false>::_allocate_rid` (rid_owner.h:141)
+  - from: `MultiMesh::MultiMesh()` inside `ResourceLoaderBinary::load`, on a Jobs loader thread
+  - freed by: the `realloc` on another loader thread
+
+  The stock binary gives exit 134 and signal 11 (clash-stock1).
+- **Drawn ASan play runs did not abort.** run3, run4 and run5 (run5 is a full allied battle plus a played Crown vs
+  raiders battle) each ran about 25 to 28 minutes clean. The race depends on timing, which matches Mac's crash
+  appearing only after long play.
+
+## The two leads from the towns suite
+
+1. **chunks_active_probe abort at quit, and roads_order_probe.** These are the same class: chunk and town scenes
+   loaded on Jobs' loader threads race the dummy renderer's mesh owners (headless) and the occluder owner.
+   realm_chunks `_make` instantiating on workers is not the problem. The allocation happens earlier, inside
+   `ResourceLoader.load` on the loader thread.
+2. **"/root: The caller thread can't call propagate_notification()" then signal 11** (suite_main/town_ground_probe.log:929).
+   No game code touches the tree here. The crash handler raises that error after the fact:
+   - crash_handler_linuxbsd.cpp:109 calls `get_main_loop()->notification(NOTIFICATION_CRASH)` on the thread that
+     crashed;
+   - SceneTree::_notification passes it to `get_root()->propagate_notification`;
+   - node.cpp:2578 `ERR_THREAD_GUARD` refuses the call because that thread is a worker.
+
+   The real fault is the SIGSEGV on the worker before it. The backtrace begins at a thread start, not at main. The
+   ASan run above names it: a dummy RID owner race.
+
+   gdb on `Node::propagate_notification if $_thread != 1` found no tree access from a worker in town_ground_probe
+   (/tmp/goc-battlecrash/tg1.log).
+
+Both leads come from the same root cause as the battle double free. The headless form hits the dummy owners. The
+drawn form hits the occluder owner.
+
+## Fix: proposal, not done
+
+Under the hard rules this is not done. Each correct fix needs either a re-bake of every kept scene or a custom engine
+build, and both are Mac's call. "The tree is touched only on the main thread through Jobs" does not cover this crash:
+the race happens inside `ResourceLoader.load` on Jobs' loader threads, before anything reaches the tree. Serialising
+the loaders, or using a single loader, would only mask it, because the main thread still allocates occluders while
+loads run.
+
+**A. Engine (smallest, fixes the whole class).** Build a Godot 4.7.2 with:
+
+- `RID_PtrOwner<Occluder, true> occluder_owner;` (modules/raycast/raycast_occlusion_cull.h:159). This is a one-word
+  change. Upstream it too.
+- A backport of 5a4e2e8 for the dummy renderer, which is headless only.
+
+| | |
+|---|---|
+| Files | the engine only, no game change |
+| Risk | low; the owner gains a mutex on create/free, and occluders are created rarely |
+| Cost | the game ships a custom engine build |
+| Verify | `occ_race.gd` and field_clash_probe under ASan go from abort to clean; 10 headless suite runs clean |
+
+**B. Game (no custom engine) at the owners Kept + Occluders.**
+
+- Kept scenes stop carrying `Occluder3D` resources. Occluders.land and towns `_occlude` store the box or array data as
+  metadata on the OccluderInstance3D, and Occluders builds the `ArrayOccluder3D` on the main thread when the node
+  goes into the tree (Jobs `then` / a ticket's `done()`).
+- Guard for the class:
+  - `Kept.keep` push_errors on any scene that carries an `Occluder3D`;
+  - a probe loads every baked town and realm file and FAILs if any OccluderInstance3D has an occluder resource.
+- Proof the guard works: put one occluder back into a kept scene and show the probe FAILs.
+
+| | |
+|---|---|
+| Files | realm/scripts/occluders.gd, towns.gd (`_occlude`), kept.gd, realm_chunks.gd (apply), one new probe in realm/tools |
+| Cost | a full re-bake: the kept.gd `code()` fingerprint changes, so every town and chunk is baked again through bake.sh |
+| Risk | medium; occluders appear one frame later, and the bake takes time on the shared box |
+| Limit | headless runs still race the dummy mesh owners for every mesh loaded on a loader; only A fixes that |
+
+Recommendation: A, plus upstream PRs for the occluder owner. B only if a custom engine is ruled out.
+
+## Repro files
+
+- /tmp/goc-battlecrash/empty/occ_race.gd (headless, about 1 s to abort under ASan)
+- /tmp/goc-battlecrash/occ_tm2/occ_main.gd (control, main thread only)
+- /tmp/goc-battlecrash/clash.sh (field_clash_probe headless)
+- /tmp/goc-battlecrash/occ_gdb.cmd (catches `Occluder3D` built off the main thread)
+
+The ASan drawn runs need `ASAN_OPTIONS=protect_shadow_gap=0` (NVIDIA Vulkan). They also need occlusion culling off
+in an untracked realm/override.cfg, because embree's `checkPadding16` over-reads Godot's unpadded occluder vertex
+buffer (raycast_occlusion_cull.cpp:468). That over-read is benign and engine-side, but ASan stops on it first.
+
+## Open
+
+- No fix committed (see the proposal above).
+- Mac's played-battle crash was not reproduced end to end under ASan. The occluder race is the cause by mechanism and
+  the engine repro, not by a captured in-play backtrace.
+- realm/override.cfg in the worktree is for the hunt only. It is untracked and not committed.
