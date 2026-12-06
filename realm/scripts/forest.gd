@@ -9,6 +9,7 @@ const PerfTools := preload("res://scripts/perf_tools.gd")
 const Units := preload("res://scripts/world_units.gd")  # the world's one scale (Units.M)
 const Real := preload("res://scripts/realistic.gd")  # the asset catalogue (realm/data/assets.json)
 const Data := preload("res://scripts/data.gd")
+const LeafMaterial := preload("res://scripts/leaf_material.gd")  # the leaves, their season as shader parameters
 const ViewTier := preload("res://scripts/view_tier.gd")  # the one frame budget (spend_ok)
 ## The kit's kinds, from data alone (the pickers run before any mesh loads):
 ## [file, scale on its true height, role] per kind, and role -> [first kind, count]: a role is a list of models.
@@ -563,6 +564,9 @@ static func impostor(path: String, far: Mesh) -> Mesh:
 ## (data/assets.json woods.kit.seasons, by model file) carries that instead, so a wood turns as a mix: mostly deep
 ## green, some ochre and amber (art target 01-town). The trunk's material is left as it is. Any other material passes.
 ## The one marker of leaves: the woods here, the ground cover in vegetation.gd.
+## The leaves are drawn by leaf_material.gd (proposal 15, Mac 2026-12-06): the same leaf as the painted
+## StandardMaterial3D with the season's turn as a shader parameter, so a season writes parameters, never a texture, and
+## every leaf of the realm is one of six shaders (leaf_material.gd SHADERS).
 static func leaves(mat: Material, path: String, kind: String) -> Material:
 	var m := mat as BaseMaterial3D
 	if m != null and String(m.resource_name).begins_with("Bark"):
@@ -570,26 +574,7 @@ static func leaves(mat: Material, path: String, kind: String) -> Material:
 	if m == null or not is_leaf(m):
 		return mat
 	var c: BaseMaterial3D = m.duplicate()
-	c.set_meta("leaf", kind)
 	c.vertex_color_use_as_albedo = true  # a wood's tree carries its own shade (shade_at); a lone tree's is white
-	var tints: Dictionary = (Data.value("assets", "woods.kit.seasons", {}) as Dictionary).get(path.trim_prefix("res://assets/"), {})
-	var by := {}
-	for s in tints:
-		if s == "turn":
-			continue
-		var t: Array = tints[s]
-		by[s] = Color(float(t[0]), float(t[1]), float(t[2]))
-	c.set_meta("seasons", by)
-	c.set_meta("turns", tints.get("turn", {}))
-	c.set_meta("summer", c.albedo_color)
-	# The leaves' turn (g30 seasons: a multiply on deep green leaves stayed green in autumn): a colour mixed over the
-	# painted leaves by an amount, through the material's own detail layer (a flat colour and a flat mask, each a
-	# one-colour texture this material owns), so a crown goes amber or ochre and keeps some of its painted grain.
-	c.detail_enabled = true
-	c.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-	c.detail_albedo = _flat(Color.BLACK)
-	c.detail_mask = _flat(Color.BLACK)
-	set_turn(c, turn_of(c) if season != "" else Color(0, 0, 0, 0))
 	# The leaves' own cut-out, lower than the painted 0.5 (assets.json woods.kit.leaf_scissor): a leaf texture's alpha
 	# averages down as it shrinks with distance, so at 0.5 a crown thinned to bare twigs from the middle zoom (g35:
 	# the woods read as palms, trunks with a tuft). Bare in winter still raises it from here (scissor_of).
@@ -597,12 +582,30 @@ static func leaves(mat: Material, path: String, kind: String) -> Material:
 		c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	if c.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
 		c.alpha_scissor_threshold = Data.num("assets", "woods.kit.leaf_scissor", c.alpha_scissor_threshold)
-	c.set_meta("scissor", c.alpha_scissor_threshold)
-	c.alpha_scissor_threshold = scissor_of(c)  # made in winter: bare at once
+	var l := LeafMaterial.from_source(c) as LeafMaterial
+	if l == null:
+		return mat  # a leaf the leaf shaders can't draw (leaf_material.gd unsupported, an error printed): left as it was
+	l.set_meta("leaf", kind)
+	var tints: Dictionary = (Data.value("assets", "woods.kit.seasons", {}) as Dictionary).get(path.trim_prefix("res://assets/"), {})
+	var by := {}
+	for s in tints:
+		if s == "turn":
+			continue
+		var t: Array = tints[s]
+		by[s] = Color(float(t[0]), float(t[1]), float(t[2]))
+	l.set_meta("seasons", by)
+	l.set_meta("turns", tints.get("turn", {}))
+	l.set_meta("summer", l.albedo_color)
+	# The leaves' turn (g30 seasons: a multiply on deep green leaves stayed green in autumn): a colour mixed over the
+	# painted leaves by an amount (leaf.gdshaderinc `turn`), so a crown goes amber or ochre and keeps some of its
+	# painted grain.
+	set_turn(l, turn_of(l) if season != "" else Color(0, 0, 0, 0))
+	l.set_meta("scissor", l.alpha_scissor_threshold)
+	l.alpha_scissor_threshold = scissor_of(l)  # made in winter: bare at once
 	if season != "":
-		c.albedo_color = c.albedo_color * tint(c)  # made after the land turned (a town built later): in its season at once
-	marked.append(c)
-	return c
+		l.albedo_color = l.albedo_color * tint(l)  # made after the land turned (a town built later): in its season at once
+	marked.append(l)
+	return l
 
 
 ## A nature-set tree's bark (its Bark_* material) muted toward the land (assets.json woods.kit.bark, a multiply; g36
@@ -617,34 +620,17 @@ static func _bark(m: BaseMaterial3D) -> BaseMaterial3D:
 	return _barks[m]
 
 
-## A one-colour texture (a leaf material's turn colour or its mask), changed in place by set_turn.
-static func _flat(col: Color) -> GradientTexture2D:
-	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0])
-	g.colors = PackedColorArray([col])
-	var t := GradientTexture2D.new()
-	t.width = 4
-	t.height = 4
-	t.gradient = g
-	return t
-
-
-## A leaf material's turn now: rgb the colour, a how much of it lies over the painted leaves.
-## Each texture is 8 bits a channel: a turn that leaves both the same 8-bit colours redraws nothing (a gradient change
-## regenerates its texture image and replaces it on the render thread; the season's settle asked that of every leaf
-## material every frame, H4). The pixels drawn are the same either way.
-static var turn_writes := 0  # textures redrawn (tools/hidden_probe.gd counts them)
-static func set_turn(mat: BaseMaterial3D, turn: Color) -> void:
-	var drawn: Array = mat.get_meta("turn_px", [-1, -1])
-	var c := turn.clamp()  # the texels as GradientTexture2D writes them (Color.get_r8: rounded, clamped)
-	var px := [Color(c.r, c.g, c.b), Color(c.a, c.a, c.a)]
-	var tex := [mat.detail_albedo, mat.detail_mask]  # the turn's colour, and how much of it lies over the leaves
-	for k in 2:
-		if int(drawn[k]) != (px[k] as Color).to_rgba32():
-			drawn[k] = (px[k] as Color).to_rgba32()
-			(tex[k] as GradientTexture2D).gradient.set_color(0, px[k])
-			turn_writes += 1
-	mat.set_meta("turn_px", drawn)
+## A leaf material's turn now: rgb the colour, a how much of it lies over the painted leaves (leaf.gdshaderinc `turn`).
+## Held to 8 bits a channel, as the detail layer's one-colour textures held it before (proposal 15), so the leaves draw
+## the same colours, and a step of the season's settle that leaves the 8-bit turn where it was writes nothing (H4).
+static var turn_writes := 0  # turn parameters written (tools/hidden_probe.gd, tools/leaf_param_probe.gd count them)
+static func set_turn(mat: ShaderMaterial, turn: Color) -> void:
+	var c := turn.clamp()
+	var q := Color(c.r8 / 255.0, c.g8 / 255.0, c.b8 / 255.0, c.a8 / 255.0)
+	if mat.get_meta("turn_px", -1) != q.to_rgba32():
+		mat.set_meta("turn_px", q.to_rgba32())
+		mat.set_shader_parameter("turn", q)
+		turn_writes += 1
 	mat.set_meta("turn", turn)
 
 
@@ -661,9 +647,9 @@ static func turn_of(mat: Material) -> Color:
 ## bare: WC3's and AoE2's winter woods are branches against the snow): its cut-out threshold, raised from the painted
 ## leaves' own (meta "scissor") past every leaf texel's alpha, so the crown sheds from its ragged edges inward as it
 ## settles and the bark's branches stand bare. Leaves drawn without a cut-out keep theirs.
-static func scissor_of(mat: BaseMaterial3D) -> float:
+static func scissor_of(mat: LeafMaterial) -> float:
 	var own := float(mat.get_meta("scissor", mat.alpha_scissor_threshold))
-	if mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+	if not mat.cut:
 		return own
 	var b: Variant = ((Data.value("assets", "woods.kit.bare", {}) as Dictionary).get(season, {}) as Dictionary).get(String(mat.get_meta("leaf", "")), 0.0)
 	return lerpf(own, 1.01, clampf(float(b), 0.0, 1.0))
@@ -679,7 +665,7 @@ static func leaf_kind(path: String) -> String:
 
 ## Every leaf material leaves() has made (the woods, the ground cover, the towns' and orchards' trees): the one list
 ## terrain.gd's season pass turns (g28 seasons: the towns' trees, never marked, stayed summer green in autumn).
-static var marked: Array[BaseMaterial3D] = []
+static var marked: Array[LeafMaterial] = []
 ## The season the leaves stand in and its tints by kind (terrain.gd set_season: its SEASONS row), for leaves made after it.
 static var season := ""
 static var row := {}
