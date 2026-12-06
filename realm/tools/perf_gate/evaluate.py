@@ -35,8 +35,22 @@ def play_metrics(header, rows):
     time, in %, spent in frames of 16.7 ms or less). Frames before the realm is first drawn (title, loading) are left
     out: they are fast and hid steady slowness in the run's median."""
     col = {name: i for i, name in enumerate(header)}
+    # Play starts once the realm has begun loading (the first frame with a load stage) and is then on screen. The title
+    # draws over PLAY_DRAWS on its first frame, so a draws-only start counted ~28,000 title frames at ~1 ms into the
+    # median (2026-12-06: battle p50 read 1.3 ms; in play it is 12.0 ms).
+    begun = 0
+    if "stage" in col:
+        for i, cols in enumerate(rows):
+            try:
+                if cols[col["stage"]].strip():
+                    begun = i
+                    break
+            except IndexError:
+                continue
     start = None
     for i, cols in enumerate(rows):
+        if i < begun:
+            continue
         try:
             if int(cols[col["draws"]]) >= PLAY_DRAWS:
                 start = i
