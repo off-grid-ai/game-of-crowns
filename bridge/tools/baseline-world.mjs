@@ -51,11 +51,18 @@ setTimeout(() => {
   }, 250);
 }, 4000);
 
+// Each town's famine as view.js serves it from the save (Freeciv's had_famine): a starving town's land lies fallow
+// (realm land_use.gd plan), so the bake lays the opening's fields as a new reign sees them.
+export function withFamine(world, detail) {
+  return { ...world, cities: world.cities.map((c) => ({ ...c, famine: Boolean(detail?.cities?.[c.id]?.hadFamine) })) };
+}
+
 // The baseline's /world as a new reign's first sync serves it (served-world.mjs: one rule with a saved chronicle's), with
 // the save's owners, worked and tilled maps as view.js serves them (savefile.js extractDetail): the bake lays the land the
 // towns work from them (realm land_use.gd), as play does.
 function served(world) {
   if (!fs.existsSync(path.join(BASE, "characters"))) return;
-  const { owners, worked, tilled } = extractDetail(readSave(save));
-  fs.writeFileSync(path.join(STATE, "world_served.json"), JSON.stringify({ ...servedWorld(world, path.join(BASE, "characters"), { fill: true }), owners, worked, tilled }));
+  const detail = extractDetail(readSave(save));
+  const { owners, worked, tilled } = detail;
+  fs.writeFileSync(path.join(STATE, "world_served.json"), JSON.stringify(withFamine({ ...servedWorld(world, path.join(BASE, "characters"), { fill: true }), owners, worked, tilled }, detail)));
 }

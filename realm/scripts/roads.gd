@@ -409,7 +409,6 @@ func _read_painted(job: Array) -> void:
 	var fresh_at := _painted.size()
 	for st in made["stretches"]:
 		_painted.append([st[0], st[1], st[2], st[3], own, st[4]])
-	(terrain.get("_painted") as Array).append_array(made["decals"])  # under winter's snow with the rest (terrain.gd paint_snow)
 	PerfTools.add("roads.read_back", Time.get_ticks_usec() - t0)
 	for d in _stone_discs.duplicate():  # a town paved since the bake (or never in it): trimmed as a live road is
 		if not ViewTier.spend_ok(&"roads"):
@@ -443,14 +442,12 @@ func _take_apart(scene: PackedScene, made: Dictionary) -> void:
 	if own == null:
 		return
 	var stretches: Array = []
-	var decals: Array = []
 	for st in own.get_meta("stretches", []):
 		var ds: Array = []
 		for nm in st[4]:
 			var d := own.get_node_or_null(NodePath(String(nm)))
 			if d:
 				ds.append(d)
-		decals.append_array(ds)
 		stretches.append([st[0], st[1], st[2], st[3], ds])
 	var parts: Array = own.get_children()
 	for c in parts:
@@ -460,7 +457,6 @@ func _take_apart(scene: PackedScene, made: Dictionary) -> void:
 	made["parts"] = parts
 	made["beds"] = own.get_meta("beds", [])
 	made["stretches"] = stretches
-	made["decals"] = decals
 
 
 ## A painting taken apart and no longer wanted: its node and every part not yet put back freed.

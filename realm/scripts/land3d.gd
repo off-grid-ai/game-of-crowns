@@ -128,6 +128,10 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	PerfTools.add("land3d.layers.material", Time.get_ticks_usec() - t_l)
 	t_l = Time.get_ticks_usec()
 	_drape_atlas(mat, terrain)
+	if mat.shader_override_enabled:  # the roads', streets' and fields' paint, drawn into the land's shader (W2)
+		paint = GroundPaint.new()
+		add_child(paint)
+		paint.attach(mat, terrain.height_at)
 	PerfTools.add("land3d.layers.drape", Time.get_ticks_usec() - t_l)
 	# Winter's snow colour on the land (ground.json winter.snow; the light pass, 38f9f33d: the blown whites in the
 	# square's stills were mostly the snow round it).
@@ -140,6 +144,7 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 	var high: Array = Data.value("ground", "winter.high", [2.5, 6.0])
 	mat.set_shader_param("snow_high", Vector2(float(high[0]), float(high[1])))
 	mat.set_shader_param("snow_trod", Data.num("ground", "winter.trod", 0.6))
+	mat.set_shader_param("snow_field", Data.num("ground", "winter.field", 0.35))
 	# The shore stays bare in winter (ground.json beach.snow: [none below, whole from], heights in game units).
 	var shore: Array = Data.value("ground", "beach.snow", [-1.0, -1.0])
 	mat.set_shader_param("snow_shore", Vector2(float(shore[0]), float(shore[1])))
@@ -158,11 +163,12 @@ func build(terrain: Node3D, ground_layer: int) -> void:
 		land.vertex_spacing = 1.0 / terrain.land_per_unit
 		# The ground's layers come from 1.2 million samples: worked out once for this land (on a background thread) and
 		# kept (kept.gd 'land': the bake's copy ships), so a launch reads them back (build once, load only).
-		# The starting towns' worn ground laid over them as the bake kept it (town_ground.gd), never painted again.
+		# The starting towns' worn ground laid over them as the bake kept it (town_ground.gd), never painted again; then
+		# the starting fields' ploughed soil (field_ground.gd), never ploughed again.
 		var at := control_path(terrain)
 		var key := String(terrain.land_key())
 		var out := [null]
-		var task := preload("res://scripts/perf_tools.gd").task("land3d", func(): out[0] = preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain)))
+		var task := preload("res://scripts/perf_tools.gd").task("land3d", func(): out[0] = FieldGround.lay_control(key, preload("res://scripts/town_ground.gd").lay_control(key, _control_kept(at, terrain))))
 		while not WorkerThreadPool.is_task_completed(task):
 			await PerfTools.next_frame(&"land3d:140")
 		WorkerThreadPool.wait_for_task_completion(task)
@@ -391,7 +397,7 @@ func _set_snow(v: float) -> void:
 ## docs and its maintainer say to build on the shader). One even cover over
 ## all ground that faces up, from Terrain3D's own values: none on cliffs
 ## (w_normal), thinner on the town's trodden earth and ploughed fields (their
-## ids in the control map, MUD and FIELD) so the ruts and furrows show through
+## ids in the control map, MUD and FIELD, each its own share) so the ruts and furrows show through
 ## as in Manor Lords, filling the ground's hollows first as it settles
 ## (the texture's height), and soft and matte where it lies.
 const SNOW_UNIFORMS := """
@@ -402,6 +408,7 @@ uniform float snow_patch = 0.0;  // ground.json winter: patch, patch_scale, high
 uniform float snow_patch_scale = 0.12;
 uniform vec2 snow_high = vec2(2.5, 6.0);
 uniform float snow_trod = 0.6;
+uniform float snow_field = 0.35;  // ground.json winter.field: ploughed soil's own thinning (its furrows show; the drift lies)
 uniform vec3 snow_col : source_color = vec3(0.84, 0.86, 0.91);
 uniform vec2 snow_shore = vec2(-1.0, -1.0);  // no snow below x, whole from y (game units of height; ground.json beach.snow)
 uniform float rough_floor = 0.72;  // the dry land is matte: rock and grass never shinier than this
@@ -422,17 +429,20 @@ const SNOW_COVER := """
 		// The trodden share, from Terrain3D's own blend over all four corners of the
 		// cell (each corner's two ids by their weights), so the cover thins smoothly
 		// toward a road instead of stepping where one corner's id changes.
+		// The town's trodden earth (MUD) and the ploughed fields (FIELD) apart: the streets go dark, a field keeps its
+		// drift with the furrows showing (2026-12-06: fields counted as trodden left every winter field bare).
 		float trod = 0.0;
+		float tilled = 0.0;
 		for (int i = 0; i < 4; i++) {
-			trod += (texture_ids[i].x == %d || texture_ids[i].x == %d ? weights_id_0[i] : 0.0)
-				+ (texture_ids[i].y == %d || texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
+			trod += (texture_ids[i].x == %d ? weights_id_0[i] : 0.0) + (texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
+			tilled += (texture_ids[i].x == %d ? weights_id_0[i] : 0.0) + (texture_ids[i].y == %d ? weights_id_1[i] : 0.0);
 		}
 		// A mild winter: snow in broad patches (a slow world-space field, so it lies in some hollows and fields
 		// and not others), whole on the high ground, thin on the trodden earth.
 		float ps = snow_patch_scale;
 		float field = 0.5 + 0.5 * sin(v_vertex.x * ps + sin(v_vertex.z * ps * 0.7) * 2.1) * sin(v_vertex.z * ps * 1.3 + v_vertex.x * ps * 0.4);
 		float lies = max(mix(1.0, smoothstep(0.3, 0.7, field), snow_patch), smoothstep(snow_high.x, snow_high.y, v_vertex.y));
-		float depth = snow_cover * snow_up * lies * (1.0 - snow_trod * clamp(trod, 0.0, 1.0));
+		float depth = snow_cover * snow_up * lies * (1.0 - snow_trod * clamp(trod, 0.0, 1.0) - snow_field * clamp(tilled, 0.0, 1.0));
 		depth *= smoothstep(snow_shore.x, snow_shore.y, v_vertex.y);  // the tide-washed shore stays bare (g10 crossing: a beach white as snow)
 		float bump = mat.albedo_height.a;
 		snow_k = smoothstep(bump * 0.6, bump * 0.6 + 0.3, depth);
@@ -440,7 +450,7 @@ const SNOW_COVER := """
 		specular = mix(specular, 0.3, snow_k);
 		mat.normal_map_depth *= 1.0 - 0.55 * snow_k;
 	}
-""" % [MUD, FIELD, MUD, FIELD]
+""" % [MUD, MUD, FIELD, FIELD]
 ## The land's scars (terrain.politics.set_marks) in the same shader: burnt earth where
 ## men died or a town burned, ash grey-brown and charred darker at its frayed
 ## edge, broken up by the ground's own texture (its height), fading with the
@@ -487,6 +497,36 @@ const WET_GROUND := """
 const SNOW_ALBEDO := "\n\tfloat snow_lum = dot(ALBEDO, vec3(0.299, 0.587, 0.114));\n\tfloat snow_drift = 0.5 + 0.5 * sin(v_vertex.x * 0.9 + sin(v_vertex.z * 0.7) * 1.7) * sin(v_vertex.z * 1.1 + v_vertex.x * 0.3);\n\tALBEDO = mix(ALBEDO, snow_col * (0.8 + 0.12 * mat.albedo_height.a + 0.08 * snow_drift) * mix(1.0, 0.75 + 0.5 * snow_lum, 0.35), snow_k * 0.94);"
 
 
+## The painted ground (ground_paint.gd, W2): the roads, streets, squares and fields that were ~1,000 Godot Decals a
+## town, read from the painter's clipmap (paint_tex: finest level first, each blending into the next over its last
+## paint_edge of span) and laid over the land as the decals were, one after another: ALBEDO * (1 - a) + rgb. Each
+## fades where the ground turns steep under it, as Decal.normal_fade did (ground.json paint.normal_fade, against the
+## land's own normal, which is what Godot's decals read).
+const GroundPaint := preload("res://scripts/ground_paint.gd")
+var paint: Node  # the painter (ground_paint.gd), made with the land's shader
+const PAINT_UNIFORMS := """
+uniform sampler2D paint_tex[3] : filter_linear, repeat_disable;
+uniform vec4 paint_rect[3];  // each level: xy its least world x/z, z 1 / its span
+uniform float paint_on = 0.0;
+uniform float paint_steep = 0.0;
+uniform float paint_edge = 0.08;
+"""
+const PAINT_ALBEDO := """
+	if (paint_on > 0.5) {
+		vec4 pc = vec4(0.0);
+		float pleft = 1.0;
+		for (int pi = 0; pi < 3; pi++) {
+			vec2 puv = (v_vertex.xz - paint_rect[pi].xy) * paint_rect[pi].z;
+			float pw = clamp(min(min(puv.x, puv.y), min(1.0 - puv.x, 1.0 - puv.y)) / paint_edge, 0.0, 1.0) * pleft;
+			pc += texture(paint_tex[pi], puv) * pw;
+			pleft -= pw;
+		}
+		float pf = paint_steep > 0.0 ? smoothstep(paint_steep, 1.0, w_normal.y * 0.5 + 0.5) : 1.0;
+		ALBEDO = ALBEDO * (1.0 - pc.a * pf) + pc.rgb * pf;
+	}
+"""
+
+
 ## The realm's atlas (assets/maps/atlas.png, Azgaar's map drawn from its own
 ## data by bridge/tools/make_atlas.sh) laid over the ground: Terrain3D's own
 ## shader, with one line added that blends toward the atlas by atlas_mix, which
@@ -501,14 +541,15 @@ func _drape_atlas(mat: Terrain3DMaterial, terrain: Node3D) -> void:
 	if sh == null or not sh.code.contains("varying vec3 v_vertex;"):
 		mat.shader_override_enabled = false
 		return
-	var code := sh.code.replace("varying vec3 v_vertex;", "varying vec3 v_vertex;\nuniform sampler2D atlas_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;\nuniform vec2 atlas_size = vec2(1.0);\nuniform float atlas_mix = 0.0;\n" + SNOW_UNIFORMS + REALM_UNIFORMS + SCAR_UNIFORMS)
+	var code := sh.code.replace("varying vec3 v_vertex;", "varying vec3 v_vertex;\nuniform sampler2D atlas_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;\nuniform vec2 atlas_size = vec2(1.0);\nuniform float atlas_mix = 0.0;\n" + SNOW_UNIFORMS + REALM_UNIFORMS + SCAR_UNIFORMS + PAINT_UNIFORMS)
 	# The snow, worked out where Terrain3D sets its roughness and specular, before it applies them.
 	code = code.replace("\t// Apply PBR", MATTE + SNOW_COVER + WET_GROUND + "\n\t// Apply PBR")
 	var at := code.find("ALBEDO = ")
 	var end := code.find("\n", at)
 	# The atlas under the snow, never over it: a summer-green painted map laid over the season turned winter's land
 	# green as the camera drew back (fps5, Mac: "in between I saw it turn green").
-	code = code.insert(end, SCAR_ALBEDO + "\n\tif (atlas_mix > 0.0) { ALBEDO = mix(ALBEDO, texture(atlas_tex, v_vertex.xz / atlas_size).rgb, atlas_mix); }" + SNOW_ALBEDO + REALM_WASH)
+	# The painted ground last of all, over everything the land drew (where Godot laid its decals: after the material).
+	code = code.insert(end, SCAR_ALBEDO + "\n\tif (atlas_mix > 0.0) { ALBEDO = mix(ALBEDO, texture(atlas_tex, v_vertex.xz / atlas_size).rgb, atlas_mix); }" + SNOW_ALBEDO + REALM_WASH + PAINT_ALBEDO)
 	var drape := Shader.new()
 	drape.code = code
 	mat.shader_override = drape
@@ -852,6 +893,9 @@ func paint_mud(at: Vector3, r: float, seed: int) -> void:
 static var _soil_feather: float = maxf(0.05, Data.num("land_use", "fields.soil_feather", 0.12))
 
 
+const FieldGround := preload("res://scripts/field_ground.gd")  # the starting fields' soil, kept by the bake, laid here with the land
+
+
 func paint_field(at: Vector3, size: Vector2, yaw: float) -> void:
 	var b := Basis(Vector3.UP, -yaw)
 	var step := land.vertex_spacing
@@ -865,6 +909,7 @@ func paint_field(at: Vector3, size: Vector2, yaw: float) -> void:
 			var l := b * (p - Vector3(at.x, 0.0, at.z))
 			var out := maxf(absf(l.x) - size.x * 0.5, absf(l.z) - size.y * 0.5)
 			if out < _soil_feather and land.data.has_regionp(p):  # off the land: nothing to plough
+				FieldGround.note(p, step)  # the ploughing tile's own soil, for the bake to keep (field_ground.gd)
 				land.data.set_control_auto(p, false)
 				land.data.set_control_overlay_id(p, FIELD)
 				land.data.set_control_blend(p, clampf(1.0 - out / _soil_feather, 0.0, 1.0) if out > 0.0 else 1.0)
