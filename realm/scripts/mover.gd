@@ -1020,7 +1020,7 @@ static func lapsed(lapse: float, asked: int) -> bool:
 ## The corner of its way a steering body at `at` makes for: a corner within `pass_r` of it is passed (a step of it,
 ## PASS_LEAST; a body on an arc, a horse, within its arc: it cannot turn tightly enough to touch every corner, it
 ## circled one for a whole ride, 21 rad by field_clash_probe). From corner `i`; returns the corner now.
-const PASS_LEAST := 0.03
+static var PASS_LEAST: float = _steer_num("pass_least", 0.03)  # army.json steer.pass_least
 static func passed(way: PackedVector3Array, i: int, at: Vector3, pass_r: float) -> int:
 	while i < way.size() - 1 and Vector2(way[i].x - at.x, way[i].z - at.z).length() < pass_r:
 		i += 1
