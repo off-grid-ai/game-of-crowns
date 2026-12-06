@@ -124,7 +124,7 @@ func route_to(to: Vector3, got: Callable) -> void:
 	_ask_to = to
 	_ask_got = got
 	_asked_s = 0.0
-	_drop(_ask)
+	forget(_ask)
 	_ask = _ask_route(body.global_position, to)
 	set_process(true)
 
@@ -166,15 +166,15 @@ func _kind() -> StringName:
 ## men asked one a cell step (ground.json nav.straight; Mac 2026-11-17, "fix the FPS"). Empty when the map must be
 ## asked. On the main thread (ground.gd is).
 func _quick(from: Vector3, to: Vector3) -> PackedVector3Array:
-	return _quick_on(_kind(), from, to)
+	return quick_on(_kind(), from, to)
 
 
 ## _quick for a body whose routes are asked of map `kind` (its _kind(): a Mover's, or a crowd's).
-static func _quick_on(kind: StringName, from: Vector3, to: Vector3) -> PackedVector3Array:
+static func quick_on(kind: StringName, from: Vector3, to: Vector3) -> PackedVector3Array:
 	if kind == NavWorld.WATER or Vector2(to.x - from.x, to.z - from.z).length() >= Data.num("ground", "nav.straight", 0.6):
 		return PackedVector3Array()
 	var ts := Time.get_ticks_usec() if PerfTools.probing else 0
-	var clear := _clear_leg_on(kind, from, to)
+	var clear := clear_leg_on(kind, from, to)
 	if PerfTools.probing:
 		PerfTools.add("mover.straight", Time.get_ticks_usec() - ts)
 	return PackedVector3Array([to]) if clear else PackedVector3Array()
@@ -183,16 +183,16 @@ static func _quick_on(kind: StringName, from: Vector3, to: Vector3) -> PackedVec
 ## The map's way on to the mark itself, on the main thread (ground.gd is): its last leg goes on to `to` where the mark
 ## is ground a body may stand on and the way in is clear; a ship's way, or an empty one, as it came.
 func _ended(way: PackedVector3Array, to: Vector3) -> PackedVector3Array:
-	return _ended_on(_kind(), way, to)
+	return ended_on(_kind(), way, to)
 
 
 ## _ended for a body whose routes are asked of map `kind`.
-static func _ended_on(kind: StringName, way: PackedVector3Array, to: Vector3) -> PackedVector3Array:
+static func ended_on(kind: StringName, way: PackedVector3Array, to: Vector3) -> PackedVector3Array:
 	if way.is_empty() or kind == NavWorld.WATER:
 		return way
 	var end := way[way.size() - 1]
 	var tc := Time.get_ticks_usec() if PerfTools.probing else 0
-	if Vector2(end.x - to.x, end.z - to.z).length() > 0.01 and _clear_leg_on(kind, end, to):
+	if Vector2(end.x - to.x, end.z - to.z).length() > 0.01 and clear_leg_on(kind, end, to):
 		way.append(to)
 	if PerfTools.probing:
 		PerfTools.add("mover.clear_leg", Time.get_ticks_usec() - tc)
@@ -223,11 +223,11 @@ static var _batch_task := -1
 ## Asks the route from `from` to `to` on a worker (path_landed's when `landed`); null when the map can't answer it yet
 ## (nothing asked: the caller asks again later).
 func _ask_route(from: Vector3, to: Vector3, landed := false) -> RouteAsk:
-	return _ask_on(nav if landed else _kind(), from, to, landed)
+	return ask_on(nav if landed else _kind(), from, to, landed)
 
 
 ## _ask_route asked of map `kind` (a Mover's, or a crowd's).
-static func _ask_on(kind: StringName, from: Vector3, to: Vector3, landed := false) -> RouteAsk:
+static func ask_on(kind: StringName, from: Vector3, to: Vector3, landed := false) -> RouteAsk:
 	var q := NavWorld.ask(from, to, kind, landed)
 	if q == null:
 		return null
@@ -255,7 +255,7 @@ static func _pump() -> void:
 		_batch = []
 	if _waiting.is_empty():
 		return
-	_batch = _waiting  # one given up (_drop) was taken off it
+	_batch = _waiting  # one given up (forget) was taken off it
 	_waiting = []
 	_batch_task = preload("res://scripts/perf_tools.gd").task("mover", _answer_all.bind(_batch), false, "routes")
 
@@ -267,21 +267,21 @@ static func _answer_all(batch: Array) -> void:
 
 
 ## Whether the ask's answer is in: never blocks.
-static func _done(a: RouteAsk) -> bool:
+static func answered(a: RouteAsk) -> bool:
 	return a.done
 
 
 ## Gives an ask up: one not sent yet never is; one on the worker is let go with its batch.
-static func _drop(a: RouteAsk) -> void:
+static func forget(a: RouteAsk) -> void:
 	if a != null and not a.done:
 		_waiting.erase(a)
 
 
 ## Every ask this Mover has out given up (a new walk, a stop, the body gone).
 func _let_asks() -> void:
-	_drop(_ask)
-	_drop(_steer_ask)
-	_drop(_engine_ask)
+	forget(_ask)
+	forget(_steer_ask)
+	forget(_engine_ask)
 	_ask = null
 	_steer_ask = null
 	_engine_ask = null
@@ -298,7 +298,7 @@ func _notification(what: int) -> void:
 func _asking(body: Node3D, delta: float) -> void:
 	_asked_s += delta
 	if _ask != null:
-		if not _done(_ask):
+		if not answered(_ask):
 			return
 		var a := _ask
 		_ask = null
@@ -338,11 +338,11 @@ func _walk_landed(body: Node3D, part: PackedVector3Array) -> void:
 ## stands on (ground.gd, held ground open) and as far off a siege engine as its map keeps (nav_world.gd off_engines),
 ## within the navigation's reach of the map's end (nav.join_reach).
 func _clear_leg(a: Vector3, b: Vector3) -> bool:
-	return _clear_leg_on(&"wide" if turn_radius > 0.0 else nav, a, b)
+	return clear_leg_on(&"wide" if turn_radius > 0.0 else nav, a, b)
 
 
 ## _clear_leg for a body on map `kind`.
-static func _clear_leg_on(kind: StringName, a: Vector3, b: Vector3) -> bool:
+static func clear_leg_on(kind: StringName, a: Vector3, b: Vector3) -> bool:
 	var d := Vector2(b.x - a.x, b.z - a.z).length()
 	if d > Data.num("ground", "nav.join_reach", 1.5):
 		return false
@@ -450,12 +450,12 @@ func toward(goal: Vector3, pace: float, look := Vector3.ZERO) -> void:
 	# field battle's men at grips asked twice a second, 4-5 ms each on the realm's map, Mac 2026-11-17 "fix the FPS").
 	# The way is asked on a worker (_ask_route), one ask out at a time: a steering man walks his last way meanwhile, one
 	# with none stands. Its answer is taken here, on the main thread, the next time he is steered.
-	if _steer_ask != null and _done(_steer_ask):
+	if _steer_ask != null and answered(_steer_ask):
 		var a := _steer_ask
 		_steer_ask = null
 		_steer_way(body, _ended(a.way, a.to), a.to)
 	var now := Time.get_ticks_msec()
-	if _steer_ask == null and _steer_anew(_steer, goal, _goal, body.global_position, now, _reroute):
+	if _steer_ask == null and steer_anew(_steer, goal, _goal, body.global_position, now, _reroute):
 		_reroute = now + int(_STEER_REROUTE * 1000.0)
 		_goal = goal
 		var quick := _quick(body.global_position, goal)
@@ -476,7 +476,7 @@ func toward(goal: Vector3, pace: float, look := Vector3.ZERO) -> void:
 
 ## Whether a steering body at `at` asks its way to `goal` afresh (the last asked for: `last`): not steering yet, its
 ## mark moved, or its re-ask time (`reroute`, Time msec) come while it is not there yet.
-static func _steer_anew(steering: bool, goal: Vector3, last: Vector3, at: Vector3, now: int, reroute: int) -> bool:
+static func steer_anew(steering: bool, goal: Vector3, last: Vector3, at: Vector3, now: int, reroute: int) -> bool:
 	var moved := Vector2(goal.x - last.x, goal.z - last.z).length() > 0.05
 	var there := Vector2(goal.x - at.x, goal.z - at.z).length() < 0.03
 	return not steering or moved or (now >= reroute and not there)
@@ -952,16 +952,16 @@ func _held_by(body: Node3D, by: Node3D, delta: float) -> void:
 ## One frame of steering: along the way toward the mark, the crowd's safe velocity taken where it is live, eased.
 func _steer_step(body: Node3D, delta: float) -> void:
 	_lapse += delta
-	if _lapsed(_lapse, _asked):
+	if lapsed(_lapse, _asked):
 		_steer = false
 		_vel = Vector3.ZERO
 		set_process(false)
 		return
 	var at := body.global_position
-	_i = _passed(_way, _i, at, maxf(PASS_LEAST, (turn_radius if turn_radius > 0.0 else steer_arc) * 0.9))
+	_i = passed(_way, _i, at, maxf(PASS_LEAST, (turn_radius if turn_radius > 0.0 else steer_arc) * 0.9))
 	var aim := _way[mini(_i, _way.size() - 1)]
 	var to := Vector3(aim.x - at.x, 0, aim.z - at.z)
-	var want := _want_to(aim, at, speed)
+	var want := want_to(aim, at, speed)
 	# A formed block far from its mark faces where it goes, and stands to wheel while its front is off its way;
 	# near it, it faces the look it was given (_wheeling).
 	var wheel_to := _wheeling(body, at, want)
@@ -1005,15 +1005,15 @@ func _steer_step(body: Node3D, delta: float) -> void:
 		body.rotation.y += clampf(angle_difference(body.rotation.y, wheel_to), -wheel * delta, wheel * delta)
 		return
 	var face: Vector3 = _look if _look.length() > 0.001 and not _far(at) else _vel
-	if _faces(face):
-		body.rotation.y = _turn_toward(body.rotation.y, face, turn_rate, delta)
+	if faces(face):
+		body.rotation.y = turn_toward(body.rotation.y, face, turn_rate, delta)
 
 
 # The steered step's parts every steering body shares, on a node of its own or in a crowd (Crowd below): one rule.
 
 ## Unasked for steer.lapse seconds AND more than a frame (on a slow frame a mark asked every frame read as given up:
 ## every block in a battle stopped dead and started again from a stand, falling behind its line). `asked`: the frame.
-static func _lapsed(lapse: float, asked: int) -> bool:
+static func lapsed(lapse: float, asked: int) -> bool:
 	return lapse > _STEER_LAPSE and Engine.get_process_frames() - asked > 1
 
 
@@ -1021,7 +1021,7 @@ static func _lapsed(lapse: float, asked: int) -> bool:
 ## PASS_LEAST; a body on an arc, a horse, within its arc: it cannot turn tightly enough to touch every corner, it
 ## circled one for a whole ride, 21 rad by field_clash_probe). From corner `i`; returns the corner now.
 const PASS_LEAST := 0.03
-static func _passed(way: PackedVector3Array, i: int, at: Vector3, pass_r: float) -> int:
+static func passed(way: PackedVector3Array, i: int, at: Vector3, pass_r: float) -> int:
 	while i < way.size() - 1 and Vector2(way[i].x - at.x, way[i].z - at.z).length() < pass_r:
 		i += 1
 	return i
@@ -1029,7 +1029,7 @@ static func _passed(way: PackedVector3Array, i: int, at: Vector3, pass_r: float)
 
 ## The velocity a steering body at `at` wants toward `aim`: its `speed`, slowing in over its last quarter-second; none
 ## within a step's breadth of it.
-static func _want_to(aim: Vector3, at: Vector3, speed: float) -> Vector3:
+static func want_to(aim: Vector3, at: Vector3, speed: float) -> Vector3:
 	var to := Vector3(aim.x - at.x, 0, aim.z - at.z)
 	if to.length() > 0.015:
 		return to.normalized() * minf(speed, to.length() * 4.0)
@@ -1037,12 +1037,12 @@ static func _want_to(aim: Vector3, at: Vector3, speed: float) -> Vector3:
 
 
 ## Whether `face` gives a body a way to turn to (its look, else where it goes).
-static func _faces(face: Vector3) -> bool:
+static func faces(face: Vector3) -> bool:
 	return Vector2(face.x, face.z).length() > 0.001
 
 
 ## A steering body's heading `yaw` eased toward `face` at `rate` over `delta`.
-static func _turn_toward(yaw: float, face: Vector3, rate: float, delta: float) -> float:
+static func turn_toward(yaw: float, face: Vector3, rate: float, delta: float) -> float:
 	return lerp_angle(yaw, atan2(face.x, face.z), clampf(rate * 0.85 * delta, 0.0, 1.0))
 
 
@@ -1079,13 +1079,13 @@ func _wheeling(body: Node3D, at: Vector3, dir: Vector3) -> float:
 
 ## Sets the body at `at`, by the place's own rule for standing, on its ground.
 func _put(body: Node3D, at: Vector3) -> void:
-	body.global_position = _placed(at, fighting and (_steer or _shifting), &"wide" if turn_radius > 0.0 else nav, keep, ground, _keep_y)
+	body.global_position = placed(at, fighting and (_steer or _shifting), &"wide" if turn_radius > 0.0 else nav, keep, ground, _keep_y)
 
 
 ## Where a body set down at `at` stands: by its place's own rule for standing (`keep`), off what stands when it steps
 ## in a fight (`clear`, on its map `kind`), on its ground (`ground`, else the land's; none where its way keeps its own
 ## heights, `keep_y`). A node's _put and a crowd's step (Crowd) both.
-static func _placed(at: Vector3, clear: bool, kind: StringName, keep: Callable, ground: Callable, keep_y: bool) -> Vector3:
+static func placed(at: Vector3, clear: bool, kind: StringName, keep: Callable, ground: Callable, keep_y: bool) -> Vector3:
 	if keep.is_valid():
 		at = keep.call(at)
 	# A step on his own navigation map is ground he may stand on (it is the land kept off the water and what stands, by
@@ -1285,7 +1285,7 @@ func _engine_ahead(at: Vector3, aim: Vector3, delta: float) -> bool:
 	var flat := Vector2(aim.x - at.x, aim.z - at.z)
 	if flat.length() < 0.001 or not NavWorld.off_engines(at, nav):
 		_engine_wait = 0.0
-		_drop(_engine_ask)
+		forget(_engine_ask)
 		_engine_ask = null
 		return false
 	var look := _steer_num("engine_look", 0.4)
@@ -1307,12 +1307,12 @@ func _engine_ahead(at: Vector3, aim: Vector3, delta: float) -> bool:
 		j += 1
 	if not blocked:
 		_engine_wait = 0.0
-		_drop(_engine_ask)
+		forget(_engine_ask)
 		_engine_ask = null
 		return false
 	# The way round is asked on a worker (_ask_route) while the block waits; taken once its answer is in.
 	if _engine_ask != null:
-		if _done(_engine_ask):
+		if answered(_engine_ask):
 			var a := _engine_ask
 			_engine_ask = null
 			var round_it := _ended(a.way, a.to)
@@ -1444,7 +1444,7 @@ static func road(holder: Node, way: PackedVector3Array, members: Array, pace: fl
 ## GAME_PRACTICES G5, G8). A man of the crowd moves exactly as a Mover on a body of his own steering toward() a moving
 ## mark in a fight (fights(true); no arc, no wheel, no avoidance agent; nothing drawn of his own, clip ""): the same
 ## route asks (one batch with every Mover's), the same re-steer rule, the same steered step and clear-ground check
-## (_lapsed, _passed, _want_to, _placed, _turn_toward), the same sight rule for when he steps (_due: every frame in
+## (lapsed, passed, want_to, placed, turn_toward), the same sight rule for when he steps (_due: every frame in
 ## sight, STEER_UNSEEN_S apart out of it, carrying all he is owed; AnimLOD.fresh / sight). A field battle's men are
 ## this (army_field.gd); tools/battle_crowd_probe.gd walks a staged battle both ways and compares every man every frame.
 ## Who asks: toward(m, ...) each frame he is wanted somewhere; step(delta, cam) once a frame after every ask (where a
@@ -1504,7 +1504,7 @@ class Crowd extends RefCounted:
 		_gone[m] = 1
 		_on[m] = 0
 		_steer[m] = 0
-		Mover._drop(_ask[m])
+		Mover.forget(_ask[m])
 		_ask[m] = null
 
 	## Every man gone.
@@ -1522,18 +1522,18 @@ class Crowd extends RefCounted:
 		_look[m] = look
 		_speed[m] = pace
 		var a: Mover.RouteAsk = _ask[m]
-		if a != null and Mover._done(a):
+		if a != null and Mover.answered(a):
 			_ask[m] = null
-			_steer_way(m, Mover._ended_on(kind, a.way, a.to), a.to)
+			_steer_way(m, Mover.ended_on(kind, a.way, a.to), a.to)
 		var now := Time.get_ticks_msec()
-		if _ask[m] == null and Mover._steer_anew(_steer[m] == 1, goal, _goal[m], at[m], now, _reroute[m]):
+		if _ask[m] == null and Mover.steer_anew(_steer[m] == 1, goal, _goal[m], at[m], now, _reroute[m]):
 			_reroute[m] = now + int(Mover._STEER_REROUTE * 1000.0)
 			_goal[m] = goal
-			var quick := Mover._quick_on(kind, at[m], goal)
+			var quick := Mover.quick_on(kind, at[m], goal)
 			if not quick.is_empty():
 				_steer_way(m, quick, goal)
 			else:
-				_ask[m] = Mover._ask_on(kind, at[m], goal)
+				_ask[m] = Mover.ask_on(kind, at[m], goal)
 		if _steer[m] == 0:
 			# No way yet (asked, or its ground not laid yet): he stands, and asks again.
 			_way[m] = PackedVector3Array()
@@ -1585,20 +1585,20 @@ class Crowd extends RefCounted:
 	## Mover._steer_step for man `m` (a plain fighter: no arc, no wheel, no agent).
 	func _step_one(m: int, delta: float) -> void:
 		_lapse[m] += delta
-		if Mover._lapsed(_lapse[m], _asked[m]):
+		if Mover.lapsed(_lapse[m], _asked[m]):
 			_steer[m] = 0
 			_vel[m] = Vector3.ZERO
 			_on[m] = 0
 			return
 		var p := at[m]
 		var way := _way[m]
-		var i := Mover._passed(way, _i[m], p, Mover.PASS_LEAST)
+		var i := Mover.passed(way, _i[m], p, Mover.PASS_LEAST)
 		_i[m] = i
-		var want := Mover._want_to(way[mini(i, way.size() - 1)], p, _speed[m])
+		var want := Mover.want_to(way[mini(i, way.size() - 1)], p, _speed[m])
 		var v := _vel[m].lerp(want, minf(1.0, delta * 6.0))
 		_vel[m] = v
 		p += v * delta
-		at[m] = Mover._placed(p, true, kind, Callable(), Callable(), false)
+		at[m] = Mover.placed(p, true, kind, Callable(), Callable(), false)
 		var face: Vector3 = _look[m] if _look[m].length() > 0.001 else v
-		if Mover._faces(face):
-			yaw[m] = Mover._turn_toward(yaw[m], face, turn_rate, delta)
+		if Mover.faces(face):
+			yaw[m] = Mover.turn_toward(yaw[m], face, turn_rate, delta)
