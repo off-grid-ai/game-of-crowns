@@ -119,14 +119,23 @@ static func line_of(c: Dictionary) -> String:
 class Walk extends RefCounted:
 	const Census := preload("res://scripts/draw_census.gd")
 	static var _parts := {}  # a drawn thing's instance id -> its part (Census._part), named once
+	# A batch with no box of its own (batch.gd, e.g. the woods' and wild plants' chunks, realm_chunks.gd batch): its
+	# copies' box, worked out on the census worker from the batch's own list of places (batch.gd xfs, which it publishes
+	# for whoever needs them) the first time it is seen, and kept. Its mesh's box at the batch's origin was a tree's
+	# size where the chunk's corner stands, so the whole cover read as out of range: 0 vegetation calls (build 16 gate).
+	static var _boxed := {}  # main thread: batch instance id -> its copies' count when handed to the worker
+	static var _boxes := {}  # census worker: batch instance id -> its copies' box, in the batch's frame
+	static var _forget := false  # set on the main thread when _boxed is cleared, so the worker clears _boxes too
 	var stack: Array = []
-	var rows: Array = []  # [world box, range begin, range end, triangles, part, calls key, surfaces]
+	var rows: Array = []  # [world box, range begin, range end, triangles, part, calls key, surfaces, batch copies]
 	var main: Node
 
 	func _init(m: Node) -> void:
 		main = m
 		if _parts.size() > 50000:
 			_parts.clear()  # things long freed: named afresh
+			_boxed.clear()
+			_forget = true
 		stack = [m]
 		var bulk := m.get_tree().root.get_node_or_null("Bulk")  # bulk.gd's batches stand under the tree's root
 		if bulk:
@@ -167,10 +176,18 @@ class Walk extends RefCounted:
 		if k == "":
 			k = Census._part(g, main)
 			_parts[g.get_instance_id()] = k
-		# A batch's box from its own custom box, else its mesh's: MultiMeshInstance3D.get_aabb asks the render thread.
+		# A batch's box from its own custom box, else its copies' (batch.gd: boxed on the worker, _boxes), else its
+		# mesh's: MultiMeshInstance3D.get_aabb asks the render thread.
 		var box: AABB = g.get_aabb() if not g is MultiMeshInstance3D else ((g as MultiMeshInstance3D).multimesh.custom_aabb if (g as MultiMeshInstance3D).multimesh.custom_aabb.has_volume() else mesh.get_aabb())
+		var copies: Array = []  # [batch id, its transform, its places (a copy, or null: boxed already), its mesh's box]
+		if g is MultiMeshInstance3D and not (g as MultiMeshInstance3D).multimesh.custom_aabb.has_volume() and "xfs" in g:
+			var xfs: Array = g.get("xfs")
+			var id := g.get_instance_id()
+			var known := int(_boxed.get(id, -1)) == xfs.size()
+			_boxed[id] = xfs.size()
+			copies = [id, g.global_transform, null if known else xfs.duplicate(), mesh.get_aabb()]  # one copy of the list, once
 		rows.append([g.global_transform * box, g.visibility_range_begin, g.visibility_range_end, Census._tris_of(mesh) * count,
-			k, Census._where(g, main) if g is MeshInstance3D else k, maxi(1, mesh.get_surface_count())])
+			k, Census._where(g, main) if g is MeshInstance3D else k, maxi(1, mesh.get_surface_count()), copies])
 
 	## The rows against the lens (its planes and place, read on the main thread when the walk ended): by_part's census.
 	static func count(rows: Array, planes: Array, eye: Vector3) -> Dictionary:
@@ -178,8 +195,11 @@ class Walk extends RefCounted:
 		var calls := {}
 		var all := 0
 		var wide: Array = []
+		if _forget:
+			_forget = false
+			_boxes.clear()
 		for r: Array in rows:
-			var box: AABB = r[0]
+			var box: AABB = r[0] if (r[7] as Array).is_empty() else _copies_box(r[7], r[0])
 			var d := eye.distance_to(box.get_center())
 			if d < float(r[1]) or (float(r[2]) > 0.0 and d > float(r[2])):
 				continue
@@ -197,6 +217,25 @@ class Walk extends RefCounted:
 			if t > Census.WIDE_TRIS and maxf(box.size.x, box.size.z) > Census.WIDE:
 				wide.append("%s %.0f units %.1fM" % [r[4], maxf(box.size.x, box.size.z), t / 1000000.0])
 		return {"by": by, "all": all, "wide": wide, "calls": calls}
+
+	## A batch's copies' box in the world (count's worker only): from its places when handed over, else as kept. The
+	## places' corners grown by the mesh's longest side, so a copy turned or leaning still falls inside.
+	static func _copies_box(c: Array, mesh_box: AABB) -> AABB:
+		var local: Variant = _boxes.get(c[0])
+		if c[2] != null:
+			var xs: Array = c[2]
+			if xs.is_empty():
+				return mesh_box
+			var lo: Vector3 = (xs[0] as Transform3D).origin
+			var hi := lo
+			for t: Transform3D in xs:
+				lo = lo.min(t.origin)
+				hi = hi.max(t.origin)
+			local = AABB(lo, hi - lo).grow((c[3] as AABB).get_longest_axis_size())
+			_boxes[c[0]] = local
+		if local == null:
+			return mesh_box  # forgotten since it was handed over: the next walk hands it over again
+		return (c[1] as Transform3D) * (local as AABB)
 
 
 static var _mesh_tris := {}  # mesh instance id -> its triangles (read once from its index counts)
