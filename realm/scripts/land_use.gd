@@ -258,14 +258,18 @@ func _lay(t: Vector2i, w: Dictionary, town: Node3D) -> void:
 				break
 		if c == Vector3.INF:
 			continue  # within the town's edge, on its ways, or in water all the way in
+		var crop: Array = crops[(crop_at + i) % crops.size()]
+		var ftex: Texture2D = await _ground_of(crop, fsize)  # a length never drawn before is drawn on a worker meanwhile
+		if not is_instance_valid(node) or not is_instance_valid(town):
+			_laying = false
+			return  # the tile was taken away while its strip's ground was drawn
 		var t_p := Time.get_ticks_usec()
 		terrain.clear_around(c, fsize.length() * 0.5)  # the woods felled where the land is worked
 		preload("res://scripts/perf_tools.gd").add("land.fell", Time.get_ticks_usec() - t_p)  # W1: the parts of a strip, for the probe
 		c.y = terrain.height_at(c.x, c.z)
 		var b := Basis(Vector3.UP, yaw)
-		var crop: Array = crops[(crop_at + i) % crops.size()]
 		t_p = Time.get_ticks_usec()
-		_field(rec, node, c, fsize, yaw, crop, kind, rng)
+		_field(rec, node, c, fsize, yaw, crop, kind, rng, ftex)
 		preload("res://scripts/perf_tools.gd").add("land.field", Time.get_ticks_usec() - t_p)
 		rec["fields"].append([c, fsize, yaw])
 		# A hedge on the edge it shares with the next strip, and across both its ends.
@@ -306,15 +310,33 @@ func _crops(kind: String) -> Array:
 	return [["field-wheat", Color(0.85, 0.7, 0.3)], ["field-green", Color(0.45, 0.62, 0.22)]]
 
 
-## One strip: its ground painted, its soil ploughed (not a pasture's), its crop sown in rows (a fallow strip grows
-## nothing, a pasture's grass is its own).
-func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: float, crop: Array, kind: String, rng: RandomNumberGenerator) -> void:
+## A strip's painted ground: its crop's ground texture tiled to the strip's length. A length the bake never made (a
+## town grown in play) is drawn on a worker (terrain.tiled_soon) while this waits a frame at a time; it was drawn pixel
+## by pixel on the main thread, 207-558 ms frames (W1, gate r6 pan 77/158/240 s, battle 88/158 s). land.tex counts
+## only the main thread's part.
+func _ground_of(crop: Array, fsize: Vector2) -> Texture2D:
 	var terrain: Node3D = main.terrain
 	var tex: String = terrain.art(Fields.field_ground(String(crop[0])), "res://assets/ground/terrain3d/dirt-paint.png")
 	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
 	var t_t := Time.get_ticks_usec()
-	var ftex: Texture2D = terrain.tiled(tex, reps.x, reps.y, field_edge())
-	preload("res://scripts/perf_tools.gd").add("land.tex", Time.get_ticks_usec() - t_t)
+	var ftex: Texture2D = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
+	PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
+	while ftex == null and terrain.tiled_drawing(tex, reps.x, reps.y, field_edge()):
+		await PerfTools.next_frame(&"land_use")
+		if not is_instance_valid(terrain):
+			return null
+		t_t = Time.get_ticks_usec()
+		ftex = terrain.tiled_soon(tex, reps.x, reps.y, field_edge())
+		PerfTools.add("land.tex", Time.get_ticks_usec() - t_t)
+	return ftex
+
+
+## One strip: its ground painted (`ftex`, _ground_of), its soil ploughed (not a pasture's), its crop sown in rows (a
+## fallow strip grows nothing, a pasture's grass is its own).
+func _field(rec: Dictionary, node: Node3D, c: Vector3, fsize: Vector2, yaw: float, crop: Array, kind: String, rng: RandomNumberGenerator, ftex: Texture2D) -> void:
+	var terrain: Node3D = main.terrain
+	var reps := Vector2i(roundi(fsize.x * 1.5), roundi(fsize.y * 1.5))
+	var t_t := 0
 	var decal: Decal = terrain.paint(node, ftex, node.to_local(c), fsize, yaw, Color.WHITE, 1.5, float(Data.num("land_use", "fields.fade", 60.0)))
 	decal.set_meta("reps", reps)
 	Fields.mark_field(decal, String(crop[0]), c)  # its painted crop turns with the season too (countryside.gd _ground_season)
