@@ -92,7 +92,7 @@ func _run() -> void:
 	_check(str(sync_cover) == str(off_cover), "cover_people_off == cover_people (%d people)" % off_cover.size())
 	var on_thread := [-1]
 	var job: Dictionary = TS.call("_open_job", b, 5.0, 0.6)
-	await TS.call("_on_worker", func() -> void:
+	await preload("res://scripts/jobs.gd").off("town_scenes", func() -> void:  # the path town_scenes' workers take (Jobs.off)
 		on_thread[0] = OS.get_thread_caller_id()
 		TS.call("_open_far", job), "probe")
 	_check(on_thread[0] != main_id and (job.get("far", []) as Array).size() > 0, "the cells' distances worked out off the main thread")
