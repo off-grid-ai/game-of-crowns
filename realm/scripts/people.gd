@@ -33,7 +33,7 @@ const SWORDED := ["soldier", "knight"]
 ## 4 -> 16), and at the nearest zoom a townsman is about 25 px tall, so the Meshy cast drew as a few dozen triangles
 ## (Mac 2026-11-20: "they used to be high quality"). Kept whole, they cost a few hundred thousand triangles a crowd.
 static var DETAIL_BIAS: float = preload("res://scripts/data.gd").num("people", "detail_bias", 64.0)
-static var SEEN_TO: float = preload("res://scripts/data.gd").num("people", "seen_to", 18.0)  # world units: beyond this a person isn't drawn or animated (a few pixels tall)
+static var SEEN_TO: float = preload("res://scripts/data.gd").num("people", "seen_to", 22.0)  # world units: beyond this a person isn't drawn or animated (a few pixels tall)
 
 const OUTFITS := {
 	"peasant": [["Male_Peasant", "m"], ["Female_Peasant", "f"]],

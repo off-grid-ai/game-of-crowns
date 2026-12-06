@@ -44,7 +44,7 @@ func stage_at(near: Vector3, loser: Dictionary, victor := {}) -> void:
 			vid = int(pid)
 		elif not victor.is_empty() and houses[pid] == victor:
 			vid = int(pid)
-	var kinds: Array = Data.value("battle", "field.play.kinds", [["Pikemen", "Archers"], ["Pikemen", "Knights"]])
+	var kinds: Array = _play_kinds()
 	var s := {"x": 0, "y": 0, "turn": 0, "id": "film", "owner": lid, "victor": vid, "kinds": kinds, "men": [600, 600]}
 	# --allies (the test aid): a third and fourth house's armies join the two sides, as the bridge merges a field
 	# several armies fought on (battles.js merge), each drawn in its own colours.
@@ -89,7 +89,7 @@ func _stage(s: Dictionary, at: Vector3, houses: Dictionary, queued := false) -> 
 		s["field"] = field
 		s["field_room"] = float(got.get("room", 1.0))
 	if not (s.get("kinds") is Array):
-		s["kinds"] = Data.value("battle", "field.play.kinds", [["Pikemen"], ["Pikemen"]])
+		s["kinds"] = _play_kinds()
 	s["crown"] = crown
 	if not ArmyField.has_room(stage.get_parent(), crown):
 		if crown:
@@ -101,6 +101,11 @@ func _stage(s: Dictionary, at: Vector3, houses: Dictionary, queued := false) -> 
 	_fighting.append([field, b])
 	var face: float = b.play["face"]
 	last_view_yaw = face + PI * 0.5 + 0.35  # across the lines, the clash seen from the side
+
+
+## The kinds a field battle is played with (battle.json field.play.kinds), read here only.
+static func _play_kinds() -> Array:
+	return Data.value("battle", "field.play.kinds", [["Pikemen", "Archers"], ["Pikemen", "Knights"]])
 
 
 ## A crown battle the bridge told of: the King's own host or a house sworn to him fought it (either side).

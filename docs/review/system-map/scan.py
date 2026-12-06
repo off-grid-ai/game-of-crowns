@@ -129,7 +129,7 @@ KNOWN = {
     "texture_limit_missing": 815,  # a count: textures without a size limit today (W16); the check fails if it grows
     "direct_reads": 75,  # a count (2026-12-05, before the callers moved onto tickets): load()/ResourceLoader.load outside jobs.gd and assets.gd (rule 5)
     "own_threads": 2,  # a count: Thread / WorkerThreadPool tasks outside jobs.gd and perf_tools.gd (rule 6)
-    "data_fallbacks": 10,  # a count (2026-12-06, central review): data keys read with two different fallbacks (rule 7)
+    "data_fallbacks": 7,  # a count (2026-12-06, central review 10; P4 people.seen_to, siege.band, battle.field.play.kinds one fallback: 7): data keys read with two different fallbacks (rule 7)
     "probe_counters": 43,  # a count (2026-12-06, central review): game-script ints bumped there and read by a probe (rule 8)
     "static_dicts": 158,  # a count: global dictionaries in scripts/ today (2026-12-05: the central owners' own state added: the pipeline (assets.gd), the pool, the bake step, 152 -> 158; before: 168, then the leaking nav, ground and fire caches onto Cache; then 162 -> 152: house bakes, dressing, crowd bakes, army soldiers, undyed cloth, crops, weapon fits, heraldry x3); every new cache is a Cache (cache.gd), so the check fails if it grows
 }

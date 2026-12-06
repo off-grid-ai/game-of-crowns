@@ -556,7 +556,7 @@ func _step(w: PackedStringArray) -> void:
 				# poses: everyone drawn near the lens and how they stand: no state machine, a stopped one, or no move (a
 				# T-pose on screen), by body and by what made them; the first few named (people.json seen_to).
 				var pcam := get_viewport().get_camera_3d()
-				var preach := float(Data.num("people", "seen_to", 22.0))
+				var preach: float = load("res://scripts/people.gd").SEEN_TO
 				var pn := 0
 				var pbad := {}
 				var pnames: Array = []

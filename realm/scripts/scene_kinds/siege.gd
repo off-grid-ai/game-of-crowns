@@ -102,7 +102,7 @@ func besiege(id: int, at: Vector3, approach: Vector3, size: int, engines: int, f
 	var wall := reach + 0.35
 	var out := Vector3(approach.x - at.x, 0, approach.z - at.z)
 	var want := atan2(out.z, out.x) if out.length() > 0.01 else r.randf() * TAU
-	var camp_r := wall + Data.num("siege", "band", 6.0)  # the camp line: room for the engines, the host and the parties (siege.json band)
+	var camp_r := wall + Data.num("siege", "band", 8.0)  # the camp line: room for the engines, the host and the parties (siege.json band)
 	var base := _camp_side(at, want, wall, camp_r)
 	var arc := func(a: float, rad: float) -> Vector3:
 		return stage.ground(at + Vector3(cos(base + a), 0, sin(base + a)) * rad)
