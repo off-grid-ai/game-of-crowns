@@ -1317,6 +1317,7 @@ func tiled(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	if found != null:
 		return found
 	PerfTools.add("tiled.build", 0)  # a texture drawn pixel by pixel on the main thread (its time shows in the caller's part)
+	tiled_drawn_here += 1
 	var img := _tiled_image(_source_image(path), fx, fy, edge, _tiled_knobs())
 	return null if img == null else _tiled_made(key, img, fx, fy)
 
@@ -1482,6 +1483,8 @@ func _tiled_made(key: String, img: Image, fx: float, fy: float) -> Texture2D:
 ## upload is done here); null while a worker draws it, or when there is nothing to draw (tiled_drawing says which).
 ## Call again a frame later until it is ready. The bake draws in place, as tiled().
 var _tiled_jobs := {}  # key -> [worker task, [its image]]
+var tiled_drawn_here := 0  # tiled grounds drawn on the main thread (tiled(): the bake, towns, roads)
+var tiled_drawn_off := 0  # drawn on a worker (tiled_soon); tools/land_tiled_probe.gd reads both
 var _tiled_drawn_none := {}  # keys a worker found no art for (third-party art not on this machine): left unpainted
 func tiled_soon(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	fx = snappedf(clampf(fx, 0.25, 64.0), 0.05)
@@ -1511,6 +1514,7 @@ func tiled_soon(path: String, fx: float, fy: float, edge := "") -> Texture2D:
 	if found != null:
 		return found
 	PerfTools.add("tiled.build_off", 0)  # a texture drawn on a worker in play (counted; its time is the worker's)
+	tiled_drawn_off += 1
 	var out := [null]
 	var knobs := _tiled_knobs()
 	_tiled_jobs[key] = [PerfTools.task("tiled", func() -> void: out[0] = _tiled_image(_source_image(path), fx, fy, edge, knobs), false, "tiled " + path.get_file()), out]
