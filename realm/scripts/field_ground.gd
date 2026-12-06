@@ -10,6 +10,7 @@ extends RefCounted
 ## differently in this reign never takes it.
 
 const Kept := preload("res://scripts/kept.gd")
+const Data := preload("res://scripts/data.gd")
 
 static var _laid := {}  # land key -> {"tiles": {Vector2i: true}, "c_idx", "c_val", "w", "h", "in": bool}: what was laid with the land (in: written into its control map)
 static var _lock := Mutex.new()
@@ -74,6 +75,8 @@ static func _read(p: String) -> Dictionary:
 ## The soil of the tiles the reign works as the bake did (`wanted`: tile -> sig, land_use.gd wants), read from their
 ## files and held for lay_control (terrain.gd, as the land forms). The tiles laid.
 static func lay(land_key: String, wanted: Dictionary, w: int, h: int) -> Dictionary:
+	if not bool(Data.value("land_use", "fields.bake_soil", false)):
+		return {}  # off: every tile ploughed as it is read (land_use.gd _read), as main did
 	var px := {}  # control index -> value
 	var tiles := {}
 	for t: Vector2i in wanted:

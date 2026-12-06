@@ -24,7 +24,7 @@ mechanics() {  # the printed lines and the exit code: an abort after the last li
   mkdir -p "$GATE_OUT"
   local log="$GATE_OUT/mechanics.log" t rc
   echo "== mechanics ($(date +%T))"
-  { (ulimit -c 0; cd "$REALM" && timeout 300 godot --headless --path . -s tools/mechanics/scenarios.gd) > "$log" 2>&1; } 2> /dev/null
+  { (ulimit -c 0; cd "$REALM" && timeout 300 ${GODOT:-godot} --headless --path . -s tools/mechanics/scenarios.gd) > "$log" 2>&1; } 2> /dev/null
   rc=$?
   grep -E '^(PASS|FAIL|SKIP|NOTE) |^mechanics: ' "$log"
   if grep -q '^FAIL ' "$log" || ! grep -q '^mechanics: 0 failures$' "$log"; then

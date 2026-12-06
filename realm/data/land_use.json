@@ -17,7 +17,7 @@
    12
   ],
   "tree": "town_tree",
-  "fade": 60.0,
+  "fade": 60.0, "bake_soil": false, "_bake_soil": "field_ground.gd lay: the bake's kept soil laid into the land at load. Off (2026-12-06 held-world shots): the kept control pixels left every winter field a black unsnowed patch and wiped the square's trodden ground under full snow; each tile is ploughed live as it is read, as main does, until the kept soil matches a live plough.",
   "band": [
    3.2,
    4.4
