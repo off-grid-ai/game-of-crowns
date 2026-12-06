@@ -22,6 +22,13 @@ extends RefCounted
 ##   Cache.sweep(until_usec)     Cache.report()  -> "models 41/12 (+3 lru) scenes 380/0" (held/evicted, +let go
 ##                                                      under video pressure, for the probe)
 ##
+## held, dropped and stale are named functions (a script's static func, or Cache.held_none / gone_id / gone_first_id),
+## never lambdas (2026-12-06, the heap crash at every quit: "double free or corruption"). A cache lives in _all until
+## the engine's last teardown, after the script that made it; a lambda kept that long is the last holder of its own
+## script, and Godot 4.7's lambda callable lets go of the script before its own function pointer
+## (gdscript_lambda_callable.h: `function` is declared before `script`), so the freed script's list is written to
+## and freed twice. A named function is held by object id only and is simply invalid once its script is gone.
+##
 ## Thread-safe: makers on worker threads (SceneCache's lives slices) put and get under the cache's mutex.
 
 static var _all: Array = []  # every cache made: the sweep's list and the report's. Copy on write under _all_lock: a
@@ -58,6 +65,9 @@ var _mutex := Mutex.new()
 
 ## A cache named `name` (the probe's report), its entries let go after `idle_s` seconds unasked (<= 0: never by age).
 static func make(cache_name: String, idle: float, held := Callable(), dropped := Callable(), stale := Callable()) -> RefCounted:
+	for f: Callable in [held, dropped, stale]:
+		if is_lambda(f):
+			push_error("Cache.make(%s): a lambda outlives its script here and crashes the quit; pass a named function" % cache_name)
 	var c: RefCounted = load("res://scripts/cache.gd").new()
 	c.name = cache_name
 	c.idle_s = idle
@@ -68,6 +78,26 @@ static func make(cache_name: String, idle: float, held := Callable(), dropped :=
 	_all = _all + [c]  # a new list: a walk of the old one is never grown under it
 	_all_lock.unlock()
 	return c
+
+
+## A lambda (an anonymous or inline func), not a named method or a bound one (make: never kept here).
+static func is_lambda(f: Callable) -> bool:
+	return f.is_custom() and f.get_bound_arguments_count() == 0 and str(f).ends_with("(lambda)")
+
+
+## A held() for values holding nothing the cache must wait on.
+static func held_none(_value: Variant) -> Array:
+	return []
+
+
+## A stale() for entries keyed by an instance id: stale once that object is gone.
+static func gone_id(id: Variant, _value: Variant) -> bool:
+	return not is_instance_id_valid(int(id))
+
+
+## A stale() for entries keyed by an Array whose first item is an instance id.
+static func gone_first_id(key: Variant, _value: Variant) -> bool:
+	return not is_instance_id_valid(int(key[0]))
 
 
 func put(key: Variant, value: Variant) -> void:

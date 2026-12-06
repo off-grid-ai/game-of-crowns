@@ -20,14 +20,19 @@ for a in "$@"; do
   case "$a" in --eval-only) eval_only=1 ;; --mechanics-only) mech_only=1 ;; *) runs+=("$a") ;; esac
 done
 [ ${#runs[@]} = 0 ] && runs=(title pan battle)
-mechanics() {  # judged by the printed lines: the headless run may abort (134) on a known heap bug after printing
+mechanics() {  # the printed lines and the exit code: an abort after the last line (134, a heap crash) fails it
   mkdir -p "$GATE_OUT"
-  local log="$GATE_OUT/mechanics.log" t
+  local log="$GATE_OUT/mechanics.log" t rc
   echo "== mechanics ($(date +%T))"
   { (ulimit -c 0; cd "$REALM" && timeout 300 godot --headless --path . -s tools/mechanics/scenarios.gd) > "$log" 2>&1; } 2> /dev/null
+  rc=$?
   grep -E '^(PASS|FAIL|SKIP|NOTE) |^mechanics: ' "$log"
   if grep -q '^FAIL ' "$log" || ! grep -q '^mechanics: 0 failures$' "$log"; then
     echo "mechanics: FAILED (log: $log)"; return 1
+  fi
+  if [ "$rc" != 0 ]; then
+    grep -E 'double free|corrupt|invalid (old )?size|free\(\)|SCRIPT ERROR' "$log" | head -5
+    echo "mechanics: FAILED, exit $rc after the last line (log: $log)"; return 1
   fi
   for t in mechanics_test.mjs stance_morale_test.mjs; do
     [ -f "$REALM/../bridge/tools/$t" ] || continue

@@ -200,7 +200,7 @@ static func _make(mesh: Mesh, begin: float, end: float, shadows: bool, cell: Vec
 ## mesh instance id -> its lighter copy, on the one cache (cache.gd): let go when its source mesh is freed, or when no
 ## batch has drawn it for a while (idle and held by nothing else).
 static var _light: RefCounted = preload("res://scripts/cache.gd").make("lighter meshes", 120.0, Callable(), Callable(),
-	func(id, _v): return not is_instance_id_valid(int(id)))
+	preload("res://scripts/cache.gd").gone_id)
 static var LIGHTER: Dictionary = preload("res://scripts/data.gd").value("ground", "bulk.lighter", {})
 
 

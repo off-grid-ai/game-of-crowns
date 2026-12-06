@@ -133,7 +133,12 @@ static func can_play(clip: String) -> bool:
 
 ## kind -> [PackedScene, Transform3D fitting it to its grip, its tip], on the one cache (cache.gd): let go once nothing
 ## but this entry and SceneCache holds the scene and none has asked in 120 s (a miss instantiates it once to measure).
-static var _cache: RefCounted = preload("res://scripts/cache.gd").make("weapon fits", 120.0, func(e: Array): return [[e[0], 1]])
+static var _cache: RefCounted = preload("res://scripts/cache.gd").make("weapon fits", 120.0, _fit_parts)
+
+
+## What a weapon fit holds that the cache waits on: its scene, once (cache.gd held: a named function, never a lambda).
+static func _fit_parts(e: Array) -> Array:
+	return [[e[0], 1]]
 
 
 ## Puts `kind` in a person's hand (a bow in the left), and a shield on the left

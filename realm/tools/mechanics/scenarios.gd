@@ -1,8 +1,8 @@
 extends SceneTree
 ## The game's mechanics as scenarios (docs/perf/GATE.md pre-step; REPORT M2, M7, M10): headless, no drawn Godot.
 ##   cd realm && godot --headless --path . -s tools/mechanics/scenarios.gd
-## Prints one PASS / FAIL / SKIP line per check, then "mechanics: N failures". Exit 1 on any failure, but read the
-## printed lines: a pre-existing heap bug can abort the process (code 134) after the last line is printed.
+## Prints one PASS / FAIL / SKIP line per check, then "mechanics: N failures". Exit 1 on any failure; an abort after
+## the last line (code 134, the old quit crash) is a failure too (perf_gate.sh).
 ##
 ##   vocab     data/happenings.json loads, and every kind realm code posts (Happen.post/seen, the awareness bus's
 ##             emit, the bridge's minds witness, Danger.raise) is in it
@@ -14,6 +14,8 @@ extends SceneTree
 ##   happen    happen.gd forwards danger kinds to Danger (siege and storm among them, the bridge's hostile news through
 ##             it: one entry per event), keeps quiet ones off it, resolves aliases, reaches in units
 ##   clocks    the mechanics' files keep game time on WorldClock (Time.get_ticks_msec only in prints and probes)
+##   quit      no cache (cache.gd) keeps a lambda: kept in a static to the engine's last teardown, one crashed every
+##             quit with "double free or corruption" (2026-12-06, docs in cache.gd)
 
 const Happen := preload("res://scripts/happen.gd")
 const Data := preload("res://scripts/data.gd")
@@ -39,6 +41,7 @@ func _initialize() -> void:
 	_rout()
 	_happen()
 	_clocks()
+	_teardown()
 	print("mechanics: %d failures" % fails)
 	quit(1 if fails > 0 else 0)
 
@@ -266,3 +269,23 @@ func _clocks() -> void:
 			if rx.search(code) != null and not code.contains("print("):
 				bad.append("%s:%d" % [f.get_file(), i + 1])
 	check("clocks", "game timers in the mechanics' files read WorldClock (wall clock only in prints)", bad.is_empty(), ", ".join(bad))
+
+
+# --- quit ----------------------------------------------------------------------------------------------------
+
+func _teardown() -> void:
+	var Cache: GDScript = load("res://scripts/cache.gd")
+	var makers := 0
+	for f in _scripts("res://scripts"):  # every script that makes a cache, loaded: its static initialiser makes them
+		var src := FileAccess.get_file_as_string(f)
+		if src.contains("Cache.make(") or src.contains("cache.gd\").make("):
+			load(f)
+			makers += 1
+	var lambdas := PackedStringArray()
+	var caches: Array = Cache.call("_every")
+	for c: RefCounted in caches:
+		for p in ["_held", "_dropped", "_stale"]:
+			if Cache.call("is_lambda", c.get(p)):
+				lambdas.append("%s %s" % [c.get("name"), p.trim_prefix("_")])
+	check("quit", "no cache keeps a lambda past its script (held, dropped, stale are named functions)", lambdas.is_empty() and not caches.is_empty(),
+		("lambdas: " + ", ".join(lambdas)) if not lambdas.is_empty() else "%d caches from %d scripts" % [caches.size(), makers])

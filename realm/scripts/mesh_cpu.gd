@@ -7,8 +7,8 @@ extends RefCounted
 
 ## mesh instance id -> its maker's ImporterMesh, or the surfaces' arrays read once, on the one cache (cache.gd): let go
 ## when its mesh is freed (stale), never by age while the mesh lives.
-static var _of: RefCounted = preload("res://scripts/cache.gd").make("mesh arrays", 0.0, func(_v): return [], Callable(),
-	func(id, _v): return not is_instance_id_valid(int(id)))
+static var _of: RefCounted = preload("res://scripts/cache.gd").make("mesh arrays", 0.0, preload("res://scripts/cache.gd").held_none, Callable(),
+	preload("res://scripts/cache.gd").gone_id)
 
 
 ## `mesh`'s arrays are `plain`'s (an ImporterMesh with the same surfaces): nothing is read back for it.
