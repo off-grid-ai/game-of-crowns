@@ -260,16 +260,19 @@ func _leaf_snow(mat: BaseMaterial3D, on: bool) -> void:
 
 
 var _leaf_turn: Tween  # the leaves' one turn tween (set_season)
-var _uniform_names := {}  # shader -> {uniform name: true} (set_season's impostors)
-func _uniforms_of(sh: Shader) -> Dictionary:
+## shader instance id -> {uniform name: true} (set_season's impostors), on the one cache (cache.gd): let go once the
+## shader is freed, never by age while it lives; the shader itself is never held by it.
+static var _uniform_names: RefCounted = preload("res://scripts/cache.gd").make("shader uniforms", 0.0, preload("res://scripts/cache.gd").held_none, Callable(), preload("res://scripts/cache.gd").gone_id)
+static func _uniforms_of(sh: Shader) -> Dictionary:
 	if sh == null:
 		return {}
-	if not _uniform_names.has(sh):
-		var has := {}
+	var has: Variant = _uniform_names.get_or(sh.get_instance_id())
+	if has == null:
+		has = {}
 		for u in sh.get_shader_uniform_list():
 			has[u["name"]] = true
-		_uniform_names[sh] = has
-	return _uniform_names[sh]
+		_uniform_names.put(sh.get_instance_id(), has)
+	return has
 
 
 ## A town raised after the season was set: give it the season's snow too.
