@@ -64,6 +64,8 @@ const Walking := preload("res://scripts/walking.gd")
 var walking := Walking.new(self)  # walking as a character (walking.gd): control, mic, interiors, the King
 var _framed := false
 var _court_turn := -1
+var _court_at := 0  # msec of the last /court fetch (U12)
+const COURT_POLL_MS := 3000  # while the court sits: its matters fetched this often at most (U12)
 # "While you were away": the last chronicle entry you saw, per reign, kept
 # between sessions; the first chronicle batch is held until the reign is known.
 const SEEN_FILE := "user://seen.json"
@@ -1032,8 +1034,22 @@ func set_always_day(on: bool) -> void:
 		sky3d.current_time = 10.0
 
 
+var _mood_scan_at := -100000  # msec of the last siege/war scan for the music (U13)
+var _mood_siege := false
+var _mood_war := false
+
+
 ## A few times a second: what the camera is near, for the ambience and music.
 func _listen() -> void:
+	if not PerfTools.probing:
+		_listen_timed()
+		return
+	var t0 := Time.get_ticks_usec()
+	_listen_timed()
+	PerfTools.add("main.listen", Time.get_ticks_usec() - t0)  # its share (GOC_PERF_PROBE)
+
+
+func _listen_timed() -> void:
 	if sound == null or terrain.width == 0:
 		return
 	var near := {}
@@ -1054,17 +1070,23 @@ func _listen() -> void:
 		dark = dark or _music_dark
 	# The ladder (Kingdom Two Crowns; sounds.json music): the dead near, a royal town under siege, the crown at war with a
 	# great house, unrest, else calm. A battle or a feast lifts it for a while on its own (soundscape LIFT_MOOD).
-	var crown_id := int(awareness.rec("crownId", -1))
-	var siege := false
-	for town in awareness.rec("cities", []):
-		if int(town.get("owner", -2)) == crown_id and bool(town.get("besieged", false)):
-			siege = true
-			break
-	var war := false
-	for p in awareness.rec("players", []):
-		if int(p.get("id", -2)) == crown_id and not (p.get("wars", []) as Array).is_empty():
-			war = true
-	sound.mood("dead" if int(th.get("north", 0)) > 0 and rig.distance > 60.0 else ("siege" if siege else ("war" if war else ("unrest" if dark else "calm"))))
+	# The realm-wide scans (every town, every player) run at most once a second: a siege or a war is not a
+	# 4-a-second thing, and the music crossfades over seconds anyway (U13).
+	var now := Time.get_ticks_msec()
+	if now - _mood_scan_at >= 1000:
+		_mood_scan_at = now
+		var crown_id := int(awareness.rec("crownId", -1))
+		_mood_siege = false
+		for town in awareness.rec("cities", []):
+			if int(town.get("owner", -2)) == crown_id and bool(town.get("besieged", false)):
+				_mood_siege = true
+				break
+		_mood_war = false
+		for p in awareness.rec("players", []):
+			if int(p.get("id", -2)) == crown_id and not (p.get("wars", []) as Array).is_empty():
+				_mood_war = true
+				break
+	sound.mood("dead" if int(th.get("north", 0)) > 0 and rig.distance > 60.0 else ("siege" if _mood_siege else ("war" if _mood_war else ("unrest" if dark else "calm"))))
 
 
 ## The chronicle, heard: each kind of event its own stinger.
@@ -1242,13 +1264,16 @@ func _sync_step() -> void:
 
 
 func _sync_pass(d: Dictionary) -> void:
+	var t_head := Time.get_ticks_usec()  # main.sync_head: the pass's own work before the land is asked
 	if _shot.get("director", false) and not director.active:  # the director processes only while active (director.gd, U14)
 		director.start()
 	_reign_id = String((awareness.rec("reign", {}) as Dictionary).get("id", ""))
 	_world_turn = int(awareness.rec("turn", 0))
 	_try_digest()
-	_houses.clear()
-	_houses.merge(awareness.houses_by_id())  # in place: the views hold this one
+	if _changed(d, ["players"]) or _houses.is_empty():  # the houses are the players' own: rebuilt only when those changed (U12)
+		_houses.clear()
+		_houses.merge(awareness.houses_by_id())  # in place: the views hold this one
+	PerfTools.add("main.sync_head", Time.get_ticks_usec() - t_head)
 	if not terrain.built:
 		_sync_dirty.merge(d)  # the land is still forming; the next report raises the towns on it, with these changes
 		return
@@ -1335,13 +1360,17 @@ func _sync_pass(d: Dictionary) -> void:
 		Engine.set_meta("stage", "minimap")
 		PerfTools.timed("minimap", func(): ui.minimap.refresh(_houses))
 		await _sync_step()
-	# Each season, and every reading while the court sits (the realm holds its
-	# turn then, so a sitting that opened after this season's fetch still comes in).
-	if int(awareness.rec("turn", 0)) != _court_turn or awareness.rec("sitting") != null:
+	var t_tail := Time.get_ticks_usec()  # main.sync_tail: the court and the open town's panel
+	# Each season, when the sitting itself changes, and every few seconds while the court sits (the realm holds its
+	# turn then, so a sitting that opened after this season's fetch still comes in), not on every reading (U12).
+	var court_now := Time.get_ticks_msec()
+	if int(awareness.rec("turn", 0)) != _court_turn or _changed(d, ["sitting"]) or (awareness.rec("sitting") != null and court_now - _court_at >= COURT_POLL_MS):
 		_court_turn = int(awareness.rec("turn", 0))
+		_court_at = court_now
 		bridge.court(ui.set_court)
-	if _selected >= 0:
-		_show_selected()
+	if _selected >= 0 and _changed(d, ["cities", "players"]):
+		_show_selected()  # the town panel reads only its town, house and player: redrawn when those changed (U12)
+	PerfTools.add("main.sync_tail", Time.get_ticks_usec() - t_tail)
 	if not _framed:
 		_framed = true
 		apply_graphics.call_deferred()  # the woods are planted by now: they take the graphics choice too
